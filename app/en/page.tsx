@@ -37,7 +37,7 @@ export default function HomeEn() {
               <BillingBanner compact locale={L} />
             </div>
             <div className="dg-actions dg-hero-cta">
-              <Link href="/contracts/new" className="btn btn-primary btn-lg">
+              <Link href="/en/contracts/new" className="btn btn-primary btn-lg">
                 <Icon name="sparkles" size={15} />
                 {t(L, "home.cta_start")}
               </Link>

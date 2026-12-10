@@ -3,6 +3,7 @@ import { useEffect, useState } from "react";
 import Link from "next/link";
 import { Icon } from "./Icon";
 import { DEFAULT_LOCALE, t, type Locale } from "@/lib/i18n/dict";
+import { pathForLocale } from "@/lib/i18n/locale-shared";
 
 interface Status {
   plan: "FREE" | "PRO";
@@ -105,7 +106,7 @@ export function BillingBanner({
           {rem !== "∞" && <>{t(locale, "billing.remaining_prefix")} <b>{rem}</b> {t(locale, "billing.documents")}</>}
         </span>
       </div>
-      <Link href="/checkout" className="btn btn-soft btn-sm">
+      <Link href={pathForLocale(locale, "/checkout")} className="btn btn-soft btn-sm">
         <Icon name="sparkles" size={11} />{t(locale, "billing.upgrade")}
       </Link>
     </div>

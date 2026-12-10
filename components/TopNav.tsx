@@ -53,14 +53,12 @@ export function TopNav() {
   }, [open]);
 
   const p = prefix(locale);
-  // Resolve every nav target through pathForLocale so routes without a page in
-  // the current locale (the zh-Hant-only functional pages) fall back to the
-  // unprefixed path instead of an /en/* URL that 404s.
+  const activePath = pathname.replace(/^\/en(?=\/|$)/, "") || "/";
   const href = (base: string) => pathForLocale(locale, base);
   const startHref = href("/contracts/new");
   const links: { href: string; label: string; match: (path: string) => boolean }[] = [
-    { href: href("/"), label: t(locale, "nav.templates"), match: (x) => x === (p || "/") },
-    { href: href("/check"), label: t(locale, "nav.check"), match: (x) => x.startsWith(`${p}/check`) },
+    { href: href("/"), label: t(locale, "nav.templates"), match: (x) => x === "/" },
+    { href: href("/check"), label: t(locale, "nav.check"), match: (x) => x.startsWith("/check") },
     { href: startHref, label: t(locale, "nav.new_contract"), match: (x) => x === "/contracts/new" },
     { href: href("/contracts"), label: t(locale, "nav.my_contracts"), match: (x) => x === "/contracts" || (x.startsWith("/contracts/") && x !== "/contracts/new") },
     { href: href("/cases"), label: t(locale, "nav.cases"), match: (x) => x.startsWith("/cases") },
@@ -120,7 +118,7 @@ export function TopNav() {
         </Link>
         <div className="nav-links">
           {links.map((l) => {
-            const current = l.match(pathname);
+            const current = l.match(activePath);
             return (
               <Link key={l.href} href={l.href} className={`nav-link ${current ? "active" : ""}`} aria-current={current ? "page" : undefined}>
                 {l.label}
@@ -167,7 +165,7 @@ export function TopNav() {
             </div>
             <div className="nav-drawer-list">
               {links.map((l) => {
-                const current = l.match(pathname);
+                const current = l.match(activePath);
                 return (
                   <Link
                     key={l.href}
