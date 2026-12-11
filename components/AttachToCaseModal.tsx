@@ -2,20 +2,25 @@
 import { useEffect, useId, useState } from "react";
 import { Icon } from "./Icon";
 import { ModalShell } from "./ModalShell";
+import { DEFAULT_LOCALE, type Locale } from "@/lib/i18n/dict";
+import { contractDetailStrings } from "@/lib/i18n/pages/contract-detail";
 
 type CaseRow = { id: string; title: string; status: string };
 
 export function AttachToCaseModal({
+  locale = DEFAULT_LOCALE,
   contractId,
   currentCaseId,
   onClose,
   onDone,
 }: {
+  locale?: Locale;
   contractId: string;
   currentCaseId: string | null;
   onClose: () => void;
   onDone: () => void;
 }) {
+  const copy = contractDetailStrings[locale];
   const [cases, setCases] = useState<CaseRow[]>([]);
   const [selected, setSelected] = useState<string | null>(currentCaseId);
   const [newTitle, setNewTitle] = useState("");
@@ -101,20 +106,20 @@ export function AttachToCaseModal({
 
   return (
     <ModalShell
-      title="指派到案件"
+      title={copy.assignCase}
       icon={<Icon name="folder" size={16} />}
       onClose={onClose}
       busy={busy}
-      closeLabel="關閉指派到案件對話框"
+      closeLabel={copy.modalCloseCase}
       actions={
         <>
           {currentCaseId && (
             <button className="btn btn-ghost btn-sm" type="button" onClick={() => attach(null)} disabled={busy}>
-              <Icon name="x" size={11} />取消指派
+              <Icon name="x" size={11} />{copy.unassign}
             </button>
           )}
           <div className="dg-dialog-actions__primary">
-            <button className="btn btn-soft" type="button" onClick={onClose} disabled={busy}>取消</button>
+            <button className="btn btn-soft" type="button" onClick={onClose} disabled={busy}>{copy.cancel}</button>
             <button
               className="btn btn-primary"
               type="button"
@@ -122,27 +127,27 @@ export function AttachToCaseModal({
               disabled={busy || !selected || selected === currentCaseId}
               aria-busy={busy || undefined}
             >
-              {busy ? "處理中…" : "確認指派"}
+              {busy ? copy.processing : copy.confirmAssign}
             </button>
           </div>
         </>
       }
     >
       <fieldset className="dg-modal-section">
-        <legend className="field-label">選擇現有案件</legend>
+        <legend className="field-label">{copy.chooseCase}</legend>
         {loadingCases ? (
           <div className="dg-notice dg-notice--info dg-modal-list-state" role="status" aria-live="polite" aria-busy="true">
             <Icon name="loader" size={14} className="spin" />
-            <span>載入案件中…</span>
+            <span>{copy.loadingCases}</span>
           </div>
         ) : loadError ? (
           <div className="dg-notice dg-notice--error dg-modal-list-state" role="alert">
-            <span>無法載入案件：{loadError}</span>
-            <button className="btn btn-ghost btn-sm" type="button" onClick={retryLoad}>重新載入</button>
+            <span>{copy.casesError}{loadError}</span>
+            <button className="btn btn-ghost btn-sm" type="button" onClick={retryLoad}>{copy.reload}</button>
           </div>
         ) : cases.length === 0 ? (
           <div className="dg-notice dg-notice--info dg-modal-list-state" role="status">
-            尚無案件，可在下方建立新案件。
+            {copy.noCases}
           </div>
         ) : (
           <div className="dg-modal-option-list">
@@ -156,7 +161,7 @@ export function AttachToCaseModal({
                 disabled={busy}
               >
                 <span className="dg-modal-option__title">{c.title}</span>
-                <span className="chip chip-zinc dg-modal-option__status">{c.status}</span>
+                <span className="chip chip-zinc dg-modal-option__status">{locale === "en" ? ({ OPEN: "Open", CLOSED: "Closed", ARCHIVED: "Archived" } as Record<string, string>)[c.status] || c.status : c.status}</span>
               </button>
             ))}
           </div>
@@ -164,12 +169,12 @@ export function AttachToCaseModal({
       </fieldset>
 
       <div className="field dg-modal-new-case">
-        <label className="field-label" htmlFor={newTitleId}>或建立新案件</label>
+        <label className="field-label" htmlFor={newTitleId}>{copy.newCase}</label>
         <div className="dg-modal-inline-field">
           <input
             id={newTitleId}
             className="input"
-            placeholder="案件名稱"
+            placeholder={copy.caseName}
             value={newTitle}
             onChange={(e) => setNewTitle(e.target.value)}
             aria-invalid={errorField === "newTitle" || undefined}
@@ -177,7 +182,7 @@ export function AttachToCaseModal({
             disabled={busy}
           />
           <button className="btn btn-soft btn-sm" type="button" onClick={createAndAttach} disabled={busy || !newTitle.trim()}>
-            建立並指派
+            {copy.createAndAssign}
           </button>
         </div>
       </div>

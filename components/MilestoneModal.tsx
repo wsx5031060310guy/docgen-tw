@@ -2,25 +2,25 @@
 import { useId, useRef, useState } from "react";
 import { Icon } from "./Icon";
 import { ModalShell } from "./ModalShell";
+import { DEFAULT_LOCALE, type Locale } from "@/lib/i18n/dict";
+import { contractDetailStrings } from "@/lib/i18n/pages/contract-detail";
 
-const KINDS = [
-  { value: "PAYMENT", label: "付款", hint: "客戶應給付款項" },
-  { value: "DELIVERY", label: "交付", hint: "我方應交付成果" },
-  { value: "RENEWAL", label: "續約", hint: "合約到期續約日" },
-  { value: "CUSTOM", label: "其他", hint: "自訂事項" },
-];
+const KINDS = ["PAYMENT", "DELIVERY", "RENEWAL", "CUSTOM"] as const;
 
 export function MilestoneModal({
+  locale = DEFAULT_LOCALE,
   contractId,
   onClose,
   onDone,
   defaultKind = "PAYMENT",
 }: {
+  locale?: Locale;
   contractId: string;
   onClose: () => void;
   onDone: () => void;
   defaultKind?: string;
 }) {
+  const copy = contractDetailStrings[locale];
   const [kind, setKind] = useState(defaultKind);
   const [title, setTitle] = useState("");
   const [dueDate, setDueDate] = useState("");
@@ -42,13 +42,13 @@ export function MilestoneModal({
     setErr(null);
     setInvalidField(null);
     if (!title.trim()) {
-      setErr("請輸入項目名稱");
+      setErr(copy.nameRequired);
       setInvalidField("title");
       titleRef.current?.focus();
       return;
     }
     if (!dueDate) {
-      setErr("請選擇到期日");
+      setErr(copy.dateRequired);
       setInvalidField("dueDate");
       dueDateRef.current?.focus();
       return;
@@ -81,43 +81,43 @@ export function MilestoneModal({
 
   return (
     <ModalShell
-      title="新增追蹤項目"
+      title={copy.addMilestone}
       icon={<Icon name="plus" size={16} />}
       onClose={onClose}
       busy={busy}
-      closeLabel="關閉新增追蹤項目對話框"
+      closeLabel={copy.modalCloseMilestone}
       actions={
         <div className="dg-dialog-actions__primary">
-          <button className="btn btn-soft" type="button" onClick={onClose} disabled={busy}>取消</button>
+          <button className="btn btn-soft" type="button" onClick={onClose} disabled={busy}>{copy.cancel}</button>
           <button className="btn btn-primary" type="button" onClick={submit} disabled={busy} aria-busy={busy || undefined}>
-            {busy ? "建立中…" : "建立"}
+            {busy ? copy.creating : copy.create}
           </button>
         </div>
       }
     >
       <fieldset className="field dg-modal-section" disabled={busy} aria-describedby={kindHintId}>
-        <legend className="field-label">類型</legend>
+        <legend className="field-label">{copy.kind}</legend>
         <div className="dg-modal-kind-list">
           {KINDS.map((k) => (
             <button
-              key={k.value}
-              onClick={() => setKind(k.value)}
-              className={`btn btn-sm ${kind === k.value ? "btn-primary" : "btn-soft"}`}
+              key={k}
+              onClick={() => setKind(k)}
+              className={`btn btn-sm ${kind === k ? "btn-primary" : "btn-soft"}`}
               type="button"
-              aria-pressed={kind === k.value}
-            >{k.label}</button>
+              aria-pressed={kind === k}
+            >{copy.milestoneKind[k]}</button>
           ))}
         </div>
-        <p id={kindHintId} className="field-help">{KINDS.find((k) => k.value === kind)?.hint}</p>
+        <p id={kindHintId} className="field-help">{kind === "PAYMENT" ? copy.paymentHint : kind === "DELIVERY" ? copy.deliveryHint : kind === "RENEWAL" ? copy.renewalHint : copy.customHint}</p>
       </fieldset>
 
       <div className="field">
-        <label className="field-label" htmlFor={titleId}>項目名稱</label>
+        <label className="field-label" htmlFor={titleId}>{copy.milestoneName}</label>
         <input
           ref={titleRef}
           id={titleId}
           className="input"
-          placeholder="例：頭期款 30%"
+          placeholder={copy.milestonePlaceholder}
           value={title}
           onChange={(e) => setTitle(e.target.value)}
           aria-invalid={invalidField === "title" || undefined}
@@ -128,7 +128,7 @@ export function MilestoneModal({
 
       <div className="dg-form-grid">
         <div className="field">
-          <label className="field-label" htmlFor={dueDateId}>到期日</label>
+          <label className="field-label" htmlFor={dueDateId}>{copy.dueDate}</label>
           <input
             ref={dueDateRef}
             id={dueDateId}
@@ -143,7 +143,7 @@ export function MilestoneModal({
         </div>
         {kind === "PAYMENT" && (
           <div className="field">
-            <label className="field-label" htmlFor={amountId}>金額（NT$，可空白）</label>
+            <label className="field-label" htmlFor={amountId}>{copy.amountOptional}</label>
             <input
               id={amountId}
               className="input"
@@ -158,7 +158,7 @@ export function MilestoneModal({
       </div>
 
       <div className="field">
-        <label className="field-label" htmlFor={noteId}>備註（可空白）</label>
+        <label className="field-label" htmlFor={noteId}>{copy.noteOptional}</label>
         <textarea
           id={noteId}
           className="textarea"

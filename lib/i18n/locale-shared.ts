@@ -21,7 +21,8 @@ export function hasLocalizedRoute(locale: Locale, path: string): boolean {
   if (locale === DEFAULT_LOCALE) return true;
   const clean = basePath(path);
   const pathname = clean.split(/[?#]/, 1)[0];
-  return LOCALIZED_EXACT_PATHS.some((p) => p === pathname) ||
+  return /^\/contracts\/(?!new(?:\/|$))[^/]+(?:\/(?:versions|sign))?$/.test(pathname) ||
+    LOCALIZED_EXACT_PATHS.some((p) => p === pathname) ||
     LOCALIZED_BASE_PATHS.some((b) => b === "/" ? pathname === "/" : pathname === b || pathname.startsWith(b + "/"));
 }
 

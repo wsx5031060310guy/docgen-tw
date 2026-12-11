@@ -48,9 +48,15 @@ describe("pathForLocale", () => {
     expect(pathForLocale("zh-Hant", "/en/contracts/new?tpl=lease")).toBe("/contracts/new?tpl=lease");
   });
 
-  it("keeps detail and policy routes without English pages unprefixed", () => {
-    expect(pathForLocale("en", "/contracts/abc")).toBe("/contracts/abc");
-    expect(pathForLocale("en", "/contracts/abc/versions")).toBe("/contracts/abc/versions");
+  it("keeps contract detail, versions and signing routes in English", () => {
+    expect(pathForLocale("en", "/contracts/abc")).toBe("/en/contracts/abc");
+    expect(pathForLocale("en", "/contracts/abc/versions")).toBe("/en/contracts/abc/versions");
+    expect(pathForLocale("en", "/contracts/abc/sign?token=a%2Bb%26c")).toBe("/en/contracts/abc/sign?token=a%2Bb%26c");
+  });
+
+  it("keeps routes without English pages unprefixed", () => {
+    expect(pathForLocale("en", "/contracts/new/versions")).toBe("/contracts/new/versions");
+    expect(pathForLocale("en", "/contracts/abc/unknown")).toBe("/contracts/abc/unknown");
     expect(pathForLocale("en", "/terms")).toBe("/terms");
     expect(pathForLocale("en", "/cases/abc")).toBe("/cases/abc");
   });
