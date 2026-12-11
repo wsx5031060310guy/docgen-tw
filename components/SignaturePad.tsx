@@ -75,6 +75,7 @@ export function SignaturePad({
           height={inlineHeight}
           dark={dark}
           label={label}
+          locale={locale}
           labelledBy={labelId}
           describedBy={descriptionId}
         />
@@ -112,6 +113,7 @@ export function SignaturePad({
           label={label}
           onCancel={closeSheet}
           onConfirm={confirmSheet}
+          locale={locale}
         />
       )}
     </div>

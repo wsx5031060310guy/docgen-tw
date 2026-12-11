@@ -1,34 +1,13 @@
 import type { Metadata } from "next";
-import { cache } from "react";
 import SignClient from "@/app/contracts/[id]/sign/SignClient";
-import { findContractByToken } from "@/lib/contract-store";
 import { buildSignFetchPayload } from "@/lib/sign-fetch";
-import { contractTitle } from "@/lib/templates";
+import { DEFAULT_LOCALE } from "@/lib/i18n/dict";
+import { findSignContract, readToken, signMetadata, type SignPageProps } from "@/app/contracts/[id]/sign/sign-metadata";
 
 export const dynamic = "force-dynamic";
 
-const findSignContract = cache(findContractByToken);
-
-type SignPageProps = {
-  params: Promise<{ id: string }>;
-  searchParams: Promise<{ token?: string | string[] }>;
-};
-
-function readToken(value: string | string[] | undefined): string {
-  return typeof value === "string" ? value : value?.[0] ?? "";
-}
-
-export async function generateMetadata({ params, searchParams }: SignPageProps): Promise<Metadata> {
-  const [{ id }, query] = await Promise.all([params, searchParams]);
-  const token = readToken(query.token);
-  const contract = token ? await findSignContract(id, token) : undefined;
-
-  return {
-    title: contract
-      ? `${contractTitle(contract.templateId, contract.values)} · 電子簽署`
-      : "合約不存在 · DocGen TW",
-    robots: { index: false },
-  };
+export function generateMetadata(props: SignPageProps): Promise<Metadata> {
+  return signMetadata(props, DEFAULT_LOCALE);
 }
 
 export default async function SignPage({ params, searchParams }: SignPageProps) {
