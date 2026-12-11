@@ -3,6 +3,9 @@
 import { Icon } from "./Icon";
 import { LEGAL } from "@/lib/legal";
 import type { Template } from "@/lib/templates";
+import { DEFAULT_LOCALE, type Locale } from "@/lib/i18n/dict";
+import { contractNewStrings } from "@/lib/i18n/pages/contract-new";
+import { TEMPLATE_CATALOG_EN } from "@/lib/i18n/template-catalog-en";
 
 export function ContractTemplatePicker({
   templates,
@@ -10,19 +13,22 @@ export function ContractTemplatePicker({
   showLegal,
   onSelect,
   onToggleLegal,
+  locale = DEFAULT_LOCALE,
 }: {
   templates: Template[];
   selectedTemplate: Template;
   showLegal: boolean;
   onSelect: (templateId: string) => void;
   onToggleLegal: () => void;
+  locale?: Locale;
 }) {
   const legalPanelId = "contract-template-legal-basis";
+  const t = contractNewStrings[locale];
 
   return (
     <div className="dg-stack">
       <fieldset className="dg-newcontract-fieldset">
-        <legend className="dg-visually-hidden">選擇合約模板</legend>
+        <legend className="dg-visually-hidden">{t.chooseTemplate}</legend>
         <div className="dg-templates-pick">
           {templates.map((template) => {
             const selected = selectedTemplate.id === template.id;
@@ -36,9 +42,9 @@ export function ContractTemplatePicker({
               >
                 <span className="dg-template-choice__title">
                   <Icon name={template.icon} size={16} />
-                  <span>{template.name}</span>
+                  <span>{locale === "en" ? TEMPLATE_CATALOG_EN[template.id]?.name ?? template.name : template.name}</span>
                 </span>
-                <span className="dg-template-choice__description">{template.description}</span>
+                <span className="dg-template-choice__description">{locale === "en" ? TEMPLATE_CATALOG_EN[template.id]?.description ?? template.description : template.description}</span>
               </button>
             );
           })}
@@ -54,7 +60,7 @@ export function ContractTemplatePicker({
           aria-controls={legalPanelId}
         >
           <span className="dg-template-legal__title" id="contract-template-legal-title">
-            <Icon name="scale" size={14} />此模板適用之法令依據
+            <Icon name="scale" size={14} />{t.legalBasis}
           </span>
           <Icon name={showLegal ? "chevronUp" : "chevronDown"} size={14} />
         </button>

@@ -4,6 +4,8 @@ import { LegalBasisChip } from "./LegalBasisChip";
 import { parseContractBody } from "@/lib/contract-body";
 import { contractTitle, fillTemplate, type Template, type Values } from "@/lib/templates";
 import { todayMinguo } from "@/lib/numberToChinese";
+import { DEFAULT_LOCALE, type Locale } from "@/lib/i18n/dict";
+import { contractNewStrings } from "@/lib/i18n/pages/contract-new";
 
 const ZH_NUM = ["零", "一", "二", "三", "四", "五", "六", "七", "八", "九", "十", "十一", "十二", "十三", "十四", "十五", "十六", "十七", "十八", "十九", "二十"];
 const numberToZh = (n: number) => ZH_NUM[n] || String(n);
@@ -74,6 +76,7 @@ export function ContractPreview({
   draft = false,
   stamp = true,
   scale = 1,
+  locale = DEFAULT_LOCALE,
 }: {
   template: Template;
   values: Values;
@@ -85,6 +88,7 @@ export function ContractPreview({
   draft?: boolean;
   stamp?: boolean;
   scale?: number;
+  locale?: Locale;
 }) {
   const clauses = template.clauses(values);
   const partyA = values.party_a_name || "___________";
@@ -93,7 +97,8 @@ export function ContractPreview({
   const hasLongTitle = title.length > 12;
 
   return (
-    <div className="dg-contract-wrap" style={{ display: "flex", justifyContent: "center", padding: 24 }}>
+    <div className="dg-contract-wrap" style={{ display: "flex", justifyContent: "center", padding: 24, ...(locale === "en" ? { flexDirection: "column", alignItems: "center" } as const : {}) }}>
+      {locale === "en" && <p className="dg-text-secondary" style={{ width: "100%", marginBottom: 16 }}>{contractNewStrings.en.governingLanguage}</p>}
       <div
         className={`dg-contract-paper ${paper ? "paper" : ""}`}
         style={{

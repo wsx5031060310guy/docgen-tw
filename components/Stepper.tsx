@@ -1,9 +1,11 @@
 "use client";
 import { Icon } from "./Icon";
+import { DEFAULT_LOCALE, type Locale } from "@/lib/i18n/dict";
+import { contractNewStrings } from "@/lib/i18n/pages/contract-new";
 
-export function Stepper({ steps, current }: { steps: string[]; current: number }) {
+export function Stepper({ steps, current, locale = DEFAULT_LOCALE }: { steps: string[]; current: number; locale?: Locale }) {
   return (
-    <ol className="stepper" aria-label="流程進度">
+    <ol className="stepper" aria-label={contractNewStrings[locale].progress}>
       {steps.map((s, i) => (
         <li
           className="stepper-group"

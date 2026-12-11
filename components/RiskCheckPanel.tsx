@@ -3,6 +3,8 @@ import { useEffect, useState } from "react";
 import { Icon } from "./Icon";
 import { LawyerReferralCTA } from "./LawyerReferralCTA";
 import type { RiskFinding, RiskLevel } from "@/lib/risk-rules";
+import { DEFAULT_LOCALE, type Locale } from "@/lib/i18n/dict";
+import { contractNewStrings, riskFindingEnglish } from "@/lib/i18n/pages/contract-new";
 
 type HeadingLevel = 2 | 3 | 4;
 
@@ -23,23 +25,21 @@ const LEVEL_STYLE: Record<RiskLevel, { notice: string; chip: string; icon: strin
   "green-info": { notice: "success", chip: "chip-good", icon: "checkCircle" },
 };
 
-const LEVEL_LABEL: Record<RiskLevel, string> = {
-  red: "紅燈",
-  yellow: "黃燈",
-  "green-info": "綠燈",
-};
-
 export function RiskCheckPanel({
   templateId,
   values,
   context,
   headingLevel,
+  locale = DEFAULT_LOCALE,
 }: {
   templateId: string;
   values: Record<string, string>;
   context?: string;
   headingLevel?: HeadingLevel;
+  locale?: Locale;
 }) {
+  const t = contractNewStrings[locale];
+  const levelLabel: Record<RiskLevel, string> = { red: t.riskRed, yellow: t.riskYellow, "green-info": t.riskGreen };
   const [result, setResult] = useState<CheckResult | null>(null);
   const [loading, setLoading] = useState(false);
   const [error, setError] = useState<string | null>(null);
@@ -77,7 +77,7 @@ export function RiskCheckPanel({
     return (
       <div className="dg-notice dg-notice--info dg-risk-status" role="status" aria-live="polite" aria-busy="true">
         <Icon name="loader" size={14} className="spin" />
-        <span>分析合約風險中…</span>
+        <span>{t.riskLoading}</span>
       </div>
     );
   }
@@ -85,7 +85,7 @@ export function RiskCheckPanel({
     return (
       <div className="dg-notice dg-notice--error dg-risk-status" role="alert">
         <Icon name="alertOctagon" size={14} />
-        <span>風險檢查暫不可用：{error}</span>
+        <span>{t.riskUnavailable}{error}</span>
       </div>
     );
   }
@@ -99,13 +99,13 @@ export function RiskCheckPanel({
       {loading && (
         <div className="dg-notice dg-notice--info dg-risk-status" role="status" aria-live="polite">
           <Icon name="loader" size={14} className="spin" />
-          <span>重新分析中…目前先顯示上次結果。</span>
+          <span>{t.riskReloading}</span>
         </div>
       )}
       {error && (
         <div className="dg-notice dg-notice--error dg-risk-status" role="alert">
           <Icon name="alertOctagon" size={14} />
-          <span>重新分析失敗：{error}。目前顯示上次結果。</span>
+          <span>{t.riskReloadFailed}{error}{t.riskReloadFailedEnd}</span>
         </div>
       )}
       <div
@@ -114,15 +114,21 @@ export function RiskCheckPanel({
         <div className="dg-risk-summary__header">
           <Icon name={s.icon} size={16} />
           <HeadingTag className="dg-risk-summary__title">
-            風險檢查 · {LEVEL_LABEL[result.summary.level]}
+            {t.riskTitle}{levelLabel[result.summary.level]}
           </HeadingTag>
           <span className="dg-risk-summary__counts">
-            紅 {result.summary.reds} · 黃 {result.summary.yellows}
+            {t.riskCountRed}{result.summary.reds}{t.riskCountYellow}{result.summary.yellows}
           </span>
         </div>
-        <p className="dg-risk-summary__oneliner">{result.summary.oneliner}</p>
+        <p className="dg-risk-summary__oneliner">{locale === "en"
+          ? result.summary.level === "red"
+            ? `${t.riskSummaryRedBefore}${result.summary.reds}${t.riskSummaryRedAfter}`
+            : result.summary.level === "yellow"
+              ? `${t.riskSummaryYellowBefore}${result.summary.yellows}${t.riskSummaryYellowAfter}`
+              : t.riskSummaryGreen
+          : result.summary.oneliner}</p>
         <p className="dg-risk-summary__helper">
-          ※ 此檢查為規則式自動分析，僅作風險提示，不構成法律意見。
+          {t.riskDisclaimer}
         </p>
       </div>
 
@@ -135,15 +141,15 @@ export function RiskCheckPanel({
                 <div className="dg-risk-finding__header">
                   <span className={`chip ${fs.chip} dg-risk-finding__level`}>
                     <Icon name={fs.icon} size={10} />
-                    {LEVEL_LABEL[f.level]}
+                    {levelLabel[f.level]}
                   </span>
-                  <strong className="dg-risk-finding__title">{f.title}</strong>
+                  <strong className="dg-risk-finding__title">{locale === "en" ? riskFindingEnglish[f.id]?.title ?? f.title : f.title}</strong>
                 </div>
                 <p className="dg-risk-finding__detail">
-                  {f.detail}
+                  {locale === "en" ? riskFindingEnglish[f.id]?.detail ?? f.detail : f.detail}
                 </p>
                 <p className="dg-risk-finding__suggestion">
-                  <b>建議：</b>{f.suggestion}
+                  <b>{t.riskSuggestion}</b>{locale === "en" ? riskFindingEnglish[f.id]?.suggestion ?? f.suggestion : f.suggestion}
                 </p>
                 {f.legalBasis.length > 0 && (
                   <div className="dg-risk-finding__legal">
@@ -161,12 +167,12 @@ export function RiskCheckPanel({
       ) : (
         <div className="dg-notice dg-notice--success dg-risk-status" role="status">
           <Icon name="checkCircle" size={14} />
-          <span>未發現符合規則的風險項目。</span>
+          <span>{t.riskNone}</span>
         </div>
       )}
 
       {result.summary.needsLawyer && (
-        <LawyerReferralCTA variant="card" context={context ?? templateId} headingLevel={headingLevel} />
+        <LawyerReferralCTA variant="card" context={context ?? templateId} headingLevel={headingLevel} locale={locale} />
       )}
     </div>
   );
