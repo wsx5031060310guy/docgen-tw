@@ -1,11 +1,15 @@
 "use client";
 import { useCallback, useEffect, useMemo, useState } from "react";
 import Link from "next/link";
+import { usePathname } from "next/navigation";
 import { TopNav } from "@/components/TopNav";
 import { Footer } from "@/components/Footer";
 import { Icon } from "@/components/Icon";
 import { UIState } from "@/components/UIState";
 import { contractTitle, TEMPLATES, getTemplate } from "@/lib/templates";
+import { DEFAULT_LOCALE, type Locale } from "@/lib/i18n/dict";
+import { pathForLocale } from "@/lib/i18n/locale-shared";
+import { CONTRACTS_CASES_COPY, formatListDate } from "@/lib/i18n/pages/contracts-cases";
 
 type Row = {
   id: string;
@@ -21,15 +25,11 @@ type Row = {
   milestones: { id: string; status: string }[];
 };
 
-const STATUSES = [
-  { value: "", label: "全部" },
-  { value: "AWAITING_RECIPIENT", label: "待乙方簽" },
-  { value: "FULLY_SIGNED", label: "已雙簽" },
-  { value: "SENDER_SIGNED", label: "僅甲方簽" },
-  { value: "UNSIGNED", label: "未簽" },
-];
+const STATUS_VALUES = ["", "AWAITING_RECIPIENT", "FULLY_SIGNED", "SENDER_SIGNED", "UNSIGNED"] as const;
 
 export default function ContractsListPage() {
+  const locale: Locale = (usePathname() ?? "").match(/^\/en(\/|$)/) ? "en" : DEFAULT_LOCALE;
+  const copy = CONTRACTS_CASES_COPY[locale].contracts;
   const [rows, setRows] = useState<Row[]>([]);
   const [loading, setLoading] = useState(true);
   const [error, setError] = useState<string | null>(null);
@@ -78,50 +78,50 @@ export default function ContractsListPage() {
       <main className="page paper-bg dg-contracts-page">
         <header className="dg-page-shell dg-contracts-header">
           <div className="dg-eyebrow dg-contracts-eyebrow">
-            <Icon name="fileText" size={13} /> 合約列表
+            <Icon name="fileText" size={13} /> {copy.eyebrow}
           </div>
           <div className="dg-page-header dg-contracts-heading-row">
             <div className="dg-stack dg-contracts-heading-copy">
-              <h1 className="dg-page-title">所有合約</h1>
-              <p className="dg-text-secondary">集中查看簽署進度、案件歸屬與待處理里程碑。</p>
+              <h1 className="dg-page-title">{copy.title}</h1>
+              <p className="dg-text-secondary">{copy.description}</p>
             </div>
-            <Link href="/contracts/new" className="btn btn-primary">
-              <Icon name="plus" size={13} />新增合約
+            <Link href={pathForLocale(locale, "/contracts/new")} className="btn btn-primary">
+              <Icon name="plus" size={13} />{copy.newContract}
             </Link>
           </div>
-          <div className="dg-contracts-stats" aria-label="合約統計">
+          <div className="dg-contracts-stats" aria-label={copy.statistics}>
             <div className="dg-contracts-stat">
               <span className="dg-contracts-stat__value">{stats.total}</span>
-              <span className="dg-contracts-stat__label">目前筆數</span>
+              <span className="dg-contracts-stat__label">{copy.total}</span>
             </div>
             <div className="dg-contracts-stat">
               <span className="dg-contracts-stat__value">{stats.awaiting}</span>
-              <span className="dg-contracts-stat__label">待乙方簽</span>
+              <span className="dg-contracts-stat__label">{copy.awaiting}</span>
             </div>
             <div className="dg-contracts-stat">
               <span className="dg-contracts-stat__value">{stats.overdue}</span>
-              <span className="dg-contracts-stat__label">逾期里程碑</span>
+              <span className="dg-contracts-stat__label">{copy.overdueMilestones}</span>
             </div>
           </div>
         </header>
 
-        <section className="dg-page-shell dg-contracts-filter-section" aria-label="篩選合約">
+        <section className="dg-page-shell dg-contracts-filter-section" aria-label={copy.filterSection}>
           <div className="card dg-card-compact dg-contracts-filter" aria-busy={loading}>
-            <input className="input dg-contracts-search" aria-label="搜尋合約（甲方/乙方/Email）" placeholder="搜尋甲方/乙方/Email…" value={q} onChange={(e) => setQ(e.target.value)} />
-            <select className="select dg-contracts-select" aria-label="依狀態篩選" value={status} onChange={(e) => setStatus(e.target.value)}>
-              {STATUSES.map((s) => (
-                <option key={s.value} value={s.value}>{s.label}</option>
+            <input className="input dg-contracts-search" aria-label={copy.searchLabel} placeholder={copy.searchPlaceholder} value={q} onChange={(e) => setQ(e.target.value)} />
+            <select className="select dg-contracts-select" aria-label={copy.statusFilter} value={status} onChange={(e) => setStatus(e.target.value)}>
+              {STATUS_VALUES.map((value) => (
+                <option key={value} value={value}>{copy.status[value || "all"]}</option>
               ))}
             </select>
-            <select className="select dg-contracts-select" aria-label="依模板篩選" value={template} onChange={(e) => setTemplate(e.target.value)}>
-              <option value="">所有模板</option>
+            <select className="select dg-contracts-select" aria-label={copy.templateFilter} value={template} onChange={(e) => setTemplate(e.target.value)}>
+              <option value="">{copy.allTemplates}</option>
               {TEMPLATES.map((t) => (
-                <option key={t.id} value={t.id}>{t.name}</option>
+                <option key={t.id} value={t.id}>{locale === "en" ? (copy.templateNames as Record<string, string>)[t.id] ?? t.name : t.name}</option>
               ))}
             </select>
             {hasFilterInput && (
               <button className="btn btn-ghost btn-sm" onClick={() => { setQ(""); setStatus(""); setTemplate(""); }}>
-                <Icon name="x" size={11} />清除
+                <Icon name="x" size={11} />{copy.clear}
               </button>
             )}
           </div>
@@ -129,45 +129,50 @@ export default function ContractsListPage() {
 
         <section className="dg-page-shell dg-contracts-list-section" aria-busy={loading}>
           {loading && rows.length === 0 && (
-            <UIState status="loading" title="合約載入中" description="正在取得你的合約資料。" />
+            <UIState status="loading" title={copy.loadingTitle} description={copy.loadingDescription} />
           )}
           {error && (
             <UIState
               status="error"
-              title="無法讀取合約"
-              description={`讀取失敗：${error}`}
-              actions={<button className="btn btn-primary" onClick={load}>重新載入</button>}
+              title={copy.errorTitle}
+              description={`${copy.errorPrefix}${error}`}
+              actions={<button className="btn btn-primary" onClick={load}>{copy.reload}</button>}
             />
           )}
           {!loading && !error && rows.length === 0 && (
             <UIState
               status="empty"
-              title={hasActiveFilters ? "找不到符合條件的合約" : "尚未建立合約"}
-              description={hasActiveFilters ? "調整搜尋字詞或篩選條件後再試一次。" : "建立第一份合約後，簽署與案件資訊會顯示在這裡。"}
+              title={hasActiveFilters ? copy.noResults : copy.emptyTitle}
+              description={hasActiveFilters ? copy.noResultsDescription : copy.emptyDescription}
               actions={hasActiveFilters ? (
-                <button className="btn btn-ghost" onClick={() => { setQ(""); setStatus(""); setTemplate(""); }}>清除篩選</button>
+                <button className="btn btn-ghost" onClick={() => { setQ(""); setStatus(""); setTemplate(""); }}>{copy.clearFilters}</button>
               ) : (
-                <Link href="/contracts/new" className="btn btn-primary">新增合約</Link>
+                <Link href={pathForLocale(locale, "/contracts/new")} className="btn btn-primary">{copy.newContract}</Link>
               )}
             />
           )}
           {rows.length > 0 && (
             <div className="dg-contracts-list-heading">
-              <h2 className="dg-section-title">合約清單</h2>
-              {loading && <span className="dg-helper" role="status">正在更新結果…</span>}
+              <h2 className="dg-section-title">{copy.listTitle}</h2>
+              {loading && <span className="dg-helper" role="status">{copy.updating}</span>}
             </div>
           )}
           <div className="dg-contracts-list">
             {rows.map((r) => {
               const tpl = r.templateId ? getTemplate(r.templateId) : null;
               const overdue = r.milestones.filter((m) => m.status === "OVERDUE").length;
-              const signingStatus = STATUSES.find((item) => item.value === r.signingStatus)?.label ?? r.signingStatus;
+              const signingStatus = (copy.status as Record<string, string>)[r.signingStatus] ?? r.signingStatus;
+              const title = locale === "en"
+                ? r.templateId === "custom" && r.values?.title?.trim()
+                  ? r.values.title.trim()
+                  : (copy.templateNames as Record<string, string>)[r.templateId ?? ""] ?? copy.unknownTemplate
+                : contractTitle(r.templateId || "", r.values);
               return (
-                <Link key={r.id} href={`/contracts/${r.id}`} className="card card-hover dg-list-item dg-contracts-list-item">
+                <Link key={r.id} href={pathForLocale(locale, `/contracts/${r.id}`)} className="card card-hover dg-list-item dg-contracts-list-item">
                   <div className="dg-contracts-list-item__content">
                     <div className="dg-contracts-list-item__heading">
                       <Icon name={tpl?.icon || "fileText"} size={16} />
-                      <h3 className="dg-subsection-title dg-contracts-list-item__title">{contractTitle(r.templateId || "", r.values)}</h3>
+                      <h3 className="dg-subsection-title dg-contracts-list-item__title">{title}</h3>
                       <span className="chip chip-zinc">{signingStatus}</span>
                       {r.case && (
                         <span className="chip chip-zinc dg-contracts-case-chip">
@@ -176,14 +181,14 @@ export default function ContractsListPage() {
                       )}
                       {overdue > 0 && (
                         <span className="chip chip-bad">
-                          逾期 {overdue}
+                          {copy.overdue}{overdue}
                         </span>
                       )}
                     </div>
                     <div className="dg-contracts-metadata">
                       <span>{r.client || "—"} → {r.recipientName || "—"}</span>
                       {r.recipientEmail && <span>{r.recipientEmail}</span>}
-                      <time dateTime={r.createdAt}>{new Date(r.createdAt).toLocaleDateString("zh-Hant")}</time>
+                      <time dateTime={r.createdAt}>{formatListDate(locale, r.createdAt)}</time>
                     </div>
                   </div>
                   <Icon name="chevronRight" size={16} className="dg-contracts-list-item__chevron" />
@@ -193,7 +198,7 @@ export default function ContractsListPage() {
           </div>
         </section>
 
-        <Footer />
+        <Footer locale={locale} />
       </main>
     </>
   );
