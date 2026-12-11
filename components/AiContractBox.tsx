@@ -3,6 +3,8 @@
 import { useEffect, useRef, useState } from "react";
 import { Icon } from "@/components/Icon";
 import type { AiContractDraft } from "@/lib/ai-contract";
+import { DEFAULT_LOCALE, type Locale } from "@/lib/i18n/dict";
+import { contractNewStrings } from "@/lib/i18n/pages/contract-new";
 
 type Recognition = {
   lang: string;
@@ -18,7 +20,8 @@ type RecognitionCtor = new () => Recognition;
 
 const EXAMPLE = "幫我跟陳設計簽接案合約：品牌識別設計，報酬 12 萬，12/31 交件，簽約付 30%、驗收付 70%";
 
-export function AiContractBox({ onDraft }: { onDraft: (draft: AiContractDraft) => void }) {
+export function AiContractBox({ onDraft, locale = DEFAULT_LOCALE }: { onDraft: (draft: AiContractDraft) => void; locale?: Locale }) {
+  const t = contractNewStrings[locale];
   const [text, setText] = useState("");
   const [busy, setBusy] = useState(false);
   const [listening, setListening] = useState(false);
@@ -56,7 +59,7 @@ export function AiContractBox({ onDraft }: { onDraft: (draft: AiContractDraft) =
     };
     recognition.onerror = (event) => {
       if (event.error === "not-allowed" || event.error === "service-not-allowed") {
-        setMessage({ ok: false, text: "麥克風權限被拒絕，請在瀏覽器設定允許麥克風，或直接打字。" });
+        setMessage({ ok: false, text: t.aiMicDenied });
       }
     };
     recognition.onend = () => setListening(false);
@@ -79,20 +82,25 @@ export function AiContractBox({ onDraft }: { onDraft: (draft: AiContractDraft) =
       });
       const data = await response.json() as { draft?: AiContractDraft; error?: string };
       if (!response.ok || !data.draft) {
-        setMessage({ ok: false, text: data.error ?? "AI 解析失敗" });
+        const englishError = response.status === 401 ? t.aiUnauthorized
+          : response.status === 429 ? t.aiRateLimited
+          : response.status === 400 ? t.aiInvalid
+          : response.status === 502 ? t.aiUnavailable
+          : t.aiParseFailed;
+        setMessage({ ok: false, text: locale === "en" ? englishError : data.error ?? t.aiParseFailed });
         return;
       }
       if (!data.draft.templateId) {
         setMessage({
           ok: false,
-          text: "看不出要哪一種合約，請說清楚類型（例如接案、保密、租賃、借款）。",
+          text: t.aiTypeMissing,
         });
         return;
       }
       onDraft(data.draft);
-      setMessage({ ok: true, text: "AI 已完成欄位擷取，請逐項覆核。" });
+      setMessage({ ok: true, text: t.aiReady });
     } catch {
-      setMessage({ ok: false, text: "連線失敗，請再試一次" });
+      setMessage({ ok: false, text: t.aiNetworkError });
     } finally {
       setBusy(false);
     }
@@ -104,9 +112,9 @@ export function AiContractBox({ onDraft }: { onDraft: (draft: AiContractDraft) =
         <Icon name="sparkles" size={18} />
         <div>
           <label id="ai-contract-label" htmlFor="ai-contract-text" className="field-label dg-ai-contract-label">
-            AI 一句話產生合約
+            {t.aiTitle}
           </label>
-          <p className="field-help">打字或按麥克風說話</p>
+          <p className="field-help">{t.aiHelp}</p>
         </div>
       </div>
       <textarea
@@ -119,10 +127,10 @@ export function AiContractBox({ onDraft }: { onDraft: (draft: AiContractDraft) =
         }}
         rows={3}
         maxLength={1000}
-        placeholder={`例：${EXAMPLE}`}
+        placeholder={t.aiPlaceholder}
         aria-describedby="ai-contract-help"
       />
-      <p id="ai-contract-help" className="field-help">按 Cmd/Ctrl + Enter 也可送出。</p>
+      <p id="ai-contract-help" className="field-help">{t.aiShortcut}</p>
       <div className="dg-actions dg-ai-contract-actions">
         {speechCtor && (
           <button
@@ -131,7 +139,7 @@ export function AiContractBox({ onDraft }: { onDraft: (draft: AiContractDraft) =
             onClick={toggleMicrophone}
             aria-pressed={listening}
           >
-            {listening ? "停止錄音" : "語音輸入"}
+            {listening ? t.aiStop : t.aiVoice}
           </button>
         )}
         <button
@@ -141,11 +149,11 @@ export function AiContractBox({ onDraft }: { onDraft: (draft: AiContractDraft) =
           disabled={busy || !text.trim()}
           aria-busy={busy || undefined}
         >
-          {busy ? "AI 填寫中…" : "AI 自動填寫"}
+          {busy ? t.aiBusy : t.aiFill}
         </button>
         {!text && (
           <button type="button" className="btn btn-soft btn-sm" onClick={() => setText(EXAMPLE)}>
-            填入範例
+            {t.aiExample}
           </button>
         )}
       </div>

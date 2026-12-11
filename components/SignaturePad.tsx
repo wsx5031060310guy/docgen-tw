@@ -2,6 +2,8 @@
 
 import { useId, useRef, useState } from "react";
 import { Icon } from "./Icon";
+import { DEFAULT_LOCALE, type Locale } from "@/lib/i18n/dict";
+import { contractNewStrings } from "@/lib/i18n/pages/contract-new";
 import {
   SignatureCanvas,
   SignatureSheet,
@@ -11,10 +13,11 @@ import {
 export function SignaturePad({
   value = "",
   onChange,
-  label = "在此簽名",
-  description = "滑鼠或觸控均可簽署 · IP 與時間戳將自動留存",
+  label,
+  description,
   height = 140,
   dark = false,
+  locale = DEFAULT_LOCALE,
 }: {
   value?: string;
   onChange?: (data: string) => void;
@@ -22,7 +25,11 @@ export function SignaturePad({
   description?: string;
   height?: number;
   dark?: boolean;
+  locale?: Locale;
 }) {
+  const t = contractNewStrings[locale];
+  label ??= t.signDefault;
+  description ??= t.signDescription;
   const [sheetOpen, setSheetOpen] = useState(false);
   const canvasApiRef = useRef<SignatureCanvasHandle>(null);
   const triggerRef = useRef<HTMLButtonElement>(null);
@@ -47,16 +54,16 @@ export function SignaturePad({
       <div className="dg-signature-header">
         <span className="field-label" id={labelId}>
           {label} <span className="field-required" aria-hidden="true">*</span>
-          <span className="dg-visually-hidden">必填</span>
+          <span className="dg-visually-hidden">{t.signRequired}</span>
         </span>
         <button
           className="btn btn-soft btn-sm dg-signature-desktop"
           onClick={() => canvasApiRef.current?.clear()}
           type="button"
           aria-controls={canvasId}
-          aria-label={`清除${label}`}
+          aria-label={`${t.signClear}${label}`}
         >
-          <Icon name="rotateCcw" size={12} />清除
+          <Icon name="rotateCcw" size={12} />{t.signClear}
         </button>
       </div>
 
@@ -84,15 +91,15 @@ export function SignaturePad({
           <>
             {/* A data URL is the signature source; a plain img preserves the requested preview semantics. */}
             {/* eslint-disable-next-line @next/next/no-img-element */}
-            <img src={value} alt="你的簽名" />
+            <img src={value} alt={t.signImageAlt} />
             <span className="dg-signature-trigger-action">
-              <Icon name="pen" size={17} />重新簽名
+              <Icon name="pen" size={17} />{t.signAgain}
             </span>
           </>
         ) : (
           <span className="dg-signature-trigger-empty">
             <Icon name="pen" size={24} />
-            <span>點此開始簽名</span>
+            <span>{t.signStart}</span>
           </span>
         )}
       </button>

@@ -3,6 +3,9 @@
 import type { ChangeEvent } from "react";
 import { Icon } from "./Icon";
 import type { Template, Values } from "@/lib/templates";
+import { DEFAULT_LOCALE, type Locale } from "@/lib/i18n/dict";
+import { contractNewStrings } from "@/lib/i18n/pages/contract-new";
+import { getEnglishTemplateField, getEnglishTemplateGroup, getEnglishTemplateOption } from "@/lib/i18n/template-fields-en";
 
 export type ContractFieldGroups = Record<string, Template["fields"]>;
 
@@ -12,19 +15,22 @@ export function ContractFormFields({
   values,
   errors,
   onChange,
+  locale = DEFAULT_LOCALE,
 }: {
   template: Template;
   groups: ContractFieldGroups;
   values: Values;
   errors: Record<string, string>;
   onChange: (fieldId: string, value: string) => void;
+  locale?: Locale;
 }) {
+  const t = contractNewStrings[locale];
   return (
     <div className="dg-contract-fields">
       {Object.entries(groups).map(([groupId, fields]) => (
         <fieldset className="dg-newcontract-fieldset dg-contract-field-group" key={groupId}>
           <legend className="dg-contract-field-group__legend">
-            {template.groups[groupId] || groupId}
+            {locale === "en" ? getEnglishTemplateGroup(template.id, groupId, template.groups[groupId] || groupId) : template.groups[groupId] || groupId}
           </legend>
           <div className="dg-fields-2col">
             {fields.map((field) => {
@@ -43,11 +49,11 @@ export function ContractFormFields({
               return (
                 <div className={`field${field.span === 2 ? " dg-field-span-2" : ""}`} key={field.id}>
                   <label className="field-label" htmlFor={inputId}>
-                    {field.label}
+                    {locale === "en" ? getEnglishTemplateField(template.id, field.id, "label", field.label) : field.label}
                     {field.required && (
                       <>
                         <span className="field-required" aria-hidden="true">*</span>
-                        <span className="dg-visually-hidden">（必填）</span>
+                        <span className="dg-visually-hidden">{t.required}</span>
                       </>
                     )}
                   </label>
@@ -55,13 +61,13 @@ export function ContractFormFields({
                     <textarea
                       {...sharedProps}
                       className={`textarea${error ? " error" : ""}`}
-                      placeholder={field.placeholder}
+                      placeholder={locale === "en" && field.placeholder ? getEnglishTemplateField(template.id, field.id, "placeholder", field.placeholder) : field.placeholder}
                       rows={3}
                     />
                   ) : field.type === "select" ? (
                     <select {...sharedProps} className={`select${error ? " error" : ""}`}>
                       {field.options?.map((option) => (
-                        <option key={option.value} value={option.value}>{option.label}</option>
+                        <option key={option.value} value={option.value}>{locale === "en" ? getEnglishTemplateOption(template.id, field.id, option.value, option.label) : option.label}</option>
                       ))}
                     </select>
                   ) : (
@@ -71,7 +77,7 @@ export function ContractFormFields({
                       type={field.type === "number" || field.type === "date" ? field.type : "text"}
                       inputMode={field.type === "number" ? "decimal" : undefined}
                       step={field.type === "number" ? "any" : undefined}
-                      placeholder={field.placeholder}
+                      placeholder={locale === "en" && field.placeholder ? getEnglishTemplateField(template.id, field.id, "placeholder", field.placeholder) : field.placeholder}
                     />
                   )}
                   {error && (

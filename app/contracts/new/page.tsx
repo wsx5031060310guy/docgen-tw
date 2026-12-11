@@ -1,6 +1,6 @@
 "use client";
 import { Suspense, useCallback, useEffect, useMemo, useRef, useState } from "react";
-import { useRouter, useSearchParams } from "next/navigation";
+import { usePathname, useRouter, useSearchParams } from "next/navigation";
 import { TopNav } from "@/components/TopNav";
 import { Stepper } from "@/components/Stepper";
 import { Icon } from "@/components/Icon";
@@ -13,8 +13,14 @@ import { ContractFormFields, type ContractFieldGroups } from "@/components/Contr
 import { ContractComplete } from "@/components/ContractComplete";
 import { AiContractBox } from "@/components/AiContractBox";
 import { TEMPLATES, getTemplate, type Values } from "@/lib/templates";
+import { DEFAULT_LOCALE, type Locale } from "@/lib/i18n/dict";
+import { pathForLocale } from "@/lib/i18n/locale-shared";
+import { contractNewStrings } from "@/lib/i18n/pages/contract-new";
+import { TEMPLATE_CATALOG_EN } from "@/lib/i18n/template-catalog-en";
+import { getEnglishTemplateField } from "@/lib/i18n/template-fields-en";
 
-function NewInner() {
+function NewInner({ locale }: { locale: Locale }) {
+  const t = contractNewStrings[locale];
   const router = useRouter();
   const params = useSearchParams();
   const tplParam = params.get("tpl") || TEMPLATES[0].id;
@@ -28,7 +34,7 @@ function NewInner() {
   const [step, setStep] = useState(1);
   const [values, setValues] = useState<Values>({ ...tpl.defaults });
   const [prefillBanner, setPrefillBanner] = useState<string | null>(
-    incompleteDraftLink ? "草稿連結無效或已過期，你仍可手動填寫。" : null,
+    incompleteDraftLink ? t.draftInvalid : null,
   );
   const [prefillFailed, setPrefillFailed] = useState(incompleteDraftLink);
   const [errors, setErrors] = useState<Record<string, string>>({});
@@ -87,18 +93,18 @@ function NewInner() {
         const targetTemplate = getTemplate(j.templateId || tplParam) || TEMPLATES[0];
         applyPrefill(targetTemplate.id, j.values || {});
         setPrefillFailed(false);
-        setPrefillBanner("已從逾期項目自動帶入收件人 / 金額 / 原約定到期日。請覆核後送出。");
+        setPrefillBanner(t.milestonePrefill);
         setStep(2);
       } catch {
         if (cancelled) return;
         setPrefillFailed(true);
-        setPrefillBanner("無法載入逾期項目的預填資料。你仍可手動填寫並繼續建立合約。");
+        setPrefillBanner(t.milestoneError);
       }
     })();
     return () => {
       cancelled = true;
     };
-  }, [applyPrefill, fromMilestone, tplParam]);
+  }, [applyPrefill, fromMilestone, tplParam, t.milestoneError, t.milestonePrefill]);
 
   useEffect(() => {
     if (!draftParam && !draftTokenParam) return;
@@ -112,7 +118,7 @@ function NewInner() {
         if (cancelled) return;
         if (response.status === 410) {
           setPrefillFailed(true);
-          setPrefillBanner("這份草稿已建立過合約，可到「我的合約」查看。");
+          setPrefillBanner(t.draftUsed);
           return;
         }
         if (!response.ok) throw new Error(`HTTP ${response.status}`);
@@ -121,18 +127,18 @@ function NewInner() {
         applyPrefill(data.templateId, data.values || {});
         setSourceDraft({ id: draftParam, token: draftTokenParam });
         setPrefillFailed(false);
-        setPrefillBanner("已帶入 LINE 機器人產生的草稿，請覆核後簽署。");
+        setPrefillBanner(t.draftPrefill);
         setStep(2);
       } catch {
         if (cancelled) return;
         setPrefillFailed(true);
-        setPrefillBanner("草稿連結無效或已過期，你仍可手動填寫。");
+        setPrefillBanner(t.draftInvalid);
       }
     })();
     return () => {
       cancelled = true;
     };
-  }, [applyPrefill, draftParam, draftTokenParam]);
+  }, [applyPrefill, draftParam, draftTokenParam, t.draftInvalid, t.draftPrefill, t.draftUsed]);
 
   const setVal = (k: string, v: string) => {
     setValues((s) => ({ ...s, [k]: v }));
@@ -148,9 +154,9 @@ function NewInner() {
   const validate = () => {
     const e: Record<string, string> = {};
     tpl.fields.forEach((f) => {
-      if (f.required && !String(values[f.id] || "").trim()) e[f.id] = "此欄位為必填";
+      if (f.required && !String(values[f.id] || "").trim()) e[f.id] = t.fieldRequired;
     });
-    if (tpl.id === "loan" && parseFloat(values.rate || "0") > 16) e.rate = "依民法 §205，年利率不得逾 16%";
+    if (tpl.id === "loan" && parseFloat(values.rate || "0") > 16) e.rate = t.rateLimit;
     setErrors(e);
     const firstError = Object.keys(e)[0];
     if (firstError) {
@@ -186,9 +192,9 @@ function NewInner() {
       });
       const json = await res.json();
       if (res.status === 402 && json.quotaExceeded) {
-        throw new Error("本月免費額度 (3 份) 已用完。請升級 Pro 方案以解鎖無限合約。");
+        throw new Error(t.quotaExceeded);
       }
-      if (!res.ok) throw new Error(json.error || "送出失敗");
+      if (!res.ok) throw new Error(locale === "en" ? t.submitFailed : json.error || t.submitFailed);
       setContractId(json.id);
       setRecipientUrl(json.recipientSignUrl || null);
       setSigningToken(json.signingToken || null);
@@ -220,17 +226,17 @@ function NewInner() {
     setStep((s) => Math.min(4, s + 1));
   };
 
-  const stepNames = ["選模板", "填資訊", "簽名", "完成"];
+  const stepNames = [t.stepTemplate, t.stepDetails, t.stepSign, t.stepDone];
 
   return (
     <main className="page dg-newcontract-page" id="main-content">
       {step < 4 && (
         <header className="dg-newcontract-progress">
           <div className="dg-page-shell dg-newcontract-progress__inner">
-            <h1 className="dg-page-title">建立新合約</h1>
-            <Stepper steps={stepNames} current={step - 1} />
+            <h1 className="dg-page-title">{t.title}</h1>
+            <Stepper steps={stepNames} current={step - 1} locale={locale} />
             <div className="dg-newcontract-draft-status" role="status">
-              <Icon name="save" size={13} /> 草稿僅保留於目前頁面
+              <Icon name="save" size={13} /> {t.draftStatus}
             </div>
           </div>
         </header>
@@ -246,26 +252,33 @@ function NewInner() {
                     <Icon name="info" size={13} />{prefillBanner}
                   </div>
                 )}
-                <BillingBanner />
+                <BillingBanner locale={locale} />
                 <AiContractBox
+                  locale={locale}
                   onDraft={(draft) => {
                     if (!draft.templateId) return;
+                    const draftTemplate = getTemplate(draft.templateId);
                     applyPrefill(draft.templateId, draft.values);
                     setPrefillFailed(false);
                     setPrefillBanner(
-                      `AI 已填入 ${Object.keys(draft.values).length} 個欄位，請逐項覆核後再簽署。` +
-                        (draft.missing.length ? ` 還缺：${draft.missing.join("、")}。` : ""),
+                      `${t.aiPrefillBefore}${Object.keys(draft.values).length}${t.aiPrefillAfter}` +
+                        (draft.missing.length ? `${t.aiMissing}${draft.missing.map((label) => {
+                          if (locale !== "en") return label;
+                          const field = draftTemplate?.fields.find((item) => item.label === label);
+                          return field && draftTemplate ? getEnglishTemplateField(draftTemplate.id, field.id, "label", label) : label;
+                        }).join(locale === "en" ? ", " : "、")}${t.aiMissingEnd}` : ""),
                     );
                     setStep(2);
                   }}
                 />
                 <div className="dg-newcontract-step-heading">
-                  <h2 className="dg-section-title">步驟 1 · 選擇合約類型</h2>
+                  <h2 className="dg-section-title">{t.step1Title}</h2>
                   <p className="dg-text-secondary">
-                    不同類型適用不同民法章節，選錯不影響，後面隨時可換。
+                    {t.step1Help}
                   </p>
                 </div>
                 <ContractTemplatePicker
+                  locale={locale}
                   templates={TEMPLATES}
                   selectedTemplate={tpl}
                   showLegal={showLegal}
@@ -278,9 +291,9 @@ function NewInner() {
             {step === 2 && (
               <div className="dg-stack">
                 <div className="dg-newcontract-step-heading">
-                  <h2 className="dg-section-title">步驟 2 · 填寫資訊</h2>
+                  <h2 className="dg-section-title">{t.step2Title}</h2>
                   <p className="dg-text-secondary">
-                    右側即時更新，未填欄位顯示為灰色虛線，<b>數字會自動轉為國字大寫</b>。
+                    {t.step2HelpBefore}<b>{t.step2HelpBold}</b>{t.step2HelpAfter}
                   </p>
                 </div>
                 {prefillBanner && (
@@ -292,6 +305,7 @@ function NewInner() {
                   </div>
                 )}
                 <ContractFormFields
+                  locale={locale}
                   template={tpl}
                   groups={groupedFields}
                   values={values}
@@ -304,43 +318,44 @@ function NewInner() {
             {step === 2 && (
               <section className="dg-newcontract-risk" aria-labelledby="contract-risk-heading">
                 <h2 className="dg-eyebrow" id="contract-risk-heading">
-                  風險檢查 · Risk Check
+                  {t.riskHeading}
                 </h2>
-                <RiskCheckPanel templateId={tpl.id} values={values} context={tpl.name} headingLevel={3} />
+                <RiskCheckPanel templateId={tpl.id} values={values} context={locale === "en" ? TEMPLATE_CATALOG_EN[tpl.id]?.name ?? tpl.name : tpl.name} headingLevel={3} locale={locale} />
               </section>
             )}
 
             {step === 3 && (
               <div className="dg-stack">
                 <div className="dg-newcontract-step-heading">
-                  <h2 className="dg-section-title">步驟 3 · 簽署與送出</h2>
+                  <h2 className="dg-section-title">{t.step3Title}</h2>
                   <p className="dg-text-secondary">
-                    示範：你可以同時為甲乙雙方簽名。實際情境，乙方會收到簽署連結。
+                    {t.step3Help}
                   </p>
                 </div>
                 <fieldset className="dg-newcontract-fieldset">
-                  <legend className="dg-visually-hidden">甲乙雙方簽名</legend>
+                  <legend className="dg-visually-hidden">{t.signatureLegend}</legend>
                   <div className="dg-fields-2col dg-newcontract-signatures">
                   <SignaturePad
-                    label={`甲方　${values.party_a_name || "請先填姓名"}`}
+                    locale={locale}
+                    label={`${t.partyA}${values.party_a_name || t.nameMissing}`}
                     value={sigA}
                     onChange={setSigA}
                   />
                   <SignaturePad
-                    label={`乙方　${values.party_b_name || "請先填姓名"}`}
+                    locale={locale}
+                    label={`${t.partyB}${values.party_b_name || t.nameMissing}`}
                     value={sigB}
                     onChange={setSigB}
                   />
                   </div>
                 </fieldset>
                 <p className="dg-newcontract-signature-status" role="status" aria-live="polite">
-                  已完成 {[sigA, sigB].filter(Boolean).length} / 2 份畫面簽名
+                  {t.signatureDoneBefore}{[sigA, sigB].filter(Boolean).length}{t.signatureDoneAfter}
                 </p>
                 <div className="dg-notice dg-notice--info dg-newcontract-legal-note">
                   <Icon name="shieldCheck" size={16} />
                   <p>
-                    按下正式簽署後，僅甲方簽名會隨既有建立請求送出；乙方仍須透過收件方連結完成簽署。
-                    本頁乙方簽名、時間、遮罩 IP 與短雜湊僅供示範預覽，不代表伺服器已完成雙簽或法律存證。
+                    {t.signatureNote}
                   </p>
                 </div>
                 {submitErr && (
@@ -351,18 +366,18 @@ function NewInner() {
               </div>
             )}
 
-            <div className="dg-newcontract-cta" role="group" aria-label="建立合約步驟操作">
+            <div className="dg-newcontract-cta" role="group" aria-label={t.actions}>
               <button
                 className="btn btn-soft"
-                onClick={() => (step === 1 ? router.push("/") : setStep((s) => s - 1))}
+                onClick={() => (step === 1 ? router.push(pathForLocale(locale, "/")) : setStep((s) => s - 1))}
               >
                 <Icon name="arrowLeft" size={14} />
-                {step === 1 ? "回首頁" : "上一步"}
+                {step === 1 ? t.home : t.previous}
               </button>
               <div className="dg-newcontract-cta__primary">
                 {step === 2 && Object.keys(errors).length > 0 && (
                   <span className="field-error">
-                    <Icon name="alert" size={12} />請完成必填欄位
+                    <Icon name="alert" size={12} />{t.requiredFields}
                   </span>
                 )}
                 <button
@@ -373,12 +388,12 @@ function NewInner() {
                   aria-describedby={step === 3 && submitErr ? "contract-submit-error" : undefined}
                 >
                   {submitting
-                    ? "送出中…"
+                    ? t.submitting
                     : step === 1
-                    ? "下一步：填寫資訊"
+                    ? t.nextDetails
                     : step === 2
-                    ? "下一步：簽署"
-                    : "正式簽署"}
+                    ? t.nextSign
+                    : t.submit}
                   <Icon name="arrowRight" size={14} />
                 </button>
               </div>
@@ -388,24 +403,25 @@ function NewInner() {
           <div className="dg-newcontract-preview">
             <div className="dg-newcontract-preview__toolbar">
               <div className="dg-newcontract-preview__label">
-                <Icon name="eye" size={13} />即時預覽 · 滾動查看完整合約
+                <Icon name="eye" size={13} />{t.preview}
               </div>
               <div className="dg-newcontract-preview__meta">
                 <span className="chip chip-zinc">
                   <Icon name="fileText" size={11} />
-                  {tpl.clauses(values).length} 條
+                  {tpl.clauses(values).length}{t.clauseCount}
                 </span>
                 <span className="chip chip-zinc">
                   <Icon name="scale" size={11} />
-                  {[...new Set(tpl.clauses(values).flatMap((c) => c.ref))].length} 法令
+                  {[...new Set(tpl.clauses(values).flatMap((c) => c.ref))].length}{t.lawCount}
                 </span>
               </div>
             </div>
-            <ContractPreview template={tpl} values={values} sigA={sigA} sigB={sigB} />
+            <ContractPreview template={tpl} values={values} sigA={sigA} sigB={sigB} locale={locale} />
           </div>
         </div>
       ) : (
         <ContractComplete
+          locale={locale}
           template={tpl}
           values={values}
           sigA={sigA}
@@ -415,7 +431,7 @@ function NewInner() {
           contractId={contractId}
           recipientUrl={recipientUrl}
           signingToken={signingToken}
-          onHome={() => router.push("/")}
+          onHome={() => router.push(pathForLocale(locale, "/"))}
         />
       )}
     </main>
@@ -429,11 +445,12 @@ function hashStub(s: string) {
 }
 
 export default function NewContractPage() {
+  const locale: Locale = (usePathname() ?? "").match(/^\/en(\/|$)/) ? "en" : DEFAULT_LOCALE;
   return (
     <>
       <TopNav />
-      <Suspense fallback={<div style={{ padding: 40 }}>載入中…</div>}>
-        <NewInner />
+      <Suspense fallback={<div style={{ padding: 40 }}>{contractNewStrings[locale].loading}</div>}>
+        <NewInner locale={locale} />
       </Suspense>
     </>
   );
