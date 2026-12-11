@@ -1,31 +1,33 @@
 "use client";
 
 import { Suspense, useCallback, useEffect, useState } from "react";
-import { useSearchParams } from "next/navigation";
+import { usePathname, useSearchParams } from "next/navigation";
+import { DEFAULT_LOCALE, type Locale } from "@/lib/i18n/dict";
+import { pageText, settingsError, type CheckoutSettingsKey } from "@/lib/i18n/pages/checkout-settings";
 import { BillingBanner } from "@/components/BillingBanner";
 import { Footer } from "@/components/Footer";
 import { Icon } from "@/components/Icon";
-import { LineLinkPanel } from "@/components/LineLinkPanel";
+import { LocalizedLineLinkPanel } from "./LocalizedLineLinkPanel";
 import {
-  SettingsApiKeys,
   type SettingsApiKey,
   type SettingsLoadState,
 } from "@/components/SettingsApiKeys";
+import { LocalizedSettingsApiKeys } from "./LocalizedSettingsApiKeys";
 import {
-  SettingsProfileFields,
   type SettingsProfile,
 } from "@/components/SettingsProfileFields";
+import { LocalizedSettingsProfileFields } from "./LocalizedSettingsProfileFields";
 import { TopNav } from "@/components/TopNav";
 import { UIState } from "@/components/UIState";
 
-const MAGIC_MESSAGE: Record<string, { kind: "success" | "error" | "warning"; text: string }> = {
-  ok: { kind: "success", text: "✓ Email 已綁定，跨裝置登入成功。本瀏覽器 cookie 已綁到該 Email 的同一帳號。" },
-  missing: { kind: "error", text: "✗ 連結缺少 token。" },
-  invalid: { kind: "error", text: "✗ 連結無效或已被使用。請重新申請。" },
-  used: { kind: "error", text: "✗ 此連結已被使用。每個連結僅可使用一次。" },
-  expired: { kind: "error", text: "✗ 連結已過期（15 分鐘有效）。請重新申請。" },
-  browser: { kind: "error", text: "✗ 請用申請登入連結的同一個瀏覽器開啟（可複製連結貼到該瀏覽器）。" },
-  disabled: { kind: "warning", text: "⚠ 此部署未啟用資料庫，無法綁定 Email。" },
+const MAGIC_MESSAGE: Record<string, { kind: "success" | "error" | "warning"; key: CheckoutSettingsKey }> = {
+  ok: { kind: "success", key: "settings.magicOk" },
+  missing: { kind: "error", key: "settings.magicMissing" },
+  invalid: { kind: "error", key: "settings.magicInvalid" },
+  used: { kind: "error", key: "settings.magicUsed" },
+  expired: { kind: "error", key: "settings.magicExpired" },
+  browser: { kind: "error", key: "settings.magicBrowser" },
+  disabled: { kind: "warning", key: "settings.magicDisabled" },
 };
 
 const WEBHOOK_PAYLOAD_EXAMPLE = `POST <your-webhook-url>
@@ -49,7 +51,8 @@ X-DocGen-Signature: sha256=<hex>   (only if secret set)
 
 type ProfileLoadState = "loading" | "ready" | "empty" | "error";
 
-function SettingsInner() {
+function SettingsInner({ locale }: { locale: Locale }) {
+  const t = (key: CheckoutSettingsKey) => pageText(locale, key);
   const params = useSearchParams();
   const magic = params.get("magic");
   const magicMsg = magic ? MAGIC_MESSAGE[magic] : null;
@@ -189,20 +192,20 @@ function SettingsInner() {
         body: JSON.stringify({ label: newKeyLabel || undefined }),
       });
       const data = await response.json();
-      if (!response.ok) throw new Error(data.error || `HTTP ${response.status}`);
+      if (!response.ok) throw new Error(settingsError(locale, data.error || `HTTP ${response.status}`));
       setIssued({ rawKey: data.key.rawKey, prefix: data.key.prefix });
       setNewKeyLabel("");
       setKeysLoadState("loading");
       await fetchKeys();
     } catch (error) {
-      setKeyActionError(`產生 API key 失敗：${(error as Error).message}`);
+      setKeyActionError(`${t("settings.issueFailed")}${(error as Error).message}`);
     } finally {
       setKeyBusy(false);
     }
   }
 
   async function revoke(id: string) {
-    if (!window.confirm("確認撤銷此 API key？此操作不可復原。")) return;
+    if (!window.confirm(t("settings.revokeConfirm"))) return;
     setKeyBusy(true);
     setKeyActionError(null);
     try {
@@ -214,7 +217,7 @@ function SettingsInner() {
       setKeysLoadState("loading");
       await fetchKeys();
     } catch (error) {
-      setKeyActionError(`撤銷 API key 失敗：${(error as Error).message}`);
+      setKeyActionError(`${t("settings.revokeFailed")}${(error as Error).message}`);
     } finally {
       setKeyBusy(false);
     }
@@ -235,7 +238,7 @@ function SettingsInner() {
     setMagicSent(null);
     setMagicError(null);
     if (!/^[^\s@]+@[^\s@]+\.[^\s@]{2,}$/.test(magicEmail)) {
-      setMagicError("Email 格式不正確");
+      setMagicError(t("settings.invalidEmail"));
       return;
     }
     setMagicBusy(true);
@@ -246,8 +249,8 @@ function SettingsInner() {
         body: JSON.stringify({ email: magicEmail.trim() }),
       });
       const data = await response.json();
-      if (!response.ok) throw new Error(data.error || `HTTP ${response.status}`);
-      setMagicSent(`已寄出登入連結至 ${magicEmail}，請用這個瀏覽器開啟信中連結（15 分鐘內有效）。`);
+      if (!response.ok) throw new Error(settingsError(locale, data.error || `HTTP ${response.status}`));
+      setMagicSent(`${t("settings.magicSentBefore")}${magicEmail}${t("settings.magicSentAfter")}`);
     } catch (error) {
       setMagicError((error as Error).message);
     } finally {
@@ -267,9 +270,9 @@ function SettingsInner() {
         body: JSON.stringify({ email, webhookUrl, webhookSecret, testWebhook }),
       });
       const data = await response.json();
-      if (!response.ok) throw new Error(data.error || `HTTP ${response.status}`);
+      if (!response.ok) throw new Error(settingsError(locale, data.error || `HTTP ${response.status}`));
       setProfile(data.profile);
-      setSaveMessage("設定已儲存。");
+      setSaveMessage(t("settings.saved"));
       if (data.testResult) setTestResult(data.testResult);
     } catch (error) {
       setSaveError((error as Error).message);
@@ -291,39 +294,39 @@ function SettingsInner() {
         <div className="dg-page-shell dg-page-shell--form dg-settings-page">
           <header className="dg-page-header dg-settings-header">
             <div>
-              <div className="dg-eyebrow dg-settings-eyebrow"><Icon name="users" size={13} />設定</div>
-              <h1 className="dg-page-title">帳號 &amp; 整合</h1>
+              <div className="dg-eyebrow dg-settings-eyebrow"><Icon name="users" size={13} />{t("settings.eyebrow")}</div>
+              <h1 className="dg-page-title">{t("settings.title")}</h1>
               <p className="dg-text-secondary dg-settings-intro">
-                本平台以瀏覽器 cookie 識別身分（無註冊登入）。可選擇綁定 Email 以便跨裝置登入，
-                或設定 webhook URL，將「合約簽完」「milestone 逾期」等事件即時推到 Slack、Discord、n8n 或 Make。
+                {t("settings.intro")}
               </p>
             </div>
           </header>
 
           {magicMsg && (
             <div className={`dg-notice dg-notice--${magicMsg.kind}`} role={magicMsg.kind === "error" ? "alert" : "status"}>
-              {magicMsg.text}
+              {t(magicMsg.key)}
             </div>
           )}
 
-          <BillingBanner />
+          <BillingBanner locale={locale} />
 
           {profileLoadState === "loading" && (
-            <UIState status="loading" title="帳號資料載入中" description="正在取得身分、Email 與 webhook 設定。" />
+            <UIState status="loading" title={t("settings.profileLoading")} description={t("settings.profileLoadingDesc")} />
           )}
           {profileLoadState === "error" && (
             <UIState
               status="error"
-              title="無法載入帳號資料"
-              description={`讀取失敗：${profileLoadError}`}
-              actions={<button type="button" className="btn btn-primary" onClick={retryProfile}>重新載入</button>}
+              title={t("settings.profileError")}
+              description={`${t("settings.readFailed")}${profileLoadError}`}
+              actions={<button type="button" className="btn btn-primary" onClick={retryProfile}>{t("settings.retry")}</button>}
             />
           )}
           {profileLoadState === "empty" && (
-            <UIState status="empty" title="找不到帳號資料" description="伺服器未回傳可用的身分資料，請稍後重新載入。" actions={<button type="button" className="btn btn-primary" onClick={retryProfile}>重新載入</button>} />
+            <UIState status="empty" title={t("settings.profileEmpty")} description={t("settings.profileEmptyDesc")} actions={<button type="button" className="btn btn-primary" onClick={retryProfile}>{t("settings.retry")}</button>} />
           )}
           {profileLoadState === "ready" && profile && (
-            <SettingsProfileFields
+            <LocalizedSettingsProfileFields
+              locale={locale}
               profile={profile}
               email={email}
               webhookUrl={webhookUrl}
@@ -346,9 +349,10 @@ function SettingsInner() {
             />
           )}
 
-          <LineLinkPanel />
+          <LocalizedLineLinkPanel locale={locale} />
 
-          <SettingsApiKeys
+          <LocalizedSettingsApiKeys
+            locale={locale}
             keys={apiKeys}
             loadState={keysLoadState}
             loadError={keysLoadError}
@@ -365,23 +369,25 @@ function SettingsInner() {
           />
 
           <section className="card dg-card-body dg-settings-card" aria-labelledby="settings-payload-title">
-            <h2 id="settings-payload-title" className="dg-section-title">Webhook payload 範例</h2>
+            <h2 id="settings-payload-title" className="dg-section-title">{t("settings.payloadTitle")}</h2>
             <details className="dg-settings-details">
-              <summary>查看 JSON payload 與簽章標頭</summary>
-              <pre className="dg-code-block" tabIndex={0} aria-label="Webhook payload 範例"><code>{WEBHOOK_PAYLOAD_EXAMPLE}</code></pre>
+              <summary>{t("settings.payloadSummary")}</summary>
+              <pre className="dg-code-block" tabIndex={0} aria-label={t("settings.payloadTitle")}><code>{WEBHOOK_PAYLOAD_EXAMPLE}</code></pre>
             </details>
           </section>
         </div>
-        <Footer />
+        <Footer locale={locale} />
       </main>
     </>
   );
 }
 
 export default function SettingsPage() {
+  const locale: Locale = (usePathname() ?? "").match(/^\/en(\/|$)/) ? "en" : DEFAULT_LOCALE;
+  const t = (key: CheckoutSettingsKey) => pageText(locale, key);
   return (
-    <Suspense fallback={<div className="dg-page-shell dg-page-shell--form dg-settings-fallback"><UIState status="loading" title="設定載入中" description="正在準備帳號與整合設定。" /></div>}>
-      <SettingsInner />
+    <Suspense fallback={<div className="dg-page-shell dg-page-shell--form dg-settings-fallback"><UIState status="loading" title={t("settings.fallbackTitle")} description={t("settings.fallbackDesc")} /></div>}>
+      <SettingsInner locale={locale} />
     </Suspense>
   );
 }
