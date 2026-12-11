@@ -17,7 +17,6 @@ vi.mock("react-dom", async (importOriginal) => ({
   ...(await importOriginal<typeof import("react-dom")>()),
   createPortal: (children: React.ReactNode) => children,
 }));
-vi.mock("@/lib/i18n/locale", () => ({ getServerLocale: () => route.pathname.startsWith("/en/") ? "en" : "zh-Hant" }));
 vi.mock("@/lib/contract-store", () => ({ findContractByToken: async () => ({ templateId: "custom", values: { title: "測試合約" } }) }));
 
 const pending = {
@@ -75,15 +74,13 @@ describe("contract signing language", () => {
     expect(render(signed)).toContain("Both parties have signed the contract");
   });
 
-  it("uses the server locale for metadata and keeps dynamic English routing", async () => {
+  it("gives each route its own metadata language and keeps dynamic English routing", async () => {
     expect(englishDynamic).toBe("force-dynamic");
-    expect(englishMetadata).toBe(generateMetadata);
-    route.pathname = "/en/contracts/demo/sign";
     const args = { params: Promise.resolve({ id: "demo" }), searchParams: Promise.resolve({ token: "abc" }) };
-    expect((await generateMetadata(args)).title).toBe("測試合約 · E-signature");
-    expect((await generateMetadata({ ...args, searchParams: Promise.resolve({}) })).title).toBe("Contract not found · DocGen TW");
-    route.pathname = "/contracts/demo/sign";
+    expect((await englishMetadata(args)).title).toBe("測試合約 · E-signature");
+    expect((await englishMetadata({ ...args, searchParams: Promise.resolve({}) })).title).toBe("Contract not found · DocGen TW");
     expect((await generateMetadata(args)).title).toBe("測試合約 · 電子簽署");
+    expect((await generateMetadata({ ...args, searchParams: Promise.resolve({}) })).title).toBe("合約不存在 · DocGen TW");
   });
 
   it("renders English text inside the mobile signature sheet", () => {
@@ -91,6 +88,7 @@ describe("contract signing language", () => {
     const html = renderToStaticMarkup(createElement(SignatureSheet, { value: "", label: "Signature", locale: "en", onCancel: () => {}, onConfirm: () => {} }));
     expect(html).toContain("Sign with your finger inside the box");
     expect(html).toContain("Use this signature");
+    expect(html).toContain('lang="en"');
     expect(html).not.toContain("親筆簽名");
   });
 

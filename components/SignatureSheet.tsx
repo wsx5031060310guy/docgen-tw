@@ -393,6 +393,7 @@ export function SignatureSheet({
     <div
       ref={dialogRef}
       className="dg-sigsheet"
+      lang={locale === DEFAULT_LOCALE ? undefined : locale}
       role="dialog"
       aria-modal="true"
       aria-labelledby={titleId}
