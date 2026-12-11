@@ -1,7 +1,8 @@
 "use client";
 
 import { useEffect, useRef, useState } from "react";
-import { useRouter } from "next/navigation";
+import { usePathname, useRouter } from "next/navigation";
+import Link from "next/link";
 import { ContractPreview } from "@/components/ContractPreview";
 import { Icon } from "@/components/Icon";
 import { SignaturePad } from "@/components/SignaturePad";
@@ -10,6 +11,8 @@ import { Stepper } from "@/components/Stepper";
 import { isValidEmail } from "@/lib/email";
 import type { SignFetchData } from "@/lib/sign-fetch";
 import { contractTitle, getTemplate, TEMPLATES } from "@/lib/templates";
+import { DEFAULT_LOCALE, type Locale } from "@/lib/i18n/dict";
+import { contractSignStrings, englishSignError } from "@/lib/i18n/pages/contract-sign";
 
 type SignFetchError = { error: string; status: 404 | 400 };
 
@@ -19,36 +22,36 @@ type SignClientProps = {
   initial: SignFetchData | SignFetchError;
 };
 
-const SIGN_STEPS = ["閱讀合約", "填寫資料", "簽名送出"];
-
-function SignPanelHeading({ mobile = false }: { mobile?: boolean }) {
+function SignPanelHeading({ mobile = false, locale = DEFAULT_LOCALE }: { mobile?: boolean; locale?: Locale }) {
+  const t = contractSignStrings[locale];
   const description = mobile
-    ? "閱讀下方合約，填寫資料並親筆簽名；完成後正式版 PDF 會寄給雙方。"
-    : "閱讀左側合約，填寫資料並親筆簽名；完成後正式版 PDF 會寄給雙方。";
+    ? t.mobileDescription
+    : t.desktopDescription;
 
   return (
     <div className="dg-sign-panel-heading">
       {mobile ? (
-        <p className="dg-sign-panel-title">請簽署這份合約</p>
+        <p className="dg-sign-panel-title">{t.heading}</p>
       ) : (
-        <h1 className="dg-sign-panel-title">請簽署這份合約</h1>
+        <h1 className="dg-sign-panel-title">{t.heading}</h1>
       )}
       <p className="dg-sign-panel-description">{description}</p>
     </div>
   );
 }
 
-function SenderSummary({ sender, title }: { sender: string; title: string }) {
+function SenderSummary({ sender, title, locale = DEFAULT_LOCALE }: { sender: string; title: string; locale?: Locale }) {
+  const t = contractSignStrings[locale];
   return (
     <div className="dg-sign-summary">
       <div className="dg-sign-sender">
         <div className="dg-sign-avatar" aria-hidden="true">
           {sender.charAt(0)}
         </div>
-        <div className="dg-sign-eyebrow">由 {sender} 寄送</div>
+        <div className="dg-sign-eyebrow">{locale === "en" ? `${t.senderBefore}${sender}${t.senderAfter}` : <>由 {sender} 寄送</>}</div>
         <span className="chip chip-warn dg-sign-status-chip">
           <Icon name="clock" size={12} />
-          等候你簽署
+          {t.pending}
         </span>
       </div>
       <div className="dg-sign-contract-title">{title}</div>
@@ -56,13 +59,14 @@ function SenderSummary({ sender, title }: { sender: string; title: string }) {
   );
 }
 
-function LegalNotice() {
+function LegalNotice({ locale = DEFAULT_LOCALE }: { locale?: Locale }) {
+  const t = contractSignStrings[locale];
   return (
     <div className="dg-sign-legal-note">
       <Icon name="shield" size={15} />
       <span>
-        簽署即代表你已詳閱本合約全部條款並同意接受拘束。系統將自動留存你的 IP 位址、簽署時間戳記及簽名圖檔雜湊值，依《電子簽章法》第
-        4、9 條，與紙本簽署具同等效力。
+        {locale === "en" ? t.legalNotice : <>簽署即代表你已詳閱本合約全部條款並同意接受拘束。系統將自動留存你的 IP 位址、簽署時間戳記及簽名圖檔雜湊值，依《電子簽章法》第
+        4、9 條，與紙本簽署具同等效力。</>}
       </span>
     </div>
   );
@@ -74,13 +78,17 @@ function SignInner({
   initial,
   readProgress,
   onReadProgress,
+  locale,
 }: {
   id: string;
   token: string;
   initial: SignFetchData | SignFetchError;
   readProgress: number;
   onReadProgress: (progress: number) => void;
+  locale: Locale;
 }) {
+  const t = contractSignStrings[locale];
+  const signSteps = [t.stepRead, t.stepDetails, t.stepSign];
   const router = useRouter();
   const signatureRef = useRef<HTMLDivElement>(null);
   const documentRef = useRef<HTMLElement>(null);
@@ -151,19 +159,19 @@ function SignInner({
   if ("error" in data) {
     if (data.status === 400 && data.error === "missing token") {
       return (
-        <main className="dg-sign-state-page">
+        <main className="dg-sign-state-page" lang={locale === "en" ? "en" : undefined}>
           <div className="card dg-sign-message dg-sign-message-error" role="alert">
-            簽署連結缺少 token。請向發送方索取完整連結。
+            {t.missingToken}
           </div>
         </main>
       );
     }
 
     return (
-      <main className="dg-sign-state-page">
+      <main className="dg-sign-state-page" lang={locale === "en" ? "en" : undefined}>
         <div className="card dg-sign-message dg-sign-message-error" role="alert">
-          無法載入合約：{data.error}
-          <span>請確認連結是否完整或已過期。</span>
+          {t.loadFailed}{locale === "en" ? englishSignError(data.error, data.status) : data.error}
+          <span>{t.checkLink}</span>
         </div>
       </main>
     );
@@ -214,7 +222,7 @@ function SignInner({
         }),
       });
       const json = await res.json();
-      if (!res.ok) throw new Error(json.error || "簽署失敗");
+      if (!res.ok) throw new Error(locale === "en" ? englishSignError(json.error, res.status) : json.error || "簽署失敗");
       setSignedAt(json.recipientSignedAt ?? null);
       setSigned(true);
     } catch (e) {
@@ -240,7 +248,7 @@ function SignInner({
       link.remove();
       window.setTimeout(() => URL.revokeObjectURL(objectUrl), 0);
     } catch {
-      setPdfDownloadError("PDF 下載失敗，請改用「在瀏覽器開啟」。");
+      setPdfDownloadError(t.pdfFailed);
     } finally {
       setPdfDownloading(false);
     }
@@ -249,7 +257,7 @@ function SignInner({
   if (signed) {
     const signedAtDisplay = signedAt
       ? new Date(signedAt)
-          .toLocaleString("zh-TW", {
+          .toLocaleString(locale === "en" ? "en-US" : "zh-TW", {
             year: "numeric",
             month: "2-digit",
             day: "2-digit",
@@ -262,16 +270,16 @@ function SignInner({
     const deliveryEmail = email.trim() || data.recipientEmail;
 
     return (
-      <main className="dg-sign-success-page">
+      <main className="dg-sign-success-page" lang={locale === "en" ? "en" : undefined}>
         <div className="card fade-in dg-sign-success-card">
           <div className="dg-sign-success-icon" aria-hidden="true">
-            <span>簽署<br />完成</span>
+            <span>{t.successStampFirst}<br />{t.successStampSecond}</span>
           </div>
-          <h2>合約已雙方簽署完成</h2>
+          <h2>{t.successHeading}</h2>
           <p className="dg-sign-success-copy">
-            正式版 PDF 已附在完成通知信寄到雙方信箱；也可在此下載，或日後再開這個連結下載。
+            {t.successCopy}
           </p>
-          {deliveryEmail && <p className="dg-sign-success-email">已寄至 {deliveryEmail}</p>}
+          {deliveryEmail && <p className="dg-sign-success-email">{t.sentTo}{deliveryEmail}</p>}
           <div className="dg-sign-success-actions">
             <div>
               <button
@@ -281,9 +289,9 @@ function SignInner({
                 onClick={downloadPdf}
               >
                 <Icon name="download" size={14} />
-                {pdfDownloading ? "產生 PDF 中…" : "下載 PDF"}
+                {pdfDownloading ? t.generatingPdf : t.downloadPdf}
               </button>
-              <div className="dg-sign-success-hint">產生 PDF 約需數秒</div>
+              <div className="dg-sign-success-hint">{t.pdfHint}</div>
             </div>
             <a
               className="btn btn-ghost"
@@ -291,9 +299,9 @@ function SignInner({
               target="_blank"
               rel="noopener noreferrer"
             >
-              在瀏覽器開啟
+              {t.openBrowser}
             </a>
-            <button className="btn btn-ghost" onClick={() => router.push("/")}>回首頁</button>
+            <button className="btn btn-ghost" onClick={() => router.push("/")}>{t.home}</button>
           </div>
           {pdfDownloadError && (
             <p className="field-error dg-sign-success-download-error" role="alert">
@@ -301,35 +309,35 @@ function SignInner({
             </p>
           )}
           <div className="dg-sign-success-meta">
-            <div>合約編號 #{id}</div>
-            <div>簽署時間 {signedAtDisplay}</div>
+            <div>{t.contractNumber}{id}</div>
+            <div>{t.signedAt}{signedAtDisplay}</div>
           </div>
         </div>
       </main>
     );
   }
 
-  const signatureButtonLabel = submitting ? "簽署中…" : "正式簽署";
+  const signatureButtonLabel = submitting ? t.signing : t.signNow;
   const signatureSubmitNote = sigB
-    ? "送出後即完成簽署，不可撤回"
-    : "完成親筆簽名後即可送出";
+    ? t.irrevocable
+    : t.signFirst;
   const documentLabel = tpl.id === "custom"
-    ? `合約全文 · 約 ${Math.max(1, Math.round((data.values.body?.length ?? 0) / 400))} 分鐘閱讀`
-    : `合約預覽 · ${clauseCount} 條 · ${lawCount} 法令依據`;
+    ? `${t.fullContract}${Math.max(1, Math.round((data.values.body?.length ?? 0) / 400))}${t.readingMinutes}`
+    : `${t.preview}${clauseCount}${t.clauseCount}${lawCount}${t.lawCount}`;
 
   return (
-    <div className="page dg-sign-page">
+    <div className="page dg-sign-page" lang={locale === "en" ? "en" : undefined}>
       <main className="dg-sign-main">
         <section className="card dg-sign-mobile-sender-card">
-          <SignPanelHeading mobile />
-          <SenderSummary sender={senderDisplayName} title={title} />
+          <SignPanelHeading mobile locale={locale} />
+          <SenderSummary sender={senderDisplayName} title={title} locale={locale} />
           <div className="dg-sign-mobile-stepper">
-            <Stepper steps={SIGN_STEPS} current={currentStep} />
+            <Stepper steps={signSteps} current={currentStep} locale={locale} />
           </div>
         </section>
 
         <div className="dg-sign-layout">
-          <section ref={documentRef} className="card dg-sign-document-card" aria-label="合約預覽">
+          <section ref={documentRef} className="card dg-sign-document-card" aria-label={t.previewAria}>
             <header className="dg-sign-document-header">
               <div className="dg-sign-document-label">
                 <Icon name="fileText" size={13} />
@@ -342,7 +350,7 @@ function SignInner({
                   target="_blank"
                   rel="noopener noreferrer"
                 >
-                  <Icon name="download" size={13} />下載草稿 PDF
+                  <Icon name="download" size={13} />{t.draftPdf}
                 </a>
                 <button
                   type="button"
@@ -350,11 +358,11 @@ function SignInner({
                   aria-expanded={documentExpanded}
                   onClick={() => setDocumentExpanded((value) => !value)}
                 >
-                  {documentExpanded ? "收合" : "展開全文"}
+                  {documentExpanded ? t.collapse : t.expand}
                 </button>
               </div>
             </header>
-            <div ref={documentBodyRef} className={`dg-sign-document-body ${documentExpanded ? "dg-sign-document-body-expanded" : ""}`}>
+            <div ref={documentBodyRef} className={`dg-sign-document-body ${documentExpanded ? "dg-sign-document-body-expanded" : ""}`} lang={locale === "en" ? "zh-Hant" : undefined}>
               <ContractPreview
                 template={tpl}
                 values={data.values}
@@ -368,33 +376,33 @@ function SignInner({
           </section>
 
           <aside className="dg-sign-action-column">
-            <section className="card dg-sign-action-card" aria-label="簽署資料">
+            <section className="card dg-sign-action-card" aria-label={t.detailsAria}>
               <div className="dg-sign-desktop-summary">
-                <SignPanelHeading />
-                <SenderSummary sender={senderDisplayName} title={title} />
+                <SignPanelHeading locale={locale} />
+                <SenderSummary sender={senderDisplayName} title={title} locale={locale} />
               </div>
               <div className="dg-sign-desktop-stepper">
-                <Stepper steps={SIGN_STEPS} current={currentStep} />
+                <Stepper steps={signSteps} current={currentStep} locale={locale} />
               </div>
 
               <div className="dg-sign-form-fields">
                 <div className="field">
-                  <label className="field-label" htmlFor="recipient-name">姓名／公司</label>
+                  <label className="field-label" htmlFor="recipient-name">{t.nameLabel}</label>
                   <input
                     id="recipient-name"
                     className={`input ${nameInvalid ? "error" : ""}`}
                     autoComplete="name"
                     aria-invalid={nameInvalid}
-                    placeholder={data.recipientName || "請輸入"}
+                    placeholder={data.recipientName || t.namePlaceholder}
                     value={name}
                     onChange={(event) => setName(event.target.value)}
                   />
-                  <div className="field-help">將顯示於合約乙方簽署欄</div>
+                  <div className="field-help">{t.nameHint}</div>
                 </div>
 
                 <div className="field">
                   <label className="field-label" htmlFor="recipient-email">
-                    電子郵件
+                    {t.emailLabel}
                     {!hasRecipientEmail && <span className="field-required">*</span>}
                   </label>
                   <input
@@ -407,13 +415,14 @@ function SignInner({
                     value={email}
                     onChange={(event) => setEmail(event.target.value)}
                   />
-                  <div className="field-help">簽署完成通知與正式版 PDF 會寄到這裡</div>
+                  <div className="field-help">{t.emailHint}</div>
                 </div>
               </div>
 
               <div ref={signatureRef} className="dg-sign-signature-target">
                 <SignaturePad
-                  label="親筆簽名"
+                  label={t.signatureLabel}
+                  locale={locale}
                   value={sigB}
                   onChange={(value) => {
                     setSigB(value);
@@ -423,12 +432,12 @@ function SignInner({
                 />
               </div>
 
-              <LegalNotice />
+              <LegalNotice locale={locale} />
 
               {err && (
                 <div className="field-error dg-sign-error" role="alert">
                   <Icon name="alert" size={13} />
-                  {err}
+                  {locale === "en" ? (err === "請先在簽名板簽名" ? t.signMissing : err === "請填寫有效的電子郵件，簽署完成通知將寄到此信箱" ? t.emailInvalid : englishSignError(err, 0)) : err}
                 </div>
               )}
 
@@ -473,17 +482,47 @@ function SignInner({
   );
 }
 
+function EnglishSignTopBar({ progress }: { progress: number }) {
+  const t = contractSignStrings.en;
+  const normalizedProgress = Math.min(1, Math.max(0, progress));
+  return (
+    <nav className="nav dg-sign-topbar" aria-label={t.topbarTitle} lang="en">
+      <div className="dg-sign-topbar-brand">
+        <Link href="/" className="nav-logo" aria-label={t.topbarHome}>
+          <span className="nav-logo-mark">契</span>
+          <span>DocGen<span className="dg-sign-logo-suffix">TW</span></span>
+        </Link>
+        <span className="dg-sign-topbar-label">{t.topbarTitle}</span>
+      </div>
+      <span className="chip dg-sign-trust-chip"><Icon name="shield" size={12} />{t.topbarTrust}</span>
+      <div className="dg-sign-reading-progress" role="progressbar" aria-label={t.readingProgress}
+        aria-valuemin={0} aria-valuemax={100} aria-valuenow={Math.round(normalizedProgress * 100)}>
+        <span style={{ width: `${normalizedProgress * 100}%` }} />
+      </div>
+    </nav>
+  );
+}
+
 export default function SignClient({ id, token, initial }: SignClientProps) {
+  const locale: Locale = (usePathname() ?? "").match(/^\/en(\/|$)/) ? "en" : DEFAULT_LOCALE;
   const [readProgress, setReadProgress] = useState(0);
+  const languageHref = `${locale === "en" ? "" : "/en"}/contracts/${encodeURIComponent(id)}/sign?token=${encodeURIComponent(token)}`;
   return (
     <>
-      <SignTopBar progress={readProgress} />
+      <>
+      {locale === "en" ? <EnglishSignTopBar progress={readProgress} /> : <SignTopBar progress={readProgress} />}
+      <a data-sign-language-switch className="dg-sign-language-switch" style={{ display: "block", textAlign: "right", padding: "8px 24px" }} href={languageHref} lang={locale === "en" ? "zh-Hant" : "en"}>
+        {locale === "en" ? "繁體中文" : "English"}
+      </a>
+      {locale === "en" && <p lang="en" style={{ margin: 0, padding: "0 24px 8px", fontSize: 12 }}>{contractSignStrings.en.governingLanguage}</p>}
+      </>
       <SignInner
         id={id}
         token={token}
         initial={initial}
         readProgress={readProgress}
         onReadProgress={setReadProgress}
+        locale={locale}
       />
     </>
   );

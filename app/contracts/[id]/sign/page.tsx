@@ -4,6 +4,8 @@ import SignClient from "@/app/contracts/[id]/sign/SignClient";
 import { findContractByToken } from "@/lib/contract-store";
 import { buildSignFetchPayload } from "@/lib/sign-fetch";
 import { contractTitle } from "@/lib/templates";
+import { getServerLocale } from "@/lib/i18n/locale";
+import { contractSignStrings } from "@/lib/i18n/pages/contract-sign";
 
 export const dynamic = "force-dynamic";
 
@@ -19,14 +21,15 @@ function readToken(value: string | string[] | undefined): string {
 }
 
 export async function generateMetadata({ params, searchParams }: SignPageProps): Promise<Metadata> {
-  const [{ id }, query] = await Promise.all([params, searchParams]);
+  const [{ id }, query, locale] = await Promise.all([params, searchParams, getServerLocale()]);
+  const t = contractSignStrings[locale];
   const token = readToken(query.token);
   const contract = token ? await findSignContract(id, token) : undefined;
 
   return {
     title: contract
-      ? `${contractTitle(contract.templateId, contract.values)} · 電子簽署`
-      : "合約不存在 · DocGen TW",
+      ? `${contractTitle(contract.templateId, contract.values)} · ${t.metadataSuffix}`
+      : t.metadataNotFound,
     robots: { index: false },
   };
 }

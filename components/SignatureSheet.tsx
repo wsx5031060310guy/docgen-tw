@@ -14,6 +14,8 @@ import {
 } from "react";
 import { createPortal } from "react-dom";
 import { Icon } from "./Icon";
+import { DEFAULT_LOCALE, type Locale } from "@/lib/i18n/dict";
+import { contractSignStrings } from "@/lib/i18n/pages/contract-sign";
 
 type Point = { x: number; y: number };
 
@@ -250,6 +252,7 @@ export const SignatureCanvas = forwardRef<SignatureCanvasHandle, {
   labelledBy: string;
   describedBy: string;
   showGuide?: boolean;
+  locale?: Locale;
 }>(function SignatureCanvas({
   value = "",
   onChange = () => undefined,
@@ -260,7 +263,9 @@ export const SignatureCanvas = forwardRef<SignatureCanvasHandle, {
   labelledBy,
   describedBy,
   showGuide = false,
+  locale = DEFAULT_LOCALE,
 }, ref) {
+  const t = contractSignStrings[locale];
   const { canvasRef, wrapRef, empty, clear, pointerHandlers } = useSignatureCanvas({
     value,
     onChange,
@@ -296,7 +301,7 @@ export const SignatureCanvas = forwardRef<SignatureCanvasHandle, {
       <canvas
         ref={canvasRef}
         className="dg-signature-canvas"
-        aria-label={`${label}畫布`}
+        aria-label={`${label}${t.canvasSuffix}`}
         aria-labelledby={labelledBy}
         aria-describedby={describedBy}
         {...pointerHandlers}
@@ -310,12 +315,15 @@ export function SignatureSheet({
   label,
   onCancel,
   onConfirm,
+  locale = DEFAULT_LOCALE,
 }: {
   value: string;
   label: string;
   onCancel: () => void;
   onConfirm: (data: string) => void;
+  locale?: Locale;
 }) {
+  const t = contractSignStrings[locale];
   const [draft, setDraft] = useState(value);
   const [showPortraitHint, setShowPortraitHint] = useState(false);
   const dialogRef = useRef<HTMLDivElement>(null);
@@ -394,16 +402,16 @@ export function SignatureSheet({
     >
       <header className="dg-sigsheet-header">
         <div className="dg-sigsheet-heading">
-          <h2 id={titleId}>親筆簽名</h2>
-          <p id={descriptionId}>用手指在框內簽名；建議將手機橫放，字會比較好寫</p>
+          <h2 id={titleId}>{t.sheetTitle}</h2>
+          <p id={descriptionId}>{t.sheetDescription}</p>
           {showPortraitHint && (
             <p id={orientationHintId} className="dg-sigsheet-orientation-hint">
-              橫放手機可獲得更大簽名區
+              {t.sheetPortraitHint}
             </p>
           )}
         </div>
         <button ref={cancelRef} type="button" className="btn btn-ghost dg-sigsheet-cancel" onClick={onCancel}>
-          取消
+          {t.sheetCancel}
         </button>
       </header>
 
@@ -415,6 +423,7 @@ export function SignatureSheet({
           fullScreen
           showGuide
           label={label}
+          locale={locale}
           labelledBy={titleId}
           describedBy={descriptionId}
         />
@@ -427,7 +436,7 @@ export function SignatureSheet({
           onClick={() => canvasApiRef.current?.clear()}
           disabled={!draft}
         >
-          <Icon name="rotateCcw" size={15} />清除
+          <Icon name="rotateCcw" size={15} />{t.sheetClear}
         </button>
         <button
           type="button"
@@ -435,7 +444,7 @@ export function SignatureSheet({
           onClick={() => onConfirm(draft)}
           disabled={!draft}
         >
-          <Icon name="check" size={16} />確定使用這個簽名
+          <Icon name="check" size={16} />{t.sheetConfirm}
         </button>
       </footer>
     </div>,
