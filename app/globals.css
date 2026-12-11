@@ -1397,7 +1397,8 @@ body.dg-sigsheet-open { overflow: hidden; position: fixed; width: 100%; }
 .dg-sign-message, .dg-sign-skeleton-card { width: min(100%, 520px); padding: 24px; }
 .dg-sign-message { display: flex; flex-direction: column; gap: 8px; }
 .dg-sign-message span { font-size: 12px; opacity: .85; }
-.dg-sign-message-error { background: var(--red-50); color: var(--red-600); border-color: #fecaca; }
+.dg-sign-message h1 { font-size: 16px; font-weight: 600; margin: 0; color: inherit; }
+.dg-sign-message-error { background: var(--red-50); color: var(--red-700); border-color: #fecaca; }
 .dg-sign-skeleton-card { display: flex; flex-direction: column; gap: 16px; }
 .dg-sign-skeleton-line {
   display: block;

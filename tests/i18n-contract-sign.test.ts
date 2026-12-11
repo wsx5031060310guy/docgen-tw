@@ -43,7 +43,7 @@ afterEach(() => {
 describe("contract signing language", () => {
   it("keeps the original Traditional Chinese markup in pending, error and signed states except the language link", () => {
     expect(digest(render(pending))).toBe("a457284bbcc39c1be59cb66442b06fa11aca39542ae175796f302bc39c811fc7");
-    expect(digest(render(error))).toBe("82f6d78157c5e94f81588ca961f727ba25ac915938bd949745ef0d3ce3763cb2");
+    expect(digest(render(error))).toBe("bbfec8512e40e1975c4703dedc109df4c4ac535ddea94185dff246fc2ce61117");
     expect(digest(render(signed))).toBe("64a7e7808387d9c784f0910d84e03e99b655e6d6e4179e58484805969025ae7a");
     expect(renderToStaticMarkup(createElement(SignClient, { ...props, token: "abc &?" }))).toContain('href="/en/contracts/demo/sign?token=abc%20%26%3F"');
   });
@@ -57,6 +57,21 @@ describe("contract signing language", () => {
   it("has matching keys and no CJK characters in English strings", () => {
     expect(Object.keys(contractSignStrings.en).sort()).toEqual(Object.keys(contractSignStrings["zh-Hant"]).sort());
     for (const value of Object.values(contractSignStrings.en)) expect(value).not.toMatch(/[\p{Script=Han}\p{Script=Hiragana}\p{Script=Katakana}\p{Script=Hangul}]/u);
+  });
+
+  it.each([
+    ["/contracts/demo/sign", "<h1>無法開啟簽署頁</h1>簽署連結缺少 token", "<h1>無法開啟簽署頁</h1>無法載入合約：invalid token or contract<span>"],
+    ["/en/contracts/demo/sign", "<h1>Can&#x27;t open the signing page</h1>This signing link is missing a token", "<h1>Can&#x27;t open the signing page</h1>Unable to load the contract: The signing link is invalid or the contract could not be found.<span>"],
+  ])("renders a visible h1 above the message in both error states on %s", (pathname, missingHtml, invalidHtml) => {
+    route.pathname = pathname;
+    const missing = render(error);
+    const invalid = render({ error: "invalid token or contract", status: 404 } as never);
+    for (const html of [missing, invalid]) {
+      expect(html.match(/<h1/g)).toHaveLength(1);
+      expect(html).toContain('role="alert"');
+    }
+    expect(missing).toContain(missingHtml);
+    expect(invalid).toContain(invalidHtml);
   });
 
   it("renders English signing UI, governing-language notice and a return link", () => {
