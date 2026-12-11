@@ -161,6 +161,7 @@ function SignInner({
       return (
         <main className="dg-sign-state-page" lang={locale === "en" ? "en" : undefined}>
           <div className="card dg-sign-message dg-sign-message-error" role="alert">
+            <h1>{t.errorHeading}</h1>
             {t.missingToken}
           </div>
         </main>
@@ -170,6 +171,7 @@ function SignInner({
     return (
       <main className="dg-sign-state-page" lang={locale === "en" ? "en" : undefined}>
         <div className="card dg-sign-message dg-sign-message-error" role="alert">
+          <h1>{t.errorHeading}</h1>
           {t.loadFailed}{locale === "en" ? englishSignError(data.error, data.status) : data.error}
           <span>{t.checkLink}</span>
         </div>
