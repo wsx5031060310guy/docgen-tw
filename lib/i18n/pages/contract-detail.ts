@@ -33,22 +33,6 @@ export function localizeSignUrl(locale: Locale, signUrl: string, origin: string)
   }
 }
 
-export async function resolveLocalizedSignUrl(
-  locale: Locale,
-  signUrl: string,
-  origin: string,
-  probe: (url: string, init: RequestInit) => Promise<Pick<Response, "ok">> = fetch,
-): Promise<string> {
-  const localized = localizeSignUrl(locale, signUrl, origin);
-  if (localized === signUrl) return signUrl;
-  try {
-    const response = await probe(localized, { method: "HEAD", cache: "no-store", signal: AbortSignal.timeout(3000) });
-    return response.ok ? localized : signUrl;
-  } catch {
-    return signUrl;
-  }
-}
-
 export function contractDate(value: string, locale: Locale, withTime = false): string {
   if (locale === "en" && (!value || !value.trim())) return "—";
   const date = new Date(value);
