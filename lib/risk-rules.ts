@@ -19,6 +19,8 @@ export interface RiskFinding {
   legalBasis: string[];
   suggestion: string;
   referLawyer: boolean;
+  // Raw values used in the dynamic parts of title/detail/suggestion, so other locales can format them.
+  params?: Record<string, number | string>;
 }
 
 export interface RiskCheckInput {
@@ -50,6 +52,7 @@ const ruleLoanRateCap: Rule = ({ templateId, values }) => {
       legalBasis: ["民法 §205"],
       suggestion: "請調降至 16% 以下；若實際成本（含手續費）已逾此線，建議改以其他法律關係（如服務報酬）處理。",
       referLawyer: true,
+      params: { rate },
     };
   }
   if (rate > 10) {
@@ -61,6 +64,7 @@ const ruleLoanRateCap: Rule = ({ templateId, values }) => {
       legalBasis: ["民法 §205", "民法 §206"],
       suggestion: "建議降至 10% 以下，或於契約中明列利息計算式以避免爭議。",
       referLawyer: false,
+      params: { rate },
     };
   }
   return null;
@@ -80,6 +84,7 @@ const rulePenaltyTooHigh: Rule = ({ templateId, values }) => {
       legalBasis: ["民法 §250", "民法 §252"],
       suggestion: "建議調至 0.1%–0.3%/日，並訂明違約金總額不超過契約報酬之 20%。",
       referLawyer: false,
+      params: { rate },
     };
   }
   return null;
@@ -99,6 +104,7 @@ const ruleNdaTermUnlimited: Rule = ({ templateId, values }) => {
       legalBasis: ["民法 §247-1", "營業秘密法 §2"],
       suggestion: "建議訂為 3–5 年；涉及客戶名單、技術 know-how 等可至 10 年。",
       referLawyer: false,
+      params: { years },
     };
   }
   if (years > 10) {
@@ -110,6 +116,7 @@ const ruleNdaTermUnlimited: Rule = ({ templateId, values }) => {
       legalBasis: ["民法 §247-1"],
       suggestion: "若非營業秘密類，建議縮短至 5–10 年。",
       referLawyer: false,
+      params: { years },
     };
   }
   return null;
@@ -129,6 +136,7 @@ const ruleHighValueContract: Rule = ({ templateId, values }) => {
       legalBasis: [],
       suggestion: "申請律師轉介，或委請熟悉該產業之律師審閱。",
       referLawyer: true,
+      params: { amount },
     };
     void templateId;
   }
@@ -151,6 +159,7 @@ const ruleEmploySalaryFloor: Rule = ({ templateId, values }) => {
       legalBasis: ["勞基法 §21"],
       suggestion: `調至 NT$${MIN_WAGE.toLocaleString()} 以上；部分工時應換算最低時薪。`,
       referLawyer: true,
+      params: { salary, minWage: MIN_WAGE },
     };
   }
   return null;
@@ -170,6 +179,7 @@ const ruleEmployWorkHours: Rule = ({ templateId, values }) => {
       legalBasis: ["勞基法 §30", "勞基法 §32"],
       suggestion: "改為 8 小時；如有加班需求，另以加班條款及加班費計算式約定。",
       referLawyer: false,
+      params: { hours },
     };
   }
   return null;

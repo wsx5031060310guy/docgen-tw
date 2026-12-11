@@ -15,7 +15,7 @@ import { AiContractBox } from "@/components/AiContractBox";
 import { TEMPLATES, getTemplate, type Values } from "@/lib/templates";
 import { DEFAULT_LOCALE, type Locale } from "@/lib/i18n/dict";
 import { pathForLocale } from "@/lib/i18n/locale-shared";
-import { contractNewStrings } from "@/lib/i18n/pages/contract-new";
+import { contractNewStrings, englishSubmitError } from "@/lib/i18n/pages/contract-new";
 import { TEMPLATE_CATALOG_EN } from "@/lib/i18n/template-catalog-en";
 import { getEnglishTemplateField } from "@/lib/i18n/template-fields-en";
 
@@ -194,7 +194,7 @@ function NewInner({ locale }: { locale: Locale }) {
       if (res.status === 402 && json.quotaExceeded) {
         throw new Error(t.quotaExceeded);
       }
-      if (!res.ok) throw new Error(locale === "en" ? t.submitFailed : json.error || t.submitFailed);
+      if (!res.ok) throw new Error(locale === "en" ? englishSubmitError(json.error, res.status) : json.error || t.submitFailed);
       setContractId(json.id);
       setRecipientUrl(json.recipientSignUrl || null);
       setSigningToken(json.signingToken || null);
