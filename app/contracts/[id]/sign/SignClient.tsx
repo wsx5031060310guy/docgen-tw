@@ -511,10 +511,12 @@ export default function SignClient({ id, token, initial }: SignClientProps) {
     <>
       <>
       {locale === "en" ? <EnglishSignTopBar progress={readProgress} /> : <SignTopBar progress={readProgress} />}
-      <a data-sign-language-switch className="dg-sign-language-switch" style={{ display: "block", textAlign: "right", padding: "8px 24px" }} href={languageHref} lang={locale === "en" ? "zh-Hant" : "en"}>
-        {locale === "en" ? "繁體中文" : "English"}
-      </a>
-      {locale === "en" && <p lang="en" style={{ margin: 0, padding: "0 24px 8px", fontSize: 12 }}>{contractSignStrings.en.governingLanguage}</p>}
+      <aside data-sign-language-switch aria-label={locale === "en" ? "Language" : "語言"}>
+        <a className="dg-sign-language-switch" style={{ display: "block", textAlign: "right", padding: "8px 24px" }} href={languageHref} lang={locale === "en" ? "zh-Hant" : "en"}>
+          {locale === "en" ? "繁體中文" : "English"}
+        </a>
+        {locale === "en" && <p lang="en" style={{ margin: 0, padding: "0 24px 8px", fontSize: 12 }}>{contractSignStrings.en.governingLanguage}</p>}
+      </aside>
       </>
       <SignInner
         id={id}

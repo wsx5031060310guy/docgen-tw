@@ -32,7 +32,7 @@ const pending = {
 const props = { id: "demo", token: "abc", initial: pending };
 const error = { error: "missing token", status: 400 as const };
 const signed = { ...pending, signingStatus: "FULLY_SIGNED" as const, fullySigned: true as const, recipientSignatureUrl: null, recipientSignedAt: "2026-12-11T02:00:00.000Z", senderName: undefined } as never;
-const digest = (html: string) => createHash("sha256").update(html.replace(/<a\b[^>]*data-sign-language-switch[^>]*>.*?<\/a>/g, "")).digest("hex");
+const digest = (html: string) => createHash("sha256").update(html.replace(/<aside\b[^>]*data-sign-language-switch[^>]*>.*?<\/aside>/g, "")).digest("hex");
 const render = (initial: typeof pending | typeof error | typeof signed) => renderToStaticMarkup(createElement(SignClient, { ...props, initial }));
 
 afterEach(() => {
