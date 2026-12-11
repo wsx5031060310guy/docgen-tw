@@ -4,7 +4,7 @@ import { Icon } from "./Icon";
 import { LawyerReferralCTA } from "./LawyerReferralCTA";
 import type { RiskFinding, RiskLevel } from "@/lib/risk-rules";
 import { DEFAULT_LOCALE, type Locale } from "@/lib/i18n/dict";
-import { contractNewStrings, riskFindingEnglish } from "@/lib/i18n/pages/contract-new";
+import { contractNewStrings, englishRiskFinding } from "@/lib/i18n/pages/contract-new";
 
 type HeadingLevel = 2 | 3 | 4;
 
@@ -136,6 +136,7 @@ export function RiskCheckPanel({
         <div className="dg-risk-findings">
           {result.findings.map((f) => {
             const fs = LEVEL_STYLE[f.level];
+            const copy = locale === "en" ? englishRiskFinding(f) : f;
             return (
               <div key={f.id} className="card dg-risk-finding">
                 <div className="dg-risk-finding__header">
@@ -143,13 +144,13 @@ export function RiskCheckPanel({
                     <Icon name={fs.icon} size={10} />
                     {levelLabel[f.level]}
                   </span>
-                  <strong className="dg-risk-finding__title">{locale === "en" ? riskFindingEnglish[f.id]?.title ?? f.title : f.title}</strong>
+                  <strong className="dg-risk-finding__title">{copy.title}</strong>
                 </div>
                 <p className="dg-risk-finding__detail">
-                  {locale === "en" ? riskFindingEnglish[f.id]?.detail ?? f.detail : f.detail}
+                  {copy.detail}
                 </p>
                 <p className="dg-risk-finding__suggestion">
-                  <b>{t.riskSuggestion}</b>{locale === "en" ? riskFindingEnglish[f.id]?.suggestion ?? f.suggestion : f.suggestion}
+                  <b>{t.riskSuggestion}</b>{copy.suggestion}
                 </p>
                 {f.legalBasis.length > 0 && (
                   <div className="dg-risk-finding__legal">

@@ -66,17 +66,74 @@ export type ContractNewStringKey = keyof typeof zh;
 
 // Risk responses remain unchanged on the wire. Translate their display copy by stable rule id.
 export const riskFindingEnglish: Record<string, { title: string; detail: string; suggestion: string }> = {
-  "loan-rate-over-16": { title: "Annual interest exceeds the Civil Code §205 limit", detail: "Civil Code §205 limits agreed annual interest to 16%. The lender cannot claim interest above that limit.", suggestion: "Reduce the rate to 16% or less. If fees push the effective cost higher, seek legal advice on the arrangement." },
-  "loan-rate-high": { title: "Annual interest approaches the statutory cap", detail: "Although below the §205 cap, interest above 10% may be challenged as excessive; §206 also restricts prepaid interest.", suggestion: "Consider a rate below 10% and state the calculation method clearly." },
-  "penalty-rate-high": { title: "Daily late-delivery penalty may be excessive", detail: "A daily penalty above 0.5% may be reduced by a court under Civil Code §252. Common rates are 0.1%–0.3% per day.", suggestion: "Consider 0.1%–0.3% per day and cap the total penalty at 20% of the fee." },
+  "loan-rate-over-16": { title: "Annual interest rate of {rate}% exceeds the Civil Code §205 limit", detail: "Civil Code §205 limits agreed annual interest to 16%. The lender cannot claim interest above that limit.", suggestion: "Reduce the rate to 16% or less. If fees push the effective cost higher, seek legal advice on the arrangement." },
+  "loan-rate-high": { title: "Annual interest rate of {rate}% is high (close to the §205 cap)", detail: "Although below the §205 cap, interest above 10% may be challenged as excessive; §206 also restricts prepaid interest.", suggestion: "Consider a rate below 10% and state the calculation method clearly." },
+  "penalty-rate-high": { title: "Late-delivery penalty of {rate}% per day (over 180% a year)", detail: "A daily penalty above 0.5% may be reduced by a court under Civil Code §252. Common rates are 0.1%–0.3% per day.", suggestion: "Consider 0.1%–0.3% per day and cap the total penalty at 20% of the fee." },
   "nda-term-unlimited": { title: "Confidentiality term is unlimited or excessive", detail: "A decades-long or perpetual obligation may be partly unenforceable and difficult to prove in practice.", suggestion: "Consider 3–5 years, or up to 10 years for customer lists and technical know-how." },
-  "nda-term-long": { title: "Confidentiality term may be too long", detail: "A term longer than 10 years may be challenged as disproportionate in litigation.", suggestion: "For information that is not a trade secret, consider 5–10 years." },
-  "high-value": { title: "High-value contract", detail: "For contracts worth at least NT$1 million, a lawyer should review breach, warranties, and intellectual property terms.", suggestion: "Seek a lawyer referral or hire counsel familiar with your industry." },
-  "employ-below-min-wage": { title: "Monthly salary is below the minimum wage", detail: "The rule uses a monthly minimum of NT$28,590. Check the latest official rate; a term below the legal minimum is invalid.", suggestion: "Raise salary to at least the applicable minimum; convert part-time work to an hourly rate." },
-  "employ-over-8h": { title: "Daily working hours exceed the legal limit", detail: "The Labor Standards Act sets regular work at no more than 8 hours a day and 40 a week. Extra hours require overtime pay.", suggestion: "Set regular work to 8 hours and specify overtime terms and pay separately." },
+  "nda-term-long": { title: "Confidentiality term of {years} years may be too long", detail: "A term longer than 10 years may be challenged as disproportionate in litigation.", suggestion: "For information that is not a trade secret, consider 5–10 years." },
+  "high-value": { title: "Contract amount of NT${amount} is a significant sum", detail: "For contracts worth at least NT$1 million, a lawyer should review breach, warranties, and intellectual property terms.", suggestion: "Seek a lawyer referral or hire counsel familiar with your industry." },
+  "employ-below-min-wage": { title: "Monthly salary of NT${salary} is below the minimum wage", detail: "The rule uses a monthly minimum of NT${minWage}. Check the latest official rate; a term below the legal minimum is invalid.", suggestion: "Raise salary to at least NT${minWage}; convert part-time work to an hourly rate." },
+  "employ-over-8h": { title: "{hours} working hours a day exceeds the legal limit", detail: "The Labor Standards Act sets regular work at no more than 8 hours a day and 40 a week. Extra hours require overtime pay.", suggestion: "Set regular work to 8 hours and specify overtime terms and pay separately." },
   "unilateral-termination": { title: "Unilateral termination at any time", detail: "An unrestricted right for one party to terminate may be considered unfair under consumer protection rules.", suggestion: "Add written advance notice or proportional payment for work already completed." },
   "waive-all-claims": { title: "Waiver of all claims", detail: "A blanket waiver of claims may be invalid if it violates public policy or is manifestly unfair.", suggestion: "Limit any waiver to specific matters or amounts and preserve statutory rights." },
   "perpetual-confidentiality": { title: "Perpetual confidentiality clause", detail: "Perpetual duties for information that is not a trade secret may be disproportionate.", suggestion: "Set a 3–10 year term; protect trade secrets under the applicable statute." },
   "non-compete-no-comp": { title: "Post-employment non-compete clause", detail: "A post-employment restriction requires reasonable scope, a term no longer than two years, and reasonable compensation.", suggestion: "Confirm appropriate compensation and a term of no more than two years." },
   "foreign-jurisdiction": { title: "Foreign court jurisdiction", detail: "A foreign forum may increase the cost and difficulty of resolving a Taiwan-law dispute.", suggestion: "Consider Taiwan Taipei District Court as the court of first instance; seek legal review for cross-border deals." },
 };
+
+const CJK = /[㐀-鿿぀-ヿ가-힯豈-﫿＀-￯]/u;
+
+const formatParam = (value: number | string): string =>
+  typeof value === "number" ? value.toLocaleString("en-US", { maximumFractionDigits: 20 }) : value;
+
+// Fills `{name}` placeholders from a finding's params. Returns null when any placeholder has no value.
+function fillRiskTemplate(template: string, params: Record<string, number | string> | undefined): string | null {
+  let missing = false;
+  const text = template.replace(/\{(\w+)\}/g, (_, key: string) => {
+    const value = params?.[key];
+    if (value === undefined || value === null || (typeof value === "number" && !Number.isFinite(value))) {
+      missing = true;
+      return "";
+    }
+    return formatParam(value);
+  });
+  return missing ? null : text;
+}
+
+type RiskFindingCopy = { id: string; title: string; detail: string; suggestion: string; params?: Record<string, number | string> };
+
+// English display copy for a finding; each field falls back to the original Traditional Chinese text.
+export function englishRiskFinding(f: RiskFindingCopy): { title: string; detail: string; suggestion: string } {
+  const copy = riskFindingEnglish[f.id];
+  if (!copy) return { title: f.title, detail: f.detail, suggestion: f.suggestion };
+  return {
+    title: fillRiskTemplate(copy.title, f.params) ?? f.title,
+    detail: fillRiskTemplate(copy.detail, f.params) ?? f.detail,
+    suggestion: fillRiskTemplate(copy.suggestion, f.params) ?? f.suggestion,
+  };
+}
+
+// Known error messages from POST /api/contracts (app/api/contracts/route.ts), mapped to English.
+export const contractSubmitErrorEnglish: Record<string, string> = {
+  unauthorised: "Your session has expired. Refresh the page and try again.",
+  "Invalid JSON": "The request could not be read. Refresh the page and try again.",
+  "草稿編號與授權 token 必須一起提供": "The draft link is incomplete. Open the full link from the LINE bot again, or fill out the form manually.",
+  "缺少必要欄位（範本/欄位/甲方簽名）": "Required information is missing. Choose a template, complete the fields, and add Party A's signature.",
+  "草稿連結無效、已過期或已使用": "The draft link is invalid, expired, or already used. You can still fill out the form manually.",
+  "本月免費額度已用完": "You have used all free contracts for this month. Upgrade to Pro for unlimited contracts.",
+};
+
+// buildContractDocument() throws `Unknown template: <id>`; route.ts returns the message as-is.
+const UNKNOWN_TEMPLATE = /^Unknown template: /;
+
+// English message for a failed contract submission. Unknown English messages pass through;
+// unknown messages containing CJK text become a generic message with the HTTP status.
+export function englishSubmitError(error: unknown, status: number): string {
+  const message = typeof error === "string" ? error.trim() : "";
+  if (message && Object.prototype.hasOwnProperty.call(contractSubmitErrorEnglish, message)) {
+    return contractSubmitErrorEnglish[message];
+  }
+  if (UNKNOWN_TEMPLATE.test(message)) return "This contract template is not available. Choose another template.";
+  if (message && !CJK.test(message)) return message;
+  return `Submission failed (HTTP ${status}). Please try again.`;
+}
