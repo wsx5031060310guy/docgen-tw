@@ -1414,6 +1414,7 @@ body.dg-sigsheet-open { overflow: hidden; position: fixed; width: 100%; }
 
 .dg-sign-success-page { background: var(--green-50); font-size: 14px; }
 .dg-sign-success-card { width: min(100%, 520px); padding: 32px; text-align: center; }
+.dg-sign-success-card h1 { font-size: 32px; line-height: 1.15; letter-spacing: -0.02em; }
 .dg-sign-success-icon {
   width: 88px;
   height: 88px;

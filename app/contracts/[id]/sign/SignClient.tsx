@@ -172,7 +172,7 @@ function SignInner({
       <main className="dg-sign-state-page" lang={locale === "en" ? "en" : undefined}>
         <div className="card dg-sign-message dg-sign-message-error" role="alert">
           <h1>{t.errorHeading}</h1>
-          {t.loadFailed}{locale === "en" ? englishSignError(data.error, data.status) : data.error}
+          {t.loadFailed}{data.error === "invalid token or contract" ? t.invalidLink : locale === "en" ? englishSignError(data.error, data.status) : data.error}
           <span>{t.checkLink}</span>
         </div>
       </main>
@@ -277,7 +277,7 @@ function SignInner({
           <div className="dg-sign-success-icon" aria-hidden="true">
             <span>{t.successStampFirst}<br />{t.successStampSecond}</span>
           </div>
-          <h2>{t.successHeading}</h2>
+          <h1>{t.successHeading}</h1>
           <p className="dg-sign-success-copy">
             {t.successCopy}
           </p>
