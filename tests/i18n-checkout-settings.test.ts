@@ -4,11 +4,8 @@ import { describe, expect, it, vi } from "vitest";
 import CheckoutPage from "../app/checkout/page";
 import SettingsPage from "../app/settings/page";
 import { SettingsProfileFields } from "../components/SettingsProfileFields";
-import { LocalizedSettingsProfileFields } from "../app/settings/LocalizedSettingsProfileFields";
 import { SettingsApiKeys } from "../components/SettingsApiKeys";
-import { LocalizedSettingsApiKeys } from "../app/settings/LocalizedSettingsApiKeys";
 import { LineLinkPanel } from "../components/LineLinkPanel";
-import { LocalizedLineLinkPanel } from "../app/settings/LocalizedLineLinkPanel";
 
 const route = vi.hoisted(() => ({ pathname: "/en/checkout" }));
 vi.mock("next/navigation", () => ({ usePathname: () => route.pathname, useRouter: () => ({ push: () => {} }), useSearchParams: () => new URLSearchParams() }));
@@ -50,39 +47,32 @@ describe("checkout and settings translations", () => {
     expect(renderToStaticMarkup(createElement(SettingsPage))).toContain("帳號 &amp; 整合");
   });
 
-  it("keeps the original profile field values and Traditional Chinese copy", () => {
-    const props = {
-      profile: { uid: "user-123", email: "person@example.com", plan: "PRO", periodEnd: "2026-12-31T00:00:00.000Z", webhookUrl: null, webhookSecret: null },
-      email: "person@example.com", webhookUrl: "", webhookSecret: "", busy: false,
-      saveMessage: null, saveError: null, testResult: null, magicEmail: "", magicBusy: false,
-      magicSent: null, magicError: null, onEmailChange: () => {}, onWebhookUrlChange: () => {},
-      onWebhookSecretChange: () => {}, onRandomiseSecret: () => {}, onSave: () => {},
-      onMagicEmailChange: () => {}, onSendMagic: () => {},
-    };
-    const original = renderToStaticMarkup(createElement(SettingsProfileFields, props));
-    const localized = renderToStaticMarkup(createElement(LocalizedSettingsProfileFields, { ...props, locale: "zh-Hant" }));
-    const a = localized.replace(/\s+/g, " ");
-    const b = original.replace(/\s+/g, " ");
-    const difference = [...a].findIndex((char, index) => char !== b[index]);
-    expect({ difference, got: a.slice(difference, difference + 100) }).toEqual({ difference: -1, got: "" });
+  // 繁中輸出鎖在檔案快照裡（快照產生自加 locale 前的原元件），確保預設語系逐字不變。
+  const profileProps = {
+    profile: { uid: "user-123", email: "person@example.com", plan: "PRO" as const, periodEnd: "2026-12-31T00:00:00.000Z", webhookUrl: null, webhookSecret: null },
+    email: "person@example.com", webhookUrl: "", webhookSecret: "", busy: false,
+    saveMessage: null, saveError: null, testResult: { ok: true, status: 200 }, magicEmail: "", magicBusy: false,
+    magicSent: null, magicError: null, onEmailChange: () => {}, onWebhookUrlChange: () => {},
+    onWebhookSecretChange: () => {}, onRandomiseSecret: () => {}, onSave: () => {},
+    onMagicEmailChange: () => {}, onSendMagic: () => {},
+  };
+  const apiKeyProps = {
+    keys: [{ id: "key-1", prefix: "dk_abcd", label: "production", lastUsedAt: null, revokedAt: null, createdAt: "2026-12-01T00:00:00.000Z" }],
+    loadState: "ready" as const, loadError: null, newKeyLabel: "", issued: null,
+    busy: false, actionError: null, copyStatus: null, onLabelChange: () => {},
+    onIssue: () => {}, onRevoke: () => {}, onCopy: () => {}, onRetry: () => {},
+  };
+
+  it("keeps the profile fields byte-identical in Traditional Chinese", async () => {
+    await expect(renderToStaticMarkup(createElement(SettingsProfileFields, profileProps as never))).toMatchFileSnapshot("./__snapshots__/settings-profile-zh.html");
   });
 
-  it("keeps the original API key interface and key values in Traditional Chinese", () => {
-    const props = {
-      keys: [{ id: "key-1", prefix: "dk_abcd", label: "production", lastUsedAt: null, revokedAt: null, createdAt: "2026-12-01T00:00:00.000Z" }],
-      loadState: "ready" as const, loadError: null, newKeyLabel: "", issued: null,
-      busy: false, actionError: null, copyStatus: null, onLabelChange: () => {},
-      onIssue: () => {}, onRevoke: () => {}, onCopy: () => {}, onRetry: () => {},
-    };
-    const original = renderToStaticMarkup(createElement(SettingsApiKeys, props));
-    const localized = renderToStaticMarkup(createElement(LocalizedSettingsApiKeys, { ...props, locale: "zh-Hant" }));
-    expect(localized.replace(/\s+/g, " ")).toBe(original.replace(/\s+/g, " "));
+  it("keeps the API key panel byte-identical in Traditional Chinese", async () => {
+    await expect(renderToStaticMarkup(createElement(SettingsApiKeys, apiKeyProps))).toMatchFileSnapshot("./__snapshots__/settings-api-keys-zh.html");
   });
 
-  it("keeps the original LINE panel loading copy in Traditional Chinese", () => {
-    const original = renderToStaticMarkup(createElement(LineLinkPanel));
-    const localized = renderToStaticMarkup(createElement(LocalizedLineLinkPanel, { locale: "zh-Hant" }));
-    expect(localized.replace(/\s+/g, " ")).toBe(original.replace(/\s+/g, " "));
+  it("keeps the LINE panel byte-identical in Traditional Chinese", async () => {
+    await expect(renderToStaticMarkup(createElement(LineLinkPanel))).toMatchFileSnapshot("./__snapshots__/settings-line-zh.html");
   });
 
   it("translates known server error messages without changing the default-locale message", () => {

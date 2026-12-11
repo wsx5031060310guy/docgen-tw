@@ -1,5 +1,8 @@
 "use client";
 
+import { DEFAULT_LOCALE, type Locale } from "@/lib/i18n/dict";
+import { pageText, type CheckoutSettingsKey } from "@/lib/i18n/pages/checkout-settings";
+
 import { Icon } from "./Icon";
 
 export type SettingsApiKey = {
@@ -14,6 +17,7 @@ export type SettingsApiKey = {
 export type SettingsLoadState = "loading" | "ready" | "empty" | "error";
 
 export function SettingsApiKeys({
+  locale = DEFAULT_LOCALE,
   keys,
   loadState,
   loadError,
@@ -28,6 +32,7 @@ export function SettingsApiKeys({
   onCopy,
   onRetry,
 }: {
+  locale?: Locale;
   keys: SettingsApiKey[];
   loadState: SettingsLoadState;
   loadError: string | null;
@@ -42,6 +47,7 @@ export function SettingsApiKeys({
   onCopy: () => void;
   onRetry: () => void;
 }) {
+  const t = (key: CheckoutSettingsKey) => pageText(locale, key);
   return (
     <section className="card dg-card-body dg-settings-card" aria-labelledby="settings-api-keys-title" aria-busy={busy || undefined}>
       <div className="dg-settings-card-heading">
@@ -49,79 +55,79 @@ export function SettingsApiKeys({
         <h2 id="settings-api-keys-title" className="dg-section-title">API Keys</h2>
       </div>
       <p className="dg-text-secondary">
-        用於從其他系統（n8n、Make 或你的後端）程式化建立合約。每把 key 共用相同的每月配額。
+        {t("keys.intro")}
       </p>
       <div>
-        <p className="field-label">呼叫範例</p>
-        <pre className="dg-code-block" tabIndex={0} aria-label="API 呼叫範例"><code>{`curl -X POST https://docgen-tw.vercel.app/api/v1/contracts \\
+        <p className="field-label">{t("keys.example")}</p>
+        <pre className="dg-code-block" tabIndex={0} aria-label={t("keys.exampleAria")}><code>{`curl -X POST https://docgen-tw.vercel.app/api/v1/contracts \\
   -H "Authorization: Bearer dk_xxxxxxxx..." \\
   -H "Content-Type: application/json" \\
   -d '{ "templateId": "freelance", "values": {...}, "partyASignature": "data:image/png;base64,..." }'`}</code></pre>
       </div>
       <div className="field">
-        <label className="field-label" htmlFor="settings-key-label">新 Key 標籤（選填）</label>
+        <label className="field-label" htmlFor="settings-key-label">{t("keys.label")}</label>
         <div className="dg-settings-field-action">
           <input
             id="settings-key-label"
             className="input"
-            placeholder="例：n8n production"
+            placeholder={t("keys.placeholder")}
             value={newKeyLabel}
             onChange={(event) => onLabelChange(event.target.value)}
             aria-describedby="settings-key-label-help"
           />
           <button type="button" className="btn btn-primary btn-sm" onClick={onIssue} disabled={busy} aria-busy={busy || undefined}>
             <Icon name={busy ? "loader" : "plus"} size={11} className={busy ? "spin" : ""} />
-            {busy ? "處理中…" : "產生 Key"}
+            {busy ? t("keys.processing") : t("keys.issue")}
           </button>
         </div>
-        <p id="settings-key-label-help" className="field-help">標籤只用來辨識用途，不會成為 API key 的一部分。</p>
+        <p id="settings-key-label-help" className="field-help">{t("keys.labelHelp")}</p>
       </div>
 
       {issued && (
         <div className="dg-notice dg-notice--warning dg-settings-issued-key" role="status">
-          <strong>新 API key（只顯示這一次，請妥善保存）</strong>
+          <strong>{t("keys.issued")}</strong>
           <code className="dg-settings-raw-key">{issued.rawKey}</code>
           <button type="button" className="btn btn-soft btn-sm" onClick={onCopy} disabled={busy}>
-            <Icon name="copy" size={11} />複製
+            <Icon name="copy" size={11} />{t("keys.copy")}
           </button>
-          {copyStatus === "success" && <span className="dg-helper" role="status">已複製到剪貼簿。</span>}
-          {copyStatus === "error" && <span className="field-error" role="alert">複製失敗，請手動選取上方 key。</span>}
+          {copyStatus === "success" && <span className="dg-helper" role="status">{t("keys.copied")}</span>}
+          {copyStatus === "error" && <span className="field-error" role="alert">{t("keys.copyFailed")}</span>}
         </div>
       )}
 
       {actionError && <div className="dg-notice dg-notice--error" role="alert"><Icon name="alert" size={12} />{actionError}</div>}
 
-      <div className="dg-settings-key-list" aria-label="已建立的 API keys">
+      <div className="dg-settings-key-list" aria-label={t("keys.listAria")}>
         {loadState === "loading" && keys.length === 0 && (
           <div className="dg-settings-list-state dg-notice dg-notice--info" role="status" aria-live="polite" aria-busy="true">
-            <Icon name="loader" size={12} className="spin" />正在載入 API keys…
+            <Icon name="loader" size={12} className="spin" />{t("keys.loading")}
           </div>
         )}
         {loadState === "error" && (
           <div className="dg-settings-list-state dg-notice dg-notice--error" role="alert">
-            <span>無法載入 API keys：{loadError}</span>
-            <button type="button" className="btn btn-ghost btn-sm" onClick={onRetry}>重新載入</button>
+            <span>{t("keys.loadFailed")}{loadError}</span>
+            <button type="button" className="btn btn-ghost btn-sm" onClick={onRetry}>{t("settings.retry")}</button>
           </div>
         )}
         {loadState === "empty" && (
-          <div className="dg-settings-list-state" role="status">尚未建立 API key。</div>
+          <div className="dg-settings-list-state" role="status">{t("keys.empty")}</div>
         )}
         {loadState === "loading" && keys.length > 0 && (
-          <div className="dg-helper" role="status" aria-live="polite" aria-busy="true">正在更新 API key 列表…</div>
+          <div className="dg-helper" role="status" aria-live="polite" aria-busy="true">{t("keys.updating")}</div>
         )}
         {keys.map((key) => (
           <div key={key.id} className="dg-list-item dg-settings-key-row">
             <div className="dg-settings-key-main">
               <code>{key.prefix}…</code>
               {key.label && <span className="chip chip-zinc">{key.label}</span>}
-              {key.revokedAt && <span className="chip chip-bad">已撤銷</span>}
+              {key.revokedAt && <span className="chip chip-bad">{t("keys.revoked")}</span>}
             </div>
             <div className="dg-settings-key-meta">
-              <span>建立 {new Date(key.createdAt).toLocaleDateString("zh-Hant")}</span>
-              {key.lastUsedAt && <span>最後使用 {new Date(key.lastUsedAt).toLocaleDateString("zh-Hant")}</span>}
+              <span>{t("keys.created")}{new Date(key.createdAt).toLocaleDateString(locale)}</span>
+              {key.lastUsedAt && <span>{t("keys.lastUsed")}{new Date(key.lastUsedAt).toLocaleDateString(locale)}</span>}
               {!key.revokedAt && (
                 <button type="button" className="btn btn-ghost btn-sm" onClick={() => onRevoke(key.id)} disabled={busy}>
-                  撤銷
+                  {t("keys.revoke")}
                 </button>
               )}
             </div>

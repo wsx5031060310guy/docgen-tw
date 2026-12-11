@@ -1,4 +1,4 @@
-import type { Locale } from "@/lib/i18n/dict";
+import { DEFAULT_LOCALE, type Locale } from "@/lib/i18n/dict";
 
 const zh = {
   "checkout.proName": "Pro 月方案",
@@ -69,7 +69,7 @@ const zh = {
   "settings.saved": "設定已儲存。",
   "settings.eyebrow": "設定",
   "settings.title": "帳號 & 整合",
-  "settings.intro": "本平台以瀏覽器 cookie 識別身分（無註冊登入）。可選擇綁定 Email 以便跨裝置登入，或設定 webhook URL，將「合約簽完」「milestone 逾期」等事件即時推到 Slack、Discord、n8n 或 Make。",
+  "settings.intro": "本平台以瀏覽器 cookie 識別身分（無註冊登入）。可選擇綁定 Email 以便跨裝置登入， 或設定 webhook URL，將「合約簽完」「milestone 逾期」等事件即時推到 Slack、Discord、n8n 或 Make。",
   "settings.profileLoading": "帳號資料載入中",
   "settings.profileLoadingDesc": "正在取得身分、Email 與 webhook 設定。",
   "settings.profileError": "無法載入帳號資料",
@@ -101,7 +101,7 @@ const zh = {
   "profile.save": "儲存設定",
   "profile.processing": "處理中…",
   "profile.saveTest": "儲存並發測試",
-  "profile.testOk": "✓ 測試 webhook 成功（HTTP ",
+  "profile.testOk": "✓ 測試 webhook 成功（HTTP {status}）",
   "profile.testFailed": "✗ 測試失敗：",
   "profile.magicTitle": "跨裝置登入（Email Magic Link）",
   "profile.magicIntro": "系統會寄送一次性登入連結；開啟後，本瀏覽器 cookie 會綁定至該 Email 對應的同一 uid，換裝置仍可保留 Pro 狀態與合約資料。",
@@ -182,7 +182,7 @@ const en: Record<keyof typeof zh, string> = {
   "checkout.faq3q": "Will my plan renew automatically?",
   "checkout.faq3a": "No. Pro is a one-time payment for 30 days, and Pack is a one-time payment for 90 days. Your account returns to Free when the period ends, with no further charge.",
   "checkout.faq4q": "How does the system recognize my Pro account?",
-  "checkout.faq4a": "After checkout with your email, Pro is linked to this browser's account cookie. To use another device, first bind your email with the sign-in link on Settings, then sign in with the same email on the new device.",
+  "checkout.faq4a": "After checkout with your email, Pro is linked to this browser's account cookie. To use another device, first link your email with the sign-in link on Settings, then sign in with the same email on the new device.",
   "checkout.faq5q": "How are contracts stored?",
   "checkout.faq5a": "Signed contract PDFs are stored permanently in your dashboard. Signature images, hashes, IP addresses, and timestamps are retained as evidence.",
   "checkout.invalidEmail": "Enter a valid email address for your payment receipt.",
@@ -198,7 +198,7 @@ const en: Record<keyof typeof zh, string> = {
   "checkout.noRenewal": "do not renew automatically",
   "checkout.introEnd": ".",
   "checkout.emailLabel": "Email for payment receipt",
-  "checkout.emailHelp": "NewebPay will send transaction notices to this address. To use Pro on another device, bind your email with a sign-in link in Settings after payment.",
+  "checkout.emailHelp": "NewebPay will send transaction notices to this address. To use Pro on another device, link your email with a sign-in link in Settings after payment.",
   "checkout.plansTitle": "Choose a plan",
   "checkout.featured": "Most popular",
   "checkout.paymentTitle": "Payment methods",
@@ -238,7 +238,7 @@ const en: Record<keyof typeof zh, string> = {
   "profile.plan": "Current plan",
   "profile.until": " · until ",
   "profile.uidHelp": "Your user ID is stored in a browser cookie. A different browser or a cleared cookie creates a new account. To keep Pro access across devices, first link your email below, then sign in with that email on the new device.",
-  "profile.receiptEmail": "Contact email",
+  "profile.receiptEmail": "Notification email",
   "profile.emailHelp": "Link your email for access across devices. Verify it with the sign-in link below.",
   "profile.webhookTitle": "Webhook notifications",
   "profile.webhookIntro": "Supports any endpoint that accepts POST JSON: Slack incoming webhooks, Discord, Make.com, Zapier, n8n, and your own server. Trigger events: ",
@@ -253,7 +253,7 @@ const en: Record<keyof typeof zh, string> = {
   "profile.save": "Save settings",
   "profile.processing": "Processing…",
   "profile.saveTest": "Save and send a test",
-  "profile.testOk": "✓ Test webhook succeeded (HTTP ",
+  "profile.testOk": "✓ Test webhook succeeded (HTTP {status})",
   "profile.testFailed": "✗ Test failed: ",
   "profile.magicTitle": "Sign in on another device (email link)",
   "profile.magicIntro": "We send a one-time sign-in link. Opening it links this browser's cookie to the account for that email, so Pro access and contract data remain available on other devices.",
@@ -290,7 +290,7 @@ const en: Record<keyof typeof zh, string> = {
   "line.loadFailed": "Could not load LINE linking status: ",
   "line.operationFailed": "Operation failed",
   "line.title": "LINE contract bot",
-  "line.intro": "After linking, send a sentence or voice message in LINE to receive a contract draft link. Review and complete the details on the website, have the first party sign, then send the signing link to the second party.",
+  "line.intro": "After linking, send a sentence or voice message in LINE to receive a contract draft link. Review and complete the details on the website, have Party A sign, then send the signing link to Party B.",
   "line.loading": "Loading LINE linking status…",
   "line.unavailable": "The LINE contract bot is not yet available. An administrator must finish the LINE Messaging API setup.",
   "line.linked": "LINE account linked",
@@ -318,9 +318,9 @@ const SERVER_ERROR_KEYS: Record<string, CheckoutSettingsKey> = {
 };
 
 export function settingsError(locale: Locale, message: unknown): string {
+  if (locale === DEFAULT_LOCALE) return message as string;
   const raw = typeof message === "string" ? message.trim() : "";
   if (!raw) return pageText(locale, "server.generic");
-  if (locale === "zh-Hant") return raw;
   const key = SERVER_ERROR_KEYS[raw];
   if (key || raw.toLowerCase() === "database not configured") {
     return pageText(locale, key ?? "server.database");

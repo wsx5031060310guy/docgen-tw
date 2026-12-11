@@ -1,5 +1,8 @@
 "use client";
 
+import { DEFAULT_LOCALE, type Locale } from "@/lib/i18n/dict";
+import { pageText, type CheckoutSettingsKey } from "@/lib/i18n/pages/checkout-settings";
+
 import { Icon } from "./Icon";
 
 export type SettingsProfile = {
@@ -14,6 +17,7 @@ export type SettingsProfile = {
 type TestResult = { ok: boolean; status?: number; reason?: string };
 
 export function SettingsProfileFields({
+  locale = DEFAULT_LOCALE,
   profile,
   email,
   webhookUrl,
@@ -34,6 +38,7 @@ export function SettingsProfileFields({
   onMagicEmailChange,
   onSendMagic,
 }: {
+  locale?: Locale;
   profile: SettingsProfile;
   email: string;
   webhookUrl: string;
@@ -54,30 +59,31 @@ export function SettingsProfileFields({
   onMagicEmailChange: (value: string) => void;
   onSendMagic: () => void;
 }) {
+  const t = (key: CheckoutSettingsKey) => pageText(locale, key);
   return (
     <>
       <section className="card dg-card-body dg-settings-card" aria-labelledby="settings-identity-title">
         <div className="dg-settings-card-heading">
           <Icon name="hash" size={16} />
-          <h2 id="settings-identity-title" className="dg-section-title">身分與方案</h2>
+          <h2 id="settings-identity-title" className="dg-section-title">{t("profile.identityTitle")}</h2>
         </div>
         <dl className="dg-settings-identity">
           <div>
-            <dt>使用者識別碼</dt>
+            <dt>{t("profile.uid")}</dt>
             <dd><code className="dg-settings-uid">{profile.uid}</code></dd>
           </div>
           <div>
-            <dt>目前方案</dt>
+            <dt>{t("profile.plan")}</dt>
             <dd>
               {profile.plan === "PRO" ? "PRO" : "FREE"}
               {profile.periodEnd && profile.plan === "PRO" && (
-                <> · 至 {new Date(profile.periodEnd).toLocaleDateString("zh-Hant")}</>
+                <>{t("profile.until")}{new Date(profile.periodEnd).toLocaleDateString(locale)}</>
               )}
             </dd>
           </div>
         </dl>
         <p className="dg-helper">
-          uid 存在你的瀏覽器 cookie。換瀏覽器或清除 cookie 會視為新使用者；如需跨裝置帶入 Pro，請先用下方登入連結綁定 Email，再到新裝置用同一個 Email 登入。
+          {t("profile.uidHelp")}
         </p>
       </section>
 
@@ -87,7 +93,7 @@ export function SettingsProfileFields({
           <h2 id="settings-email-title" className="dg-section-title">Email</h2>
         </div>
         <div className="field">
-          <label className="field-label" htmlFor="settings-email">收件 Email</label>
+          <label className="field-label" htmlFor="settings-email">{t("profile.receiptEmail")}</label>
           <input
             id="settings-email"
             className="input"
@@ -99,7 +105,7 @@ export function SettingsProfileFields({
             aria-describedby="settings-email-help"
           />
           <p id="settings-email-help" className="field-help">
-            綁定 Email 以便跨裝置登入，需透過下方登入連結驗證。
+            {t("profile.emailHelp")}
           </p>
         </div>
       </section>
@@ -111,11 +117,10 @@ export function SettingsProfileFields({
       >
         <div className="dg-settings-card-heading">
           <Icon name="zap" size={16} />
-          <h2 id="settings-webhook-title" className="dg-section-title">Webhook 通知</h2>
+          <h2 id="settings-webhook-title" className="dg-section-title">{t("profile.webhookTitle")}</h2>
         </div>
         <p className="dg-text-secondary">
-          支援所有接受 POST JSON 的 endpoint：Slack incoming webhook、Discord、Make.com、Zapier、n8n、自家 server。
-          觸發事件：<code>contract.signed.full</code>、<code>milestone.overdue</code>、<code>milestone.due</code>。
+          {t("profile.webhookIntro")}<code>contract.signed.full</code>{t("profile.eventSeparator")}<code>milestone.overdue</code>{t("profile.eventSeparator")}<code>milestone.due</code>{t("profile.eventEnd")}
         </p>
         <div className="field">
           <label className="field-label" htmlFor="settings-webhook-url">Webhook URL</label>
@@ -129,42 +134,42 @@ export function SettingsProfileFields({
             onChange={(event) => onWebhookUrlChange(event.target.value)}
             aria-describedby="settings-webhook-url-help"
           />
-          <p id="settings-webhook-url-help" className="field-help">系統會將合約及 milestone 事件以 POST JSON 傳送到此網址。</p>
+          <p id="settings-webhook-url-help" className="field-help">{t("profile.webhookUrlHelp")}</p>
         </div>
         <div className="field">
-          <label className="field-label" htmlFor="settings-webhook-secret">Webhook Secret（選填）</label>
+          <label className="field-label" htmlFor="settings-webhook-secret">{t("profile.secretLabel")}</label>
           <p id="settings-webhook-secret-help" className="field-help">
-            填寫後，系統會用 HMAC-SHA256 簽名 body，並加上 X-DocGen-Signature: sha256=… 標頭。
+            {t("profile.secretHelp")}
           </p>
           <div className="dg-settings-field-action">
             <input
               id="settings-webhook-secret"
               className="input"
-              placeholder="可留空"
+              placeholder={t("profile.secretPlaceholder")}
               value={webhookSecret}
               onChange={(event) => onWebhookSecretChange(event.target.value)}
               aria-describedby="settings-webhook-secret-help"
             />
             <button type="button" className="btn btn-ghost btn-sm" onClick={onRandomiseSecret}>
-              產一組
+              {t("profile.generateSecret")}
             </button>
           </div>
         </div>
         <div className="dg-actions">
           <button type="button" className="btn btn-primary" disabled={busy} aria-busy={busy || undefined} onClick={() => onSave(false)}>
-            {busy ? "儲存中…" : "儲存設定"}
+            {busy ? t("profile.saving") : t("profile.save")}
           </button>
           <button type="button" className="btn btn-soft" disabled={busy || !webhookUrl} aria-busy={busy || undefined} onClick={() => onSave(true)}>
             <Icon name={busy ? "loader" : "send"} size={12} className={busy ? "spin" : ""} />
-            {busy ? "處理中…" : "儲存並發測試"}
+            {busy ? t("profile.processing") : t("profile.saveTest")}
           </button>
         </div>
         {saveMessage && <div className="dg-notice dg-notice--success" role="status">{saveMessage}</div>}
         {testResult && (
           <div className={`dg-notice dg-notice--${testResult.ok ? "success" : "error"}`} role={testResult.ok ? "status" : "alert"}>
             {testResult.ok
-              ? `✓ 測試 webhook 成功（HTTP ${testResult.status}）`
-              : `✗ 測試失敗：${testResult.reason}${testResult.status ? ` (HTTP ${testResult.status})` : ""}`}
+              ? t("profile.testOk").replace("{status}", String(testResult.status))
+              : `${t("profile.testFailed")}${testResult.reason}${testResult.status ? ` (HTTP ${testResult.status})` : ""}`}
           </div>
         )}
         {saveError && <div className="dg-notice dg-notice--error" role="alert"><Icon name="alert" size={12} />{saveError}</div>}
@@ -177,13 +182,13 @@ export function SettingsProfileFields({
       >
         <div className="dg-settings-card-heading">
           <Icon name="lock" size={16} />
-          <h2 id="settings-magic-title" className="dg-section-title">跨裝置登入（Email Magic Link）</h2>
+          <h2 id="settings-magic-title" className="dg-section-title">{t("profile.magicTitle")}</h2>
         </div>
         <p className="dg-text-secondary">
-          系統會寄送一次性登入連結；開啟後，本瀏覽器 cookie 會綁定至該 Email 對應的同一 uid，換裝置仍可保留 Pro 狀態與合約資料。
+          {t("profile.magicIntro")}
         </p>
         <div className="field">
-          <label className="field-label" htmlFor="settings-magic-email">登入 Email</label>
+          <label className="field-label" htmlFor="settings-magic-email">{t("profile.loginEmail")}</label>
           <div className="dg-settings-field-action">
             <input
               id="settings-magic-email"
@@ -204,10 +209,10 @@ export function SettingsProfileFields({
               aria-busy={magicBusy || undefined}
             >
               <Icon name={magicBusy ? "loader" : "send"} size={12} className={magicBusy ? "spin" : ""} />
-              {magicBusy ? "發送中…" : "寄送登入連結"}
+              {magicBusy ? t("profile.sending") : t("profile.sendLink")}
             </button>
           </div>
-          <p id="settings-magic-email-help" className="field-help">登入連結 15 分鐘內有效，且只能使用一次。</p>
+          <p id="settings-magic-email-help" className="field-help">{t("profile.linkHelp")}</p>
           <div id="settings-magic-feedback">
             {magicSent && <div className="dg-notice dg-notice--success" role="status">✓ {magicSent}</div>}
             {magicError && <div className="dg-notice dg-notice--error" role="alert"><Icon name="alert" size={11} />{magicError}</div>}

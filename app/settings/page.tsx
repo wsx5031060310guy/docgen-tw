@@ -7,16 +7,16 @@ import { pageText, settingsError, type CheckoutSettingsKey } from "@/lib/i18n/pa
 import { BillingBanner } from "@/components/BillingBanner";
 import { Footer } from "@/components/Footer";
 import { Icon } from "@/components/Icon";
-import { LocalizedLineLinkPanel } from "./LocalizedLineLinkPanel";
+import { LineLinkPanel } from "@/components/LineLinkPanel";
 import {
+  SettingsApiKeys,
   type SettingsApiKey,
   type SettingsLoadState,
 } from "@/components/SettingsApiKeys";
-import { LocalizedSettingsApiKeys } from "./LocalizedSettingsApiKeys";
 import {
+  SettingsProfileFields,
   type SettingsProfile,
 } from "@/components/SettingsProfileFields";
-import { LocalizedSettingsProfileFields } from "./LocalizedSettingsProfileFields";
 import { TopNav } from "@/components/TopNav";
 import { UIState } from "@/components/UIState";
 
@@ -325,7 +325,7 @@ function SettingsInner({ locale }: { locale: Locale }) {
             <UIState status="empty" title={t("settings.profileEmpty")} description={t("settings.profileEmptyDesc")} actions={<button type="button" className="btn btn-primary" onClick={retryProfile}>{t("settings.retry")}</button>} />
           )}
           {profileLoadState === "ready" && profile && (
-            <LocalizedSettingsProfileFields
+            <SettingsProfileFields
               locale={locale}
               profile={profile}
               email={email}
@@ -349,9 +349,9 @@ function SettingsInner({ locale }: { locale: Locale }) {
             />
           )}
 
-          <LocalizedLineLinkPanel locale={locale} />
+          <LineLinkPanel locale={locale} />
 
-          <LocalizedSettingsApiKeys
+          <SettingsApiKeys
             locale={locale}
             keys={apiKeys}
             loadState={keysLoadState}
