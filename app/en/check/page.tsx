@@ -174,7 +174,7 @@ export default function CheckEn() {
                         The closest DocGen template is <strong lang="zh-Hant">{result.templateSuggestion.name}</strong>.
                         Reissuing from a compliant template can address many common red flags in one pass.
                       </p>
-                      <Link href={`/contracts/new?tpl=${result.templateSuggestion.templateId}`} className="btn btn-primary btn-sm">
+                      <Link href={`/en/contracts/new?tpl=${result.templateSuggestion.templateId}`} className="btn btn-primary btn-sm">
                         <Icon name="fileText" size={11} />Use template
                       </Link>
                     </section>

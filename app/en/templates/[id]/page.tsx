@@ -107,7 +107,7 @@ export default async function TemplateLandingEn({ params }: { params: Promise<{ 
             the governing language. This English page helps international counterparties understand what they will sign.
           </div>
           <div className="dg-actions dg-template-actions">
-            <Link href={`/contracts/new?tpl=${tpl.id}`} className="btn btn-primary btn-lg">
+            <Link href={`/en/contracts/new?tpl=${tpl.id}`} className="btn btn-primary btn-lg">
               <Icon name="sparkles" size={14} />Use this template
             </Link>
             <a href="#legal" className="btn btn-soft">
@@ -187,7 +187,7 @@ export default async function TemplateLandingEn({ params }: { params: Promise<{ 
             <p className="dg-text-secondary">
               Complete a three-minute form, cite Taiwan statutes automatically, then collect both e-signatures with an IP and signature-hash audit trail.
             </p>
-            <Link href={`/contracts/new?tpl=${tpl.id}`} className="btn btn-primary dg-template-cta-action">
+            <Link href={`/en/contracts/new?tpl=${tpl.id}`} className="btn btn-primary dg-template-cta-action">
               <Icon name="sparkles" size={13} />Create {name}
             </Link>
           </div>

@@ -39,10 +39,19 @@ describe("pathForLocale", () => {
     expect(pathForLocale("en", "/templates/lease")).toBe("/en/templates/lease");
   });
 
-  it("keeps functional routes unprefixed", () => {
-    expect(pathForLocale("en", "/contracts/new?tpl=lease")).toBe("/contracts/new?tpl=lease");
-    expect(pathForLocale("en", "/checkout#plans")).toBe("/checkout#plans");
-    expect(pathForLocale("en", "/settings")).toBe("/settings");
+  it("maps the five core functional pages to English URLs", () => {
+    expect(pathForLocale("en", "/contracts/new?tpl=lease")).toBe("/en/contracts/new?tpl=lease");
+    expect(pathForLocale("en", "/contracts")).toBe("/en/contracts");
+    expect(pathForLocale("en", "/cases")).toBe("/en/cases");
+    expect(pathForLocale("en", "/checkout#plans")).toBe("/en/checkout#plans");
+    expect(pathForLocale("en", "/settings")).toBe("/en/settings");
+    expect(pathForLocale("zh-Hant", "/en/contracts/new?tpl=lease")).toBe("/contracts/new?tpl=lease");
+  });
+
+  it("keeps detail and policy routes without English pages unprefixed", () => {
+    expect(pathForLocale("en", "/contracts/abc")).toBe("/contracts/abc");
+    expect(pathForLocale("en", "/contracts/abc/versions")).toBe("/contracts/abc/versions");
+    expect(pathForLocale("en", "/terms")).toBe("/terms");
     expect(pathForLocale("en", "/cases/abc")).toBe("/cases/abc");
   });
 
