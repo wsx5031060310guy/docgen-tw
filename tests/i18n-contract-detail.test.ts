@@ -1,5 +1,5 @@
 import { describe, expect, it } from "vitest";
-import { contractDate, contractDetailStrings, localizeSignUrl } from "@/lib/i18n/pages/contract-detail";
+import { contractDate, contractDetailStrings, localizeSignUrl, resolveLocalizedSignUrl } from "@/lib/i18n/pages/contract-detail";
 import { hasLocalizedRoute, pathForLocale } from "@/lib/i18n/locale-shared";
 
 const cjk = /[\u3400-\u9fff\u3040-\u30ff\uac00-\ud7af]/u;
@@ -38,6 +38,26 @@ describe("contract detail English interface", () => {
     const explicitPort = "https://DOCGEN.example:443/contracts/c123/sign?token=%2F%3F%23";
     expect(localizeSignUrl("en", explicitPort, origin)).toBe("https://DOCGEN.example:443/en/contracts/c123/sign?token=%2F%3F%23");
     expect(localizeSignUrl("en", `${origin}/contracts/c123/versions?token=x`, origin)).toBe(`${origin}/contracts/c123/versions?token=x`);
+  });
+  it("keeps the original signing link until the English signing route responds", async () => {
+    const origin = "https://docgen.example";
+    const original = `${origin}/contracts/c123/sign?token=a%2Bb%26c+%E4%B8%AD`;
+    const localized = `${origin}/en/contracts/c123/sign?token=a%2Bb%26c+%E4%B8%AD`;
+    const unavailable = async (url: string, init?: RequestInit) => {
+      expect(url).toBe(localized);
+      expect(init?.method).toBe("HEAD");
+      return { ok: false } as Response;
+    };
+    const available = async (url: string, init?: RequestInit) => {
+      expect(url).toBe(localized);
+      expect(init?.method).toBe("HEAD");
+      return { ok: true } as Response;
+    };
+
+    expect(await resolveLocalizedSignUrl("en", original, origin, unavailable)).toBe(original);
+    expect(await resolveLocalizedSignUrl("en", original, origin, available)).toBe(localized);
+    expect(await resolveLocalizedSignUrl("en", original, origin, async () => { throw new Error("offline"); })).toBe(original);
+    expect(await resolveLocalizedSignUrl("zh-Hant", original, origin, async () => { throw new Error("must not fetch"); })).toBe(original);
   });
   it("formats English dates in Taipei time while preserving the original Chinese formatter", () => {
     const input = "2025-12-31T17:30:00.000Z";

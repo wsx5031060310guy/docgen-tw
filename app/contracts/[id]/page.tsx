@@ -4,7 +4,7 @@ import Link from "next/link";
 import { usePathname } from "next/navigation";
 import { DEFAULT_LOCALE, type Locale } from "@/lib/i18n/dict";
 import { pathForLocale } from "@/lib/i18n/locale-shared";
-import { contractDate, contractDetailStrings, localizeSignUrl } from "@/lib/i18n/pages/contract-detail";
+import { contractDate, contractDetailStrings, resolveLocalizedSignUrl } from "@/lib/i18n/pages/contract-detail";
 import { TopNav } from "@/components/TopNav";
 import { Footer } from "@/components/Footer";
 import { Icon } from "@/components/Icon";
@@ -61,6 +61,7 @@ export default function ContractViewPage({ params }: { params: Promise<{ id: str
   const [showMs, setShowMs] = useState(false);
   const [showAttach, setShowAttach] = useState(false);
   const [signUrl, setSignUrl] = useState("");
+  const [verifiedSignUrl, setVerifiedSignUrl] = useState<{ source: string; locale: Locale; value: string } | null>(null);
   const [signUrlLoading, setSignUrlLoading] = useState(true);
   const [signUrlError, setSignUrlError] = useState<string | null>(null);
   const [copyStatus, setCopyStatus] = useState<string | null>(null);
@@ -118,6 +119,15 @@ export default function ContractViewPage({ params }: { params: Promise<{ id: str
     const timer = setTimeout(() => void loadSignUrl(), 0);
     return () => clearTimeout(timer);
   }, [loadSignUrl]);
+
+  useEffect(() => {
+    if (!signUrl) return;
+    let active = true;
+    void resolveLocalizedSignUrl(locale, signUrl, window.location.origin).then((value) => {
+      if (active) setVerifiedSignUrl({ source: signUrl, locale, value });
+    });
+    return () => { active = false; };
+  }, [locale, signUrl]);
 
   async function copySignUrl() {
     setCopyStatus(null);
@@ -189,7 +199,9 @@ export default function ContractViewPage({ params }: { params: Promise<{ id: str
     }
   }
 
-  const displayedSignUrl = localizeSignUrl(locale, signUrl, typeof window === "undefined" ? "" : window.location.origin);
+  const displayedSignUrl = verifiedSignUrl?.source === signUrl && verifiedSignUrl.locale === locale
+    ? verifiedSignUrl.value
+    : signUrl;
   const tpl = data?.contract.templateId ? getTemplate(data.contract.templateId) : null;
   const originalTitle = data ? contractTitle(data.contract.templateId || "", data.contract.values) : copy.detailTitle;
   const title = data && locale === "en" && data.contract.templateId &&
