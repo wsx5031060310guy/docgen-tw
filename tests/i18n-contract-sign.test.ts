@@ -19,6 +19,7 @@ vi.mock("react-dom", async (importOriginal) => ({
 }));
 vi.mock("@/lib/contract-store", () => ({ findContractByToken: async () => ({ templateId: "custom", values: { title: "測試合約" } }) }));
 
+// Match the original snapshots without depending on today or the host time zone.
 const pending = {
   id: "demo",
   templateId: "custom",
@@ -26,12 +27,12 @@ const pending = {
   senderName: "甲方",
   recipientName: "乙方",
   recipientEmail: "recipient@example.com",
-  values: { title: "測試合約", body: "第一條：測試內容", party_a_name: "甲方", party_b_name: "乙方" },
+  values: { title: "測試合約", sign_date: "中華民國 115 年 12 月 11 日", body: "第一條：測試內容", party_a_name: "甲方", party_b_name: "乙方" },
   senderSignatureUrl: null,
 };
 const props = { id: "demo", token: "abc", initial: pending };
 const error = { error: "missing token", status: 400 as const };
-const signed = { ...pending, signingStatus: "FULLY_SIGNED" as const, fullySigned: true as const, recipientSignatureUrl: null, recipientSignedAt: "2026-12-11T02:00:00.000Z", senderName: undefined } as never;
+const signed = { ...pending, signingStatus: "FULLY_SIGNED" as const, fullySigned: true as const, recipientSignatureUrl: null, recipientSignedAt: new Date(2026, 11, 11, 10).toISOString(), senderName: undefined } as never;
 const digest = (html: string) => createHash("sha256").update(html.replace(/<aside\b[^>]*data-sign-language-switch[^>]*>.*?<\/aside>/g, "")).digest("hex");
 const render = (initial: typeof pending | typeof error | typeof signed) => renderToStaticMarkup(createElement(SignClient, { ...props, initial }));
 

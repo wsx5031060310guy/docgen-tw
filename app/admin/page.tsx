@@ -115,8 +115,11 @@ type Overview = {
 };
 
 function AdminInner() {
-  const params = useSearchParams();
-  const keyParam = params.get("key");
+  const keyParam = useSearchParams().get("key");
+  return <AdminDashboard key={keyParam} keyParam={keyParam} />;
+}
+
+function AdminDashboard({ keyParam }: { keyParam: string | null }) {
   const [data, setData] = useState<Overview | null>(null);
   const [referrals, setReferrals] = useState<Referral[]>([]);
   const [usage, setUsage] = useState<UsageStats | null>(null);
@@ -124,13 +127,12 @@ function AdminInner() {
   const [contracts, setContracts] = useState<AdminContract[]>([]);
   const [contractQ, setContractQ] = useState("");
   const [contractStatus, setContractStatus] = useState("");
-  const [err, setErr] = useState<string | null>(null);
+  const [refresh, setRefresh] = useState(0);
+  const [loadError, setLoadError] = useState<string | null>(null);
+  const err = keyParam ? loadError : "缺少 ?key=<ADMIN_KEY> 參數";
 
   useEffect(() => {
-    if (!keyParam) {
-      setErr("缺少 ?key=<ADMIN_KEY> 參數");
-      return;
-    }
+    if (!keyParam) return;
     document.cookie = `docgen_admin=${encodeURIComponent(keyParam)}; path=/; max-age=86400; SameSite=Lax`;
     Promise.all([
       fetch(`/api/admin/overview?key=${encodeURIComponent(keyParam)}`),
@@ -149,24 +151,24 @@ function AdminInner() {
         if (ru.ok) setUsage(await ru.json());
         if (rw.ok) setHooks(await rw.json());
       })
-      .catch((e) => setErr((e as Error).message));
+      .catch((e) => setLoadError((e as Error).message));
   }, [keyParam]);
 
-  async function loadContracts() {
-    if (!keyParam) return;
+  useEffect(() => {
+    if (!keyParam || !data) return;
+    const controller = new AbortController();
     const sp = new URLSearchParams({ key: keyParam });
     if (contractQ.trim()) sp.set("q", contractQ.trim());
     if (contractStatus) sp.set("status", contractStatus);
-    try {
-      const r = await fetch(`/api/admin/contracts?${sp.toString()}`);
-      if (!r.ok) return;
-      const j = await r.json();
-      setContracts(j.contracts ?? []);
-    } catch {}
-  }
-  useEffect(() => {
-    if (data) loadContracts();
-  }, [data, contractQ, contractStatus]);
+    fetch(`/api/admin/contracts?${sp.toString()}`, { signal: controller.signal })
+      .then(async (r) => {
+        if (!r.ok) return;
+        const j = await r.json();
+        if (!controller.signal.aborted) setContracts(j.contracts ?? []);
+      })
+      .catch(() => undefined);
+    return () => controller.abort();
+  }, [keyParam, data, contractQ, contractStatus, refresh]);
 
   async function reassignContract(id: string, currentUid: string | null) {
     if (!keyParam) return;
@@ -181,7 +183,7 @@ function AdminInner() {
       alert((await r.json().catch(() => ({})))?.error || `HTTP ${r.status}`);
       return;
     }
-    await loadContracts();
+    setRefresh((n) => n + 1);
   }
 
   async function deleteContract(id: string) {
@@ -196,7 +198,7 @@ function AdminInner() {
       alert(j.error || `HTTP ${r.status}`);
       return;
     }
-    await loadContracts();
+    setRefresh((n) => n + 1);
   }
 
   async function retryWebhooks() {
