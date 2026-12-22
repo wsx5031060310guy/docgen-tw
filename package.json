@@ -44,5 +44,9 @@
     "tailwindcss": "^4",
     "typescript": "^5",
     "vitest": "^4.1.12"
+  },
+  "overrides": {
+    "effect": "3.22.6",
+    "mysql2": "3.27.0"
   }
 }
