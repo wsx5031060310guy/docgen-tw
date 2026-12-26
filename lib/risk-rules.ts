@@ -144,12 +144,21 @@ const ruleHighValueContract: Rule = ({ templateId, values }) => {
 };
 
 // ----- 勞動契約：工資 / 工時 必檢 -----
+// 每月基本工資，新的在前。來源：勞動部公告（116 年第 1 級投保薪資同為 30,900 元，115-11-20 修正）
+const MIN_WAGES = [
+  { from: "2027-01-01", monthly: 30900 },
+  { from: "2026-01-01", monthly: 29500 },
+];
+function minWageOn(date: Date): number {
+  const day = date.toLocaleDateString("en-CA", { timeZone: "Asia/Taipei" });
+  return (MIN_WAGES.find((w) => w.from <= day) ?? MIN_WAGES[MIN_WAGES.length - 1]).monthly;
+}
+
 const ruleEmploySalaryFloor: Rule = ({ templateId, values }) => {
   if (templateId !== "employ") return null;
   const salary = num(values.salary);
   if (salary == null) return null;
-  // 2026 基本工資（占位，實際以勞動部公告為準）
-  const MIN_WAGE = 28590;
+  const MIN_WAGE = minWageOn(new Date());
   if (salary < MIN_WAGE) {
     return {
       id: "employ-below-min-wage",
