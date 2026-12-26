@@ -36,7 +36,7 @@ export const TEMPLATE_COPY_EN: Record<string, TemplateCopyEn> = {
     faqs: [
       { q: "Can the entire fee be paid only on completion?", a: "Yes, but if the engagement runs more than a month, staged payments protect the contractor. For the client, a final 30–40% holdback to acceptance is reasonable." },
       { q: "What if the client refuses to pay the final invoice?", a: "The signed contract stores timestamp + signature hash + IP, usable as evidence. Standard path: certified letter (we can draft) → payment order (支付命令) → civil suit." },
-      { q: "If IP is shared, can both parties use it freely?", a: "Yes, but each party must obtain the other's written consent before licensing to a third party (Civil Code §819)." },
+      { q: "If IP is shared, can both parties use it freely?", a: "No. Jointly owned economic rights may be exercised only with the consent of all co-owners (Copyright Act §40-1). This template likewise requires the other party's written consent before either party uses the work." },
     ],
   },
   nda: {
@@ -75,9 +75,9 @@ export const TEMPLATE_COPY_EN: Record<string, TemplateCopyEn> = {
       "Repayment schedules for advanced expenses",
     ],
     pitfalls: [
-      "Rate > 16% annually → unenforceable on the excess (Civil Code §205)",
+      "Rate > 16% annually → the agreement on the excess is void (Civil Code §205)",
       "Interest deducted upfront → §206 prohibits this",
-      "No repayment date → demand may be made anytime (§478)",
+      "No repayment date → the lender must first give notice with a period of at least one month before claiming repayment (§478)",
       "Verbal agreement without delivery of funds → loan is not formed (§474)",
     ],
     keyClauses: [
@@ -162,7 +162,7 @@ export const TEMPLATE_COPY_EN: Record<string, TemplateCopyEn> = {
       { name: "Delivery", why: "Place, method, shipping cost allocation.", ref: "Civil Code §348" },
     ],
     faqs: [
-      { q: "How long does warranty last?", a: "Civil Code §365: buyer must notify within 6 months, capped at 5 years total. Commercial deals often shorten to 30–90 days." },
+      { q: "How long does warranty last?", a: "Under Civil Code §365, the right to rescind or reduce the price lapses if not exercised within six months after the buyer notifies the seller of the defect (the six months run from that notice), or once five years have passed since delivery. The six-month limit does not apply if the seller intentionally concealed the defect. Commercial deals often shorten to 30–90 days." },
     ],
   },
   dunning: {
@@ -177,7 +177,7 @@ export const TEMPLATE_COPY_EN: Record<string, TemplateCopyEn> = {
     pitfalls: [
       "Going straight to litigation without prior demand → procedural disadvantage in some cases",
       "Wrong amount → debtor stalls on 'amount disputed'",
-      "Not invoking statutory delayed interest → interest can't be back-dated in later suit",
+      "Late interest not spelled out → harder for the debtor to verify; where a due date was agreed, interest runs from the day after it, and stating it in the notice only makes checking easier (§229, §233)",
     ],
     keyClauses: [
       { name: "Facts", why: "Reference original contract, debt origin, amount.", ref: "Civil Code §229" },

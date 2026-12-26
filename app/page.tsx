@@ -22,6 +22,7 @@ const HOME_PLANS: { plan: Plan; href: string; featured: boolean }[] = [
         "10 種台灣法律範本",
         "雙方電子簽署 + PDF",
         "規則式風險檢查（15 條）",
+        "AI 填寫與風險檢查合計每天 30 次",
         "案件資料夾 + milestone 追蹤",
       ],
     },
@@ -35,7 +36,7 @@ const HOME_PLANS: { plan: Plan; href: string; featured: boolean }[] = [
       features: [
         "✓ Free 所有功能",
         "無限合約建立",
-        "AI 風險檢查（Gemini 2.5）",
+        "AI 填寫與風險檢查合計每天 200 次",
         "milestone Email 自動提醒",
         "Pro Badge + 優先客服",
       ],

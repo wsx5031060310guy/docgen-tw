@@ -219,6 +219,23 @@ export function parseMilestonesFromValues(
     ];
   }
 
+  if (values.repay_method === "once") {
+    const termText = toHalfWidth(values.term_months).trim();
+    const term = /^\d{1,4}$/.test(termText) ? Number(termText) : 0;
+    if (term < 1) return parsePaymentTermsToMilestones({ signDate });
+    // 最後一個月沒有相當日時，以那個月的末日為準（民法 §121）。
+    const lastDay = new Date(y, m + term + 1, 0).getDate();
+    return [
+      {
+        kind: "PAYMENT",
+        title: "到期還款",
+        amount: parseAmount(values.amount),
+        dueDate: new Date(y, m + term, Math.min(signDate.getDate(), lastDay)),
+        note: "到期一次還清，金額只列本金，利息依年利率另計",
+      },
+    ];
+  }
+
   if (repayDay != null) {
     const dayText = toHalfWidth(repayDay).trim();
     const day = /^\d{1,2}$/.test(dayText) ? Number(dayText) : 0;

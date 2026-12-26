@@ -32,7 +32,7 @@ DocGen TW 是一套針對台灣使用情境設計的法律文件自動化 SaaS�
 - **動態表單 + 即時預覽**：`/contracts/new` 左側填表、右側即時預覽（`components/ContractPreview.tsx`、`Stepper.tsx`），數字自動轉國字大寫（`lib/numberToChinese.ts`）。
 - **雙方電子簽署**：手寫簽名板（`components/SignaturePad.tsx`，`react-signature-canvas`），收件方透過簽署連結 `/contracts/[id]/sign?token=...` 簽署；留存簽署時間戳、IP 與 SHA-256 簽名雜湊。合約生命週期 `UNSIGNED → SENDER_SIGNED → AWAITING_RECIPIENT → FULLY_SIGNED`（`lib/services/signing_service.ts`、`lib/contract-store.ts`）。
 - **PDF 產出與存證**：`@react-pdf/renderer` 伺服器端渲染（`lib/pdf/render.tsx`），`GET /api/contracts/[id]/pdf` 下載。簽名圖存 Vercel Blob，未設 token 時 dev 下 fallback 至 `public/signatures/`。
-- **合約風險檢查**：規則式檢查（`lib/risk-rules.ts`、`risk-rules-text.ts`，含利率上限、永久保密、外國管轄等規則），可選 OpenRouter LLM 增強（`lib/llm-risk.ts` / `openrouter.ts`，預設 `google/gemini-2.5-pro:free`），介面在 `/check`，並可產生可分享連結 `/shared/check/[id]`。
+- **合約風險檢查**：規則式檢查（`lib/risk-rules.ts`、`risk-rules-text.ts`，含利率上限、永久保密、外國管轄等規則），可勾選 AI 補充檢查（`lib/llm-risk.ts`，走 Vercel AI Gateway，與 AI 填寫共用每日次數），介面在 `/check`，並可產生可分享連結 `/shared/check/[id]`。
 - **案件資料夾 + 里程碑**：`/cases` 管理案件、附件（Case / CaseAttachment），合約可掛 Milestone 付款／交付節點（`lib/milestone-parser.ts`、`case-store.ts`）。
 - **到期自動提醒**：每日 Cron `GET /api/cron/reminders`（`vercel.json` 排程 `0 1 * * *`）對 D-7 / D-1 / D-0 / D+1 里程碑寄 Email（Mailgun），逾期可一鍵生成催款通知書草稿，並觸發使用者自訂 webhook（Slack / Discord / Make / n8n / Zapier）。
 - **金流與訂閱**：藍新金流結帳（`/checkout` → `POST /api/payment/newebpay/checkout`），背景 `notify` 與前景 `return` 回呼，`Order` / `BillingProfile` 記錄付款與方案（FREE / Pro NT$299 月、Pack NT$499／90 天、單份解鎖 NT$99）。
@@ -56,7 +56,7 @@ DocGen TW 是一套針對台灣使用情境設計的法律文件自動化 SaaS�
 | 簽名 | `react-signature-canvas` |
 | 金流 | NewebPay（藍新金流，`lib/payment/newebpay.ts`，自研 HTTP，無 SDK） |
 | Email | Mailgun（`lib/mailgun.ts`，自研 HTTP，無 SDK） |
-| AI（選用） | OpenRouter（預設 `google/gemini-2.5-pro:free`） |
+| AI（選用） | Vercel AI Gateway（`ai` 套件，模型為 `lib/ai-contract.ts` 的 `AI_MODEL`） |
 | 測試 | Vitest 4（`@vitest/coverage-v8`） |
 | 部署 | Vercel（含 Cron） |
 
@@ -81,7 +81,7 @@ docgen-tw/
 │   ├── contract-store.ts · case-store.ts
 │   ├── payment/                  # newebpay.ts · pricing.ts
 │   ├── pdf/render.tsx            # PDF 渲染
-│   ├── risk-rules*.ts · llm-risk.ts · openrouter.ts
+│   ├── risk-rules*.ts · llm-risk.ts · ai-contract.ts
 │   ├── mailgun.ts · notify.ts · webhooks.ts
 │   ├── api-keys.ts · billing.ts · rate-limit.ts · admin-auth.ts
 │   └── i18n/                     # 多語系字典與 locale 解析
@@ -125,7 +125,7 @@ npm test           # Vitest（含 NewebPay TradeSha regression）
 npm run db:migrate # prisma migrate deploy（沒有 migration 紀錄的舊庫需先手動 `prisma migrate resolve --applied 0_init`）
 ```
 
-> 多數功能（建立合約、認證、里程碑）在未連資料庫時會回傳 503 或降級，請先設好 DB 連線。OpenRouter / Mailgun / Blob / NewebPay 未設定時各自 graceful fallback 或回報「未設定」，不會中斷主流程。
+> 多數功能（建立合約、認證、里程碑）在未連資料庫時會回傳 503 或降級，請先設好 DB 連線。AI Gateway / Mailgun / Blob / NewebPay 未設定時各自 graceful fallback 或回報「未設定」，不會中斷主流程。
 
 ## 環境變數
 
@@ -168,15 +168,13 @@ npm run db:migrate # prisma migrate deploy（沒有 migration 紀錄的舊庫需
 | `BLOB_READ_WRITE_TOKEN` | ⬜ | 簽名圖儲存；Vercel 連 Blob Store 後自動注入。未設時 dev 下 fallback 至 `public/signatures/` |
 | `PRIVATE_BLOB_READ_WRITE_TOKEN` | ⬜ | 案件附件儲存（**private** Blob Store，以前綴 `PRIVATE_BLOB` connect 至專案）。未設時附件上傳回 503 |
 
-### AI 風險檢查（選用）
+### AI 條款建議（選用）
 
 | 變數 | 必填 | 說明 |
 |---|---|---|
-| `OPENROUTER_API_KEY` | ⬜ | 啟用 `/check` 的 LLM 增強；未設則只跑規則式檢查 |
-| `OPENROUTER_MODEL` | ⬜ | 預設 `google/gemini-2.5-pro:free` |
 | `SMART_ROUTER_URL` | ⬜ | 自架智慧路由端點（`lib/router-client.ts`） |
 
-### AI 一句話合約／LINE 合約機器人（選用）
+### AI 一句話合約／AI 風險檢查／LINE 合約機器人（選用）
 
 | 變數 | 必填 | 說明 |
 |---|---|---|
@@ -184,6 +182,7 @@ npm run db:migrate # prisma migrate deploy（沒有 migration 紀錄的舊庫需
 | `LINE_CHANNEL_ACCESS_TOKEN` | ⬜ | LINE Messaging API channel access token |
 | `LINE_ADD_FRIEND_URL` | ⬜ | 設定頁「加機器人為好友」連結 |
 
+AI 填寫與 `/check` 的 AI 補充檢查合計次數（Free 每天 30 次、PRO 200 次）；AI 無法使用時 `/check` 仍回傳規則檢查結果。
 AI Gateway 在 Vercel 使用 OIDC 自動驗證。本機開發、測試與建置必須設定
 `AI_GATEWAY_API_KEY=invalid-local-no-billing`，避免誤呼叫可計費模型。LINE Developers 後台 webhook URL
 設為 `<site>/api/line/webhook`，並保持 webhook redelivery 關閉。

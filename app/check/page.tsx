@@ -9,23 +9,14 @@ import { LegalDisclaimer } from "@/components/LegalDisclaimer";
 import { LawyerReferralCTA } from "@/components/LawyerReferralCTA";
 import { RiskFindingCard, RISK_LEVEL_CLASS, RISK_LEVEL_LABEL } from "@/components/RiskFindingCard";
 import { UIState } from "@/components/UIState";
+import { AiCheckOption, AiCheckResult, ensureAiIdentity } from "@/components/AiCheck";
+import type { LlmResult } from "@/lib/llm-risk";
 import type { RiskFinding, RiskLevel } from "@/lib/risk-rules";
-
-type LlmFinding = {
-  source: "llm";
-  level: RiskLevel;
-  title: string;
-  detail: string;
-  suggestion: string;
-  legalBasis: string[];
-  referLawyer: boolean;
-  id: string;
-};
 
 type Result = {
   summary: { level: RiskLevel; reds: number; yellows: number; needsLawyer: boolean; oneliner: string };
   findings: RiskFinding[];
-  llm?: { findings: LlmFinding[]; reason?: string };
+  llm?: LlmResult;
   chars: number;
   shareId?: string;
   templateSuggestion?: { templateId: string; name: string; score: number; reasonMatches: string[] } | null;
@@ -43,7 +34,7 @@ export default function CheckPage() {
   const [result, setResult] = useState<Result | null>(null);
   const [busy, setBusy] = useState(false);
   const [err, setErr] = useState<string | null>(null);
-  const [useLlm, setUseLlm] = useState(true);
+  const [useLlm, setUseLlm] = useState(false);
   const [doShare, setDoShare] = useState(false);
   const [copyState, setCopyState] = useState<"idle" | "success" | "error">("idle");
 
@@ -53,6 +44,7 @@ export default function CheckPage() {
     if (!text.trim()) return setErr("請貼上合約文字");
     setBusy(true);
     try {
+      if (useLlm) await ensureAiIdentity();
       const r = await fetch("/api/check-text", {
         method: "POST",
         headers: { "content-type": "application/json" },
@@ -121,15 +113,12 @@ export default function CheckPage() {
               <div id="contract-text-help" className="dg-check-text-meta">
                 <span>{text.length.toLocaleString()} / 50,000 字</span>
                 {(text || result) && (
-                  <button className="btn btn-ghost btn-sm" type="button" onClick={() => { setText(""); setResult(null); setErr(null); setCopyState("idle"); }}>清除</button>
+                  <button className="btn btn-ghost btn-sm" type="button" disabled={busy} onClick={() => { setText(""); setResult(null); setErr(null); setCopyState("idle"); }}>清除</button>
                 )}
               </div>
               <fieldset className="dg-check-options">
                 <legend className="dg-visually-hidden">分析選項</legend>
-                <label className="dg-checkbox-row" htmlFor="check-use-llm">
-                  <input id="check-use-llm" type="checkbox" checked={useLlm} onChange={(event) => setUseLlm(event.target.checked)} />
-                  <span>AI 補充檢查（Gemini 2.5）</span>
-                </label>
+                <AiCheckOption locale="zh-Hant" id="check-use-llm" checked={useLlm} onChange={setUseLlm} />
                 <label className="dg-checkbox-row" htmlFor="check-create-share">
                   <input id="check-create-share" type="checkbox" checked={doShare} onChange={(event) => setDoShare(event.target.checked)} />
                   <span>產生分享連結（30 天）</span>
@@ -162,15 +151,7 @@ export default function CheckPage() {
                   ) : (
                     <div className="dg-notice dg-notice--success dg-risk-status" role="status"><Icon name="checkCircle" size={14} /><span>未偵測到規則式紅旗。仍建議重要交易由律師審閱。</span></div>
                   )}
-                  {result.llm && result.llm.findings.length > 0 && (
-                    <section className="dg-stack" aria-labelledby="ai-findings-title">
-                      <h2 id="ai-findings-title" className="dg-eyebrow dg-check-ai-heading"><Icon name="sparkles" size={12} />AI 補充發現</h2>
-                      <div className="dg-risk-findings">{result.llm.findings.map((finding) => <RiskFindingCard key={finding.id} finding={finding} source="ai" />)}</div>
-                    </section>
-                  )}
-                  {result.llm?.reason && result.llm.findings.length === 0 && (
-                    <div className="dg-notice dg-notice--warning dg-risk-status" role="status"><Icon name="alert" size={14} /><span>AI 補充檢查暫不可用：{result.llm.reason}</span></div>
-                  )}
+                  <AiCheckResult locale="zh-Hant" llm={result.llm} chars={result.chars} />
                   {result.shareId && (
                     <section className="card dg-card-compact dg-check-share" aria-labelledby="share-result-title">
                       <h2 id="share-result-title" className="dg-subsection-title dg-check-card-heading"><Icon name="copy" size={12} />分享連結（30 天有效）</h2>

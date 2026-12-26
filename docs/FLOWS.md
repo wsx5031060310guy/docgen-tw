@@ -42,13 +42,14 @@ flowchart TD
   U[使用者] -->|貼上條文| CheckPage["/check"]
   CheckPage -->|"POST /api/check-text"| CheckText["app/api/check-text/route.ts"]
   CheckText -->|runTextOnlyRiskCheck| RuleCheck["lib/risk-rules-text.ts"]
-  CheckText -->|runLlmRiskCheck| LlmCheck["lib/llm-risk.ts"]
+  CheckText -->|"勾選 AI：consumeAiQuota"| Quota["lib/contract-bot.ts"]
+  Quota -->|runLlmRiskCheck| LlmCheck["lib/llm-risk.ts"]
   CheckText -->|summarizeRisk| Summarize["lib/risk-rules-text.ts"]
   CheckText -->|需要 shareId| DB[("PostgreSQL<br/>sharedCheck")]
   CheckText -->|summary + findings + shareId| CheckPage
 ```
 
-`/check` 會做規則式掃描並可選啟用 LLM 強化。`/api/check-text` 具備 IP Rate Limit，超過上限會回傳 429。
+`/check` 會做規則式掃描並可勾選 AI 補充檢查（預設不勾）。AI 需有 `docgen_uid`，先扣每日次數再呼叫；沒有 uid、次數用完、逾時或失敗時仍回傳規則檢查結果，`llm.status` 帶固定代碼。`/api/check-text` 具備 IP Rate Limit，超過上限會回傳 429。
 
 ## 4) 付款啟動到訂閱啟用
 ```mermaid
