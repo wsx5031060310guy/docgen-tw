@@ -284,10 +284,22 @@ const DAILY_RATE = new RegExp(DAILY_TERM);
 // 「逾期一日罰總價 1%，僅罰一次」 is not charged per day; 「不得累計超過總價 20%」 only caps the sum.
 const ONE_TIME = /[僅只][^,]{0,4}一次|一次性|一次為限|以一次計|[不非未](?:得|再)?(?:按日|逐日|每日)|[不未](?:得|再|予)?(?:連續|重複|累計|累積)(?![^,]{0,6}(?:超過|逾|高於|達))/;
 
+// The clauses about the fine at `start`..`end`; a clause with a percentage of its own is another fine:
+// 「逾期一日罰總價 1%，提前解約則一次性收取總價 10% 之違約金」.
+function sameFine(s: string, start: number, end: number): string {
+  const until = (clauses: string[]) => {
+    const other = clauses.findIndex((c, i) => i > 0 && /%|[百千萬]分之/.test(c));
+    return other < 0 ? clauses : clauses.slice(0, other);
+  };
+  const before = textBefore(s, start).split(/[,()]/).reverse();
+  return [...until(before), ...until(s.slice(end, end + WINDOW).split(/[,()]/))].join(",");
+}
+
 function findDailyPenalty(sentences: string[]): number | null {
   let best: number | null = null;
   for (const sentence of sentences) {
-    const s = unifyPenalty(ONE_TIME.test(sentence) ? sentence : sentence.replace(LATE_DAY_FINE, "每逾一日計付違約金按"));
+    const s = unifyPenalty(sentence.replace(LATE_DAY_FINE, (match: string, start: number) =>
+      ONE_TIME.test(sameFine(sentence, start, start + match.length)) ? match : "每逾一日計付違約金按"));
     if (!/違約金|罰款/.test(s)) continue;
     let prevEnd = 0;
     for (const p of findPercents(s)) {
@@ -403,7 +415,8 @@ const NEXT_SCHEDULE = new RegExp(`${CLOCK_TOTAL.source}|(?:工作|上班|出勤)
 const NORMAL_HOURS = new RegExp(`其中.{0,20}?正常(?:工時|工作時[間數])[為共計約是:]{0,2}([\\d.${NUMERAL_CHARS}]{1,8})個?小時`);
 
 // 「下班後應連續休息 11 小時」「更換班次時應有 11 小時休息」: rest between shifts, not a break inside the clock range.
-const REST_OFF_SHIFT = /下班|班次|換班|輪班|兩班|隔日|翌日|次日/;
+// So is what the contract says about overtime: 「加班時間不含休息時間」.
+const REST_OFF_SHIFT = /加班|延長工|下班|班次|換班|輪班|兩班|隔日|翌日|次日/;
 const LONGEST_BREAK = 4; // hours; 「連續休息 11 小時」 is between shifts
 
 // Hours of rest described after a clock total: 0 if none, null if the length can't be told.
