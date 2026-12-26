@@ -3,6 +3,7 @@
 // merge into the existing RiskFinding list.
 
 import { openrouterChat, openrouterConfigured } from "./openrouter";
+import { AI_MAX_CHARS } from "./check-messages";
 import type { RiskFinding } from "./risk-rules";
 
 export interface LlmFinding extends Omit<RiskFinding, "id"> {
@@ -50,18 +51,34 @@ function stripCodeFence(s: string): string {
     .trim();
 }
 
+// Callers only learn that the AI pass didn't finish; the cause goes to the server
+// log. Never log the contract, the model output, or raw error messages — both
+// upstream error bodies and JSON.parse errors can quote the text back.
+function failed(cause: string): { findings: []; reason: string } {
+  console.error("llm risk check failed:", cause);
+  return { findings: [], reason: "AI check did not complete" };
+}
+
+function describeError(err: unknown): string {
+  if (!(err instanceof Error)) return "unknown error";
+  if (err.name === "AbortError") return "openrouter timeout";
+  const status = err.message.match(/^openrouter \d{3}/)?.[0];
+  if (status) return status;
+  const code = (err.cause as { code?: unknown } | undefined)?.code;
+  return typeof code === "string" ? `${err.name} ${code}` : err.name;
+}
+
 export async function runLlmRiskCheck(
   fullText: string,
   ruleBasedTitles: string[],
-): Promise<{ findings: (LlmFinding & { id: string })[]; reason?: string }> {
+): Promise<{ findings: (LlmFinding & { id: string })[]; reason?: string; truncated?: boolean }> {
   if (!openrouterConfigured()) {
-    return { findings: [], reason: "OPENROUTER_API_KEY not configured" };
+    return failed("OPENROUTER_API_KEY not configured");
   }
   if (!fullText.trim()) return { findings: [] };
-  if (fullText.length > 20_000) {
-    // truncate to keep token cost down on free tier
-    fullText = fullText.slice(0, 20_000);
-  }
+  // truncate to keep token cost down on free tier
+  const truncated = fullText.length > AI_MAX_CHARS;
+  if (truncated) fullText = fullText.slice(0, AI_MAX_CHARS);
 
   const user =
     `規則式檢查已偵測到以下標題（請避開）：\n${ruleBasedTitles.map((t) => `- ${t}`).join("\n") || "(無)"}\n\n` +
@@ -78,7 +95,7 @@ export async function runLlmRiskCheck(
       { maxTokens: 900, timeoutMs: 25_000 },
     );
   } catch (err) {
-    return { findings: [], reason: (err as Error).message };
+    return failed(describeError(err));
   }
 
   const cleaned = stripCodeFence(raw);
@@ -88,19 +105,20 @@ export async function runLlmRiskCheck(
   } catch {
     // model may have returned text — search for the first [ ... ] block
     const m = cleaned.match(/\[[\s\S]*\]/);
-    if (!m) return { findings: [], reason: "could not parse LLM output as JSON" };
+    if (!m) return failed("could not parse LLM output as JSON");
     try {
       parsed = JSON.parse(m[0]);
     } catch {
-      return { findings: [], reason: "JSON parse failed even after extraction" };
+      return failed("JSON parse failed even after extraction");
     }
   }
-  if (!Array.isArray(parsed)) return { findings: [], reason: "LLM output not a JSON array" };
+  if (!Array.isArray(parsed)) return failed("LLM output not a JSON array");
 
   const out: (LlmFinding & { id: string })[] = [];
   parsed.slice(0, 5).forEach((r, i) => {
     const coerced = coerce(r as RawLlmOutput, i);
     if (coerced) out.push(coerced as LlmFinding & { id: string });
   });
-  return { findings: out };
+  if (parsed.length > 0 && out.length === 0) return failed("LLM findings missing title or detail");
+  return truncated ? { findings: out, truncated } : { findings: out };
 }

@@ -6,6 +6,7 @@ import { Footer } from "@/components/Footer";
 import { Icon } from "@/components/Icon";
 import { LegalDisclaimer } from "@/components/LegalDisclaimer";
 import { RiskFindingCard, RISK_LEVEL_CLASS, RISK_LEVEL_LABEL } from "@/components/RiskFindingCard";
+import { formatTaipeiDate, formatTaipeiDateTime } from "@/lib/check-messages";
 import { prisma } from "@/lib/prisma";
 import type { RiskFinding, RiskLevel } from "@/lib/risk-rules";
 
@@ -74,7 +75,7 @@ export default async function SharedCheckPage({ params }: { params: Promise<{ id
     return (
       <SharedCheckState
         title="連結已過期"
-        description={<>分享連結效期為 30 天，本連結建立於 {row.createdAt.toLocaleDateString("zh-Hant")}。</>}
+        description={<>分享連結效期為 30 天，本連結建立於 {formatTaipeiDate(row.createdAt)}（台灣時間）。</>}
         actions={<Link href="/check" className="btn btn-primary">重新檢查</Link>}
       />
     );
@@ -95,8 +96,8 @@ export default async function SharedCheckPage({ params }: { params: Promise<{ id
           <div className="dg-eyebrow dg-check-eyebrow"><Icon name="shieldCheck" size={13} />風險檢查結果 · 已分享</div>
           <h1 className="dg-page-title">合約風險快檢結果</h1>
           <dl className="dg-shared-check-meta">
-            <div><dt>檢查時間</dt><dd>{row.createdAt.toLocaleString("zh-Hant")}</dd></div>
-            <div><dt>連結效期</dt><dd>{row.expiresAt.toLocaleDateString("zh-Hant")}</dd></div>
+            <div><dt>檢查時間</dt><dd>{formatTaipeiDateTime(row.createdAt)}（台灣時間）</dd></div>
+            <div><dt>連結效期</dt><dd>{formatTaipeiDate(row.expiresAt)}（台灣時間）</dd></div>
             <div><dt>檢查字數</dt><dd>{row.text.length.toLocaleString()}</dd></div>
           </dl>
         </header>
@@ -121,6 +122,7 @@ export default async function SharedCheckPage({ params }: { params: Promise<{ id
         <section className="dg-page-shell dg-check-shell dg-shared-check-section" aria-labelledby="shared-source-title">
           <div className="card dg-card-compact dg-shared-source-card">
             <h2 id="shared-source-title" className="dg-subsection-title dg-check-card-heading"><Icon name="info" size={14} />合約原文（檢查當下）</h2>
+            <p className="dg-helper">這份內容會在到期日後刪除。</p>
             <pre className="dg-code-block dg-shared-source" tabIndex={0} aria-label="合約原文，可使用鍵盤捲動">{row.text}</pre>
           </div>
         </section>
@@ -128,7 +130,7 @@ export default async function SharedCheckPage({ params }: { params: Promise<{ id
         <section className="dg-page-shell dg-check-shell dg-shared-check-section">
           <div className="card dg-card-body dg-shared-check-cta">
             <h2 className="dg-subsection-title">想自己跑一份？</h2>
-            <p className="dg-text-secondary">DocGen TW 規則式檢查涵蓋 15 條台灣常見高風險寫法，免費、免註冊、不儲存內容。</p>
+            <p className="dg-text-secondary">DocGen TW 規則式檢查涵蓋 15 條台灣常見高風險寫法，免費、免註冊。</p>
             <div className="dg-actions">
               <Link href="/check" className="btn btn-primary btn-sm"><Icon name="shieldCheck" size={12} />開始檢查</Link>
               <Link href="/" className="btn btn-soft btn-sm"><Icon name="fileText" size={12} />使用範本建立合約</Link>

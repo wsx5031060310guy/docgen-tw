@@ -9,6 +9,7 @@ import { LegalDisclaimer } from "@/components/LegalDisclaimer";
 import { LawyerReferralCTA } from "@/components/LawyerReferralCTA";
 import { RiskFindingCard, RISK_LEVEL_CLASS } from "@/components/RiskFindingCard";
 import { UIState } from "@/components/UIState";
+import { TEXT_MAX_CHARS, checkFailureMessage, requestCheck, staleResultMessage, tooLongMessage } from "@/lib/check-messages";
 import { t } from "@/lib/i18n/dict";
 import type { RiskFinding, RiskLevel } from "@/lib/risk-rules";
 
@@ -37,22 +38,14 @@ export default function CheckEn() {
     setErr(null);
     if (!text.trim()) return setErr("Please paste contract text");
     setBusy(true);
-    try {
-      const response = await fetch("/api/check-text", {
-        method: "POST",
-        headers: { "content-type": "application/json" },
-        body: JSON.stringify({ text }),
-      });
-      const data = await response.json();
-      if (!response.ok) throw new Error(data.error || `HTTP ${response.status}`);
-      setResult(data);
-    } catch (error) {
-      setErr((error as Error).message);
-    } finally {
-      setBusy(false);
-    }
+    const r = await requestCheck<Result>({ text });
+    if (r.ok) setResult(r.data);
+    else setErr(checkFailureMessage(L, r.failure, { chars: text.length }));
+    setBusy(false);
   }
 
+  const tooLong = text.length > TEXT_MAX_CHARS;
+  const problem = tooLong ? tooLongMessage(L, text.length) : err;
   const summaryStyle = result ? RISK_LEVEL_CLASS[result.summary.level] : null;
 
   return (
@@ -88,8 +81,8 @@ export default function CheckEn() {
                 placeholder={t(L, "check.placeholder")}
                 value={text}
                 onChange={(event) => setText(event.target.value)}
-                aria-describedby={`contract-text-en-help${err ? " contract-text-en-error" : ""}`}
-                aria-invalid={Boolean(err) || undefined}
+                aria-describedby={`contract-text-en-help${problem ? " contract-text-en-error" : ""}`}
+                aria-invalid={Boolean(problem) || undefined}
               />
               <div id="contract-text-en-help" className="dg-check-text-meta">
                 <span>{text.length.toLocaleString("en")} / 50,000 {t(L, "check.charcount")}</span>
@@ -97,6 +90,7 @@ export default function CheckEn() {
                   <button
                     className="btn btn-ghost btn-sm"
                     type="button"
+                    disabled={busy}
                     onClick={() => {
                       setText("");
                       setResult(null);
@@ -107,16 +101,16 @@ export default function CheckEn() {
                   </button>
                 )}
               </div>
-              {err && (
+              {problem && (
                 <div id="contract-text-en-error" className="field-error dg-check-error" role="alert">
-                  <Icon name="alert" size={12} />{err}
+                  <Icon name="alert" size={12} />{problem}
                 </div>
               )}
               <button
                 className="btn btn-primary btn-lg dg-check-submit"
                 type="button"
                 onClick={run}
-                disabled={busy || !text.trim()}
+                disabled={busy || tooLong || !text.trim()}
                 aria-busy={busy || undefined}
               >
                 {busy ? "Analyzing…" : t(L, "check.cta")}
@@ -138,6 +132,12 @@ export default function CheckEn() {
                     <div className="dg-notice dg-notice--info dg-risk-status" role="status" aria-live="polite">
                       <Icon name="loader" size={14} className="spin" />
                       <span>Analyzing again; the previous result remains visible.</span>
+                    </div>
+                  )}
+                  {!busy && problem && (
+                    <div className="dg-notice dg-notice--warning dg-risk-status" role="status">
+                      <Icon name="alert" size={14} />
+                      <span>{staleResultMessage(L)}</span>
                     </div>
                   )}
                   <div className={`dg-notice dg-notice--${summaryStyle.notice} dg-risk-summary`}>
