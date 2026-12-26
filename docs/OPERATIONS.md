@@ -3,7 +3,7 @@
 ## 環境需求
 - Node.js（建議使用 `package.json` 對應的現代版本）
 - PostgreSQL 連線（專案 README/DEPLOY 建議使用 Neon）
-- 可選：NewebPay、Mailgun、Vercel Blob、OpenRouter
+- 可選：NewebPay、Mailgun、Vercel Blob、Vercel AI Gateway
 
 ## 安裝與本機啟動
 ```bash
@@ -39,8 +39,7 @@ npm run dev
 | Mailgun | `MAILGUN_DOMAIN` | 否 | 寄件 domain |
 | Mailgun | `MAILGUN_FROM` | 否 | From 地址 |
 | Mailgun | `MAILGUN_API_BASE` | 否 | API endpoint |
-| AI | `OPENROUTER_API_KEY` | 否 | `/check-text`、`/clause-suggest` 相關 |
-| AI | `OPENROUTER_MODEL` | 否 | 可指定模型 |
+| AI | `AI_GATEWAY_API_KEY` | 否 | `/check-text`、`/ai/contract-draft`；Vercel 上用 OIDC 免設，本機填 `invalid-local-no-billing` |
 | AI | `SMART_ROUTER_URL` | 否 | `lib/router-client.ts` 路徑 |
 | 站台/運行 | `NEXT_PUBLIC_APP_URL` | 否 | 簽署連結與驗證 redirect origin |
 | 站台/運行 | `NEXT_PUBLIC_SITE_URL` | 否 | 部分 API/頁面回呼 origin |

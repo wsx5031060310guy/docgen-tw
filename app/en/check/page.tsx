@@ -9,6 +9,8 @@ import { LegalDisclaimer } from "@/components/LegalDisclaimer";
 import { LawyerReferralCTA } from "@/components/LawyerReferralCTA";
 import { RiskFindingCard, RISK_LEVEL_CLASS } from "@/components/RiskFindingCard";
 import { UIState } from "@/components/UIState";
+import { AiCheckOption, AiCheckResult, ensureAiIdentity } from "@/components/AiCheck";
+import type { LlmResult } from "@/lib/llm-risk";
 import { t } from "@/lib/i18n/dict";
 import type { RiskFinding, RiskLevel } from "@/lib/risk-rules";
 
@@ -17,6 +19,7 @@ const L = "en" as const;
 type Result = {
   summary: { level: RiskLevel; reds: number; yellows: number; needsLawyer: boolean; oneliner: string };
   findings: RiskFinding[];
+  llm?: LlmResult;
   chars: number;
   templateSuggestion?: { templateId: string; name: string } | null;
 };
@@ -32,16 +35,18 @@ export default function CheckEn() {
   const [result, setResult] = useState<Result | null>(null);
   const [busy, setBusy] = useState(false);
   const [err, setErr] = useState<string | null>(null);
+  const [useLlm, setUseLlm] = useState(false);
 
   async function run() {
     setErr(null);
     if (!text.trim()) return setErr("Please paste contract text");
     setBusy(true);
     try {
+      if (useLlm) await ensureAiIdentity();
       const response = await fetch("/api/check-text", {
         method: "POST",
         headers: { "content-type": "application/json" },
-        body: JSON.stringify({ text }),
+        body: JSON.stringify({ text, llm: useLlm }),
       });
       const data = await response.json();
       if (!response.ok) throw new Error(data.error || `HTTP ${response.status}`);
@@ -97,6 +102,7 @@ export default function CheckEn() {
                   <button
                     className="btn btn-ghost btn-sm"
                     type="button"
+                    disabled={busy}
                     onClick={() => {
                       setText("");
                       setResult(null);
@@ -107,6 +113,10 @@ export default function CheckEn() {
                   </button>
                 )}
               </div>
+              <fieldset className="dg-check-options">
+                <legend className="dg-visually-hidden">Analysis options</legend>
+                <AiCheckOption locale={L} id="check-use-llm-en" checked={useLlm} onChange={setUseLlm} />
+              </fieldset>
               {err && (
                 <div id="contract-text-en-error" className="field-error dg-check-error" role="alert">
                   <Icon name="alert" size={12} />{err}
@@ -158,6 +168,7 @@ export default function CheckEn() {
                       <span>No rule-based red flags detected. Lawyer review is still recommended for important transactions.</span>
                     </div>
                   )}
+                  <AiCheckResult locale={L} llm={result.llm} chars={result.chars} />
                   {result.summary.needsLawyer && (
                     <LawyerReferralCTA
                       variant="card"

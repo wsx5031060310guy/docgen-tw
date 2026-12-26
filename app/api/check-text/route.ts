@@ -1,20 +1,36 @@
 import { NextResponse } from "next/server";
 import crypto from "node:crypto";
 import { runTextOnlyRiskCheck, summarizeRisk } from "@/lib/risk-rules-text";
-import { runLlmRiskCheck } from "@/lib/llm-risk";
+import { logLlmFailure, runLlmRiskCheck, type LlmResult } from "@/lib/llm-risk";
+import { readUidFromRequest } from "@/lib/billing";
+import { consumeAiQuota } from "@/lib/contract-bot";
 import { suggestTemplate } from "@/lib/template-suggest";
 import { prisma } from "@/lib/prisma";
 import { checkRateLimit } from "@/lib/rate-limit";
 
 export const runtime = "nodejs";
-export const maxDuration = 30;
+export const maxDuration = 60;
+
+/** Counts one AI call, then runs it. Every failure becomes a fixed status code. */
+async function runCountedLlmCheck(req: Request, text: string, ruleTitles: string[]): Promise<LlmResult> {
+  const uid = readUidFromRequest(req);
+  if (!uid) return { status: "no_uid", findings: [] };
+  try {
+    const quota = await consumeAiQuota(uid);
+    if (!quota.ok) return { status: "quota_exceeded", findings: [] };
+  } catch (error) {
+    logLlmFailure(error);
+    return { status: "failed", findings: [] };
+  }
+  return runLlmRiskCheck(text, ruleTitles);
+}
 
 // POST /api/check-text
 // Body: { text: string, llm?: boolean, share?: boolean }
-// Returns: { summary, findings, llm: { findings, reason? }, chars, shareId? }
+// Returns: { summary, findings, llm: { status, findings, checkedChars? }, chars, shareId? }
 export async function POST(req: Request) {
   // IP-based rate limit (public endpoint). Lenient for non-LLM (cheap),
-  // tighter for LLM mode (cost guard against scraping our free Gemini tier).
+  // tighter for LLM mode (cost guard, on top of the daily per-uid AI quota).
   const fwd = req.headers.get("x-forwarded-for") || "";
   const ip = fwd.split(",")[0].trim() || req.headers.get("x-real-ip") || "unknown";
 
@@ -24,7 +40,7 @@ export async function POST(req: Request) {
   } catch {
     return NextResponse.json({ error: "invalid json" }, { status: 400 });
   }
-  const wantLlm = Boolean(body?.llm);
+  const wantLlm = body?.llm === true;
   const wantShare = Boolean(body?.share);
   const rlLimit = wantLlm ? 5 : 30; // per minute per IP
   const rl = checkRateLimit(`check:${ip}:${wantLlm ? "llm" : "rules"}`, rlLimit);
@@ -50,18 +66,12 @@ export async function POST(req: Request) {
   }
 
   const ruleFindings = runTextOnlyRiskCheck(text);
-  let llmResult: { findings: unknown[]; reason?: string } = { findings: [] };
-  if (llm) {
-    llmResult = await runLlmRiskCheck(text, ruleFindings.map((f) => f.title));
-  }
+  const llmResult: LlmResult = llm
+    ? await runCountedLlmCheck(req, text, ruleFindings.map((f) => f.title))
+    : { status: "off", findings: [] };
 
   // Combine for summary purposes — LLM red findings count too
-  const combined = [
-    ...ruleFindings,
-    ...(llmResult.findings as { level: "red" | "yellow" | "green-info"; referLawyer: boolean }[])
-      // shape-cast: we only need level + referLawyer for summarizeRisk()
-      .map((f) => ({ ...f } as unknown as (typeof ruleFindings)[number])),
-  ];
+  const combined = [...ruleFindings, ...llmResult.findings];
   const summary = summarizeRisk(combined);
 
   let shareId: string | undefined;
@@ -75,7 +85,7 @@ export async function POST(req: Request) {
           text: text.slice(0, 50_000),
           summary: summary as unknown as object,
           findings: combined as unknown as object,
-          llmReason: llmResult.reason ?? null,
+          llmReason: ["off", "ok"].includes(llmResult.status) ? null : llmResult.status,
           expiresAt,
         },
       });
