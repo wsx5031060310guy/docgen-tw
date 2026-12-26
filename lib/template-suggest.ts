@@ -1,80 +1,166 @@
 // Heuristic mapping from a free-text contract to the closest DocGen template,
 // used by /check to offer a "rewrite with our template" CTA.
-// Pure keyword tallying — good enough for "did the user paste a loan agreement?"
+// 純關鍵字計分：開頭寫明的合約種類份量最重，內文每組關鍵字有次數上限；看不出來就回 null。
 
 import { TEMPLATES, type Template } from "./templates";
 
-interface Match {
-  templateId: string;
-  score: number;
-  reason: string;
-}
+type KeywordGroup = {
+  re: RegExp;
+  /** 這一組最多算幾次，避免一條寫得很長的附帶條款蓋過整份合約。 */
+  cap: number;
+  /** 各種合約都常見的字：只能加分，不能單獨撐起推薦。 */
+  weak?: boolean;
+};
 
-const RULES: { templateId: string; keywords: RegExp[]; label: string }[] = [
+const RULES: { templateId: string; groups: KeywordGroup[] }[] = [
   {
     templateId: "loan",
-    label: "消費借貸契約",
-    keywords: [
-      /借款|借貸|貸款/g, /利率|年息|月息/g, /還款|攤還|清償/g, /本金/g,
+    groups: [
+      { re: /借款|(?<!使用)借貸|貸與|借用人|借到|借得|借給/g, cap: 3 },
+      { re: /還款|攤還|本息|年利率|月息/g, cap: 3 },
+      { re: /利率|年息|本金|清償|貸款/g, cap: 1, weak: true },
     ],
   },
   {
     templateId: "employ",
-    label: "勞動契約",
-    keywords: [
-      /勞工|員工|聘僱|雇主/g, /薪資|月薪|時薪|加班費/g, /工時|休假|特休|資遣/g, /勞動基準法|勞基法/g,
+    groups: [
+      { re: /勞工|員工|聘僱|聘雇|雇主|僱用|雇用|受僱|受雇/g, cap: 3 },
+      { re: /薪資|月薪|時薪|底薪|工資|加班費/g, cap: 3 },
+      { re: /工時|休假|特休|資遣|到職|試用期|上班|勞保/g, cap: 3 },
+      { re: /勞動基準法|勞基法/g, cap: 2 },
     ],
   },
   {
     templateId: "lease",
-    label: "租賃契約",
-    keywords: [
-      /租賃|出租|承租|租客/g, /房東|押金|租金/g, /租期|續租/g,
+    groups: [
+      { re: /租賃|出租|承租|租客|房東|房客/g, cap: 3 },
+      { re: /押金|租金/g, cap: 3 },
+      { re: /租期|續租|轉租|退租/g, cap: 3 },
     ],
   },
   {
     templateId: "nda",
-    label: "保密協議",
-    keywords: [
-      /保密|機密|營業秘密/g, /揭露|不得對外|不得告知/g, /NDA/gi,
+    groups: [
+      // 上限比別組低：幾乎每種合約都附一條很長的保密條款。
+      { re: /保密|機密|營業秘密|\bNDA\b/gi, cap: 2 },
+      { re: /揭露|不得對外|不得告知/g, cap: 1, weak: true },
     ],
   },
   {
     templateId: "consign",
-    label: "委任契約",
-    keywords: [
-      /委任|受任/g, /處理事務|代理|代辦/g,
+    groups: [
+      { re: /委任|受任/g, cap: 3 },
+      // 「委託」「事務所」「法定代理人」「代理商」都不代表是委任契約，不列入。
+      { re: /處理事務|代辦|代為辦理|(?<!法定)代理(?!商)/g, cap: 3 },
     ],
   },
   {
     templateId: "sale",
-    label: "買賣契約",
-    keywords: [
-      /買賣|出賣|買受/g, /價金|貨款|交付/g, /瑕疵擔保/g,
+    groups: [
+      { re: /買賣|出賣|買受|買方|賣方/g, cap: 3 },
+      { re: /價金|貨款/g, cap: 3 },
+      { re: /交付|過戶/g, cap: 1, weak: true },
+      { re: /瑕疵擔保/g, cap: 1, weak: true },
     ],
   },
   {
     templateId: "freelance",
-    label: "承攬 / 接案合約",
-    keywords: [
-      /承攬|外包|接案|專案/g, /設計|開發|交付物/g, /智慧財產|著作權/g,
+    groups: [
+      { re: /承攬|外包|接案|承包|定作/g, cap: 3 },
+      { re: /驗收|尾款|保固|交件|完工/g, cap: 3 },
+      // 工作內容的字在勞動契約的職務、買賣的標的裡也會出現，只能加分。
+      { re: /設計(?!師)|開發|專案|施工|工程(?!師)|裝修|裝潢|拍攝|攝影(?!師)|製作|修圖/g, cap: 2, weak: true },
+      { re: /智慧財產|著作權|著作財產權/g, cap: 1, weak: true },
+      { re: /交付/g, cap: 1, weak: true },
     ],
   },
   {
     templateId: "dunning",
-    label: "催款通知書",
-    keywords: [
-      /催告|催款|逾期未給付|遲延給付/g,
+    groups: [
+      { re: /催告|催款|催繳|逾期未給付|遲延給付|給付遲延/g, cap: 3 },
+      { re: /尚欠|積欠|寬限期|法定遲延利息|支付命令/g, cap: 3 },
+      { re: /台端/g, cap: 1, weak: true },
     ],
   },
   {
     templateId: "cert-mail",
-    label: "存證信函",
-    keywords: [
-      /存證信函|郵政存證/g, /主旨[：:].{0,40}說明/g,
+    groups: [
+      { re: /存證信函|郵政存證/g, cap: 3 },
+      { re: /本函|特函|雙掛號/g, cap: 3 },
+      { re: /主旨[\s\S]{0,80}?說明/g, cap: 1, weak: true },
     ],
   },
 ];
+
+const TITLE_SCORE = 10;
+const WORK_TITLE_SCORE = 5;
+const MIN_SCORE = 2;
+const HEAD_CHARS = 80;
+const HEAD = new RegExp(String.raw`^(?:\s*\S){0,${HEAD_CHARS}}`);
+
+// 種類名稱到「契約書」之間可以夾的字；不跨標點，也不跨當事人稱呼與公司名（「大大租賃有限公司」不是租賃契約）。
+const GAP = String.raw`(?:(?!公司|事務所|工作室|工程行)[^,。;:()「」人]){0,12}?`;
+const DOC = "(?:契約|合約|合同|協議|約定書|切結書|同意書)";
+const titled = (names: string) => new RegExp(`(?:${names})${GAP}${DOC}`, "gi");
+
+/** 開頭寫明的合約種類；templateId 為 null 表示寫明是我們沒有範本的文件。 */
+const TITLES: { templateId: string | null; re: RegExp }[] = [
+  { templateId: "loan", re: new RegExp(`${titled("(?<!使用)借貸|借款").source}|借據|借款書`, "gi") },
+  { templateId: "employ", re: titled("勞動|聘僱|聘雇|聘用|僱傭|雇傭|僱用|雇用|兼職") },
+  { templateId: "lease", re: new RegExp(`${titled("租賃|出租|承租").source}|租約`, "gi") },
+  { templateId: "nda", re: titled(String.raw`保密|\bNDA\b`) },
+  { templateId: "consign", re: titled("委任|代辦|代理(?!商)") },
+  { templateId: "sale", re: titled("買賣") },
+  { templateId: "freelance", re: titled("承攬|外包|接案|承包") },
+  { templateId: "dunning", re: /(?:催款|催告|催繳)(?:通知|書|函)/g },
+  { templateId: "cert-mail", re: /存證信函/g },
+  { templateId: null, re: new RegExp(`意向書|備忘錄|${titled("合夥|加盟|經銷|代理商|授權|贈與|和解|信託|借名登記|使用借貸").source}`, "gi") },
+];
+
+/** 只寫工作內容、沒寫法律名稱的標題，例如「網站設計委託契約」「活動攝影合約」。 */
+const WORK_TITLE = titled("設計(?!師)|開發|維護|施工|工程(?!師|顧問)|裝修|裝潢|拍攝|攝影(?!師)|製作|修圖");
+
+// 提到別份合約，不是這份的標題：「因 3 月 1 日簽訂之承攬契約第三條」「另以存證信函」「非勞動契約」。
+const REFERS_BEFORE = /(?:簽訂|簽署|簽立|訂立|締結)(?!日)[^\n,。;:]{0,12}$|(?:因|依|依據|按|以|非|寄發|收到)(?:本|該|系爭|前開|原)?$/;
+const REFERS_AFTER = /^書?(?:第|所|之|項下|約定|關係|報酬)/;
+
+function normalize(text: string): string {
+  return text
+    .normalize("NFKC")
+    .replace(/[\u200b-\u200d\ufeff]/g, "")
+    // 「承　攬　契　約　書」這種字間空白的標題併回來。
+    .replace(/(?<=(?:^|\s)\p{Script=Han})[^\S\n]+(?=\p{Script=Han}(?:\s|$))/gmu, "");
+}
+
+/** 取最前面 HEAD_CHARS 個非空白字；遇到第一條就停。 */
+function headOf(text: string): string {
+  const head = text.trimStart().match(HEAD)?.[0] ?? "";
+  const clause = head.search(/第\s*[一1]\s*條|^[^\S\n]*(?:一|1)\s*[、.)]/m);
+  return clause >= 0 ? head.slice(0, clause) : head;
+}
+
+function firstTitle(head: string, re: RegExp): { index: number; text: string } | null {
+  for (const m of head.matchAll(re)) {
+    const before = head.slice(0, m.index);
+    const after = head.slice(m.index + m[0].length);
+    if (!REFERS_BEFORE.test(before) && !REFERS_AFTER.test(after)) {
+      return { index: m.index, text: m[0].replace(/\s+/g, "") };
+    }
+  }
+  return null;
+}
+
+/** 開頭同時有兩種名稱時，用排在前面的（「承攬暨保密契約」是承攬）。 */
+function detectTitle(head: string): { templateId: string | null; text: string; score: number } | null {
+  let best: { templateId: string | null; text: string; index: number } | null = null;
+  for (const { templateId, re } of TITLES) {
+    const hit = firstTitle(head, re);
+    if (hit && (!best || hit.index < best.index)) best = { templateId, ...hit };
+  }
+  if (best) return { templateId: best.templateId, text: best.text, score: TITLE_SCORE };
+  const work = firstTitle(head, WORK_TITLE);
+  return work && { templateId: "freelance", text: work.text, score: WORK_TITLE_SCORE };
+}
 
 export interface TemplateSuggestion {
   templateId: string;
@@ -84,29 +170,36 @@ export interface TemplateSuggestion {
 }
 
 export function suggestTemplate(fullText: string): TemplateSuggestion | null {
-  if (!fullText.trim()) return null;
-  const matches: Match[] = RULES.map((r) => {
-    let score = 0;
-    const reasonMatches: string[] = [];
-    for (const re of r.keywords) {
-      const m = fullText.match(re);
-      if (m && m.length > 0) {
-        score += m.length;
-        reasonMatches.push(`${re.source.split("|")[0]} × ${m.length}`);
-      }
-    }
-    return { templateId: r.templateId, score, reason: reasonMatches.join("、") };
-  }).filter((m) => m.score > 0);
+  const text = normalize(fullText);
+  if (!text.trim()) return null;
 
-  if (matches.length === 0) return null;
-  matches.sort((a, b) => b.score - a.score);
-  const top = matches[0];
-  const tpl = TEMPLATES.find((t) => t.id === top.templateId);
-  if (!tpl) return null;
-  return {
-    templateId: top.templateId,
-    template: tpl,
-    score: top.score,
-    reasonMatches: top.reason ? top.reason.split("、") : [],
-  };
+  const title = detectTitle(headOf(text));
+  if (title && title.templateId === null) return null;
+
+  const matches = RULES.map(({ templateId, groups }) => {
+    let score = 0;
+    let onlyWeak = true;
+    const reasonMatches: string[] = [];
+    if (title?.templateId === templateId) {
+      score += title.score;
+      onlyWeak = false;
+      reasonMatches.push(`標題「${title.text}」 × 1`);
+    }
+    for (const { re, cap, weak } of groups) {
+      const found = text.match(re);
+      if (!found) continue;
+      score += Math.min(found.length, cap);
+      if (!weak) onlyWeak = false;
+      reasonMatches.push(`${found[0]} × ${found.length}`);
+    }
+    return { templateId, score, onlyWeak, reasonMatches };
+  })
+    .filter((m) => !m.onlyWeak)
+    .sort((a, b) => b.score - a.score);
+
+  const [top, second] = matches;
+  if (!top || top.score < MIN_SCORE || top.score === second?.score) return null;
+  const template = TEMPLATES.find((t) => t.id === top.templateId);
+  if (!template) return null;
+  return { templateId: top.templateId, template, score: top.score, reasonMatches: top.reasonMatches };
 }
