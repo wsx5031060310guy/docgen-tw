@@ -179,7 +179,7 @@ function interestAt(s: string, p: NumberHit, isFen: boolean): LoanRate | null {
     // 「每月利息依週年 5% 計算」
     if (/[週每按以依照]年$/.test(between)) return yearly(p.value, "年");
     const period = term.includes("月") ? "月" : "日";
-    if (period === "日" && (isFen || (p.value >= 1 && /款$/.test(prefix) && term === "日利率"))) return null;
+    if (period === "日" && (isFen || (p.value >= 1 && /[撥放還付匯繳]款$/.test(prefix) && term === "日利率"))) return null;
     return yearly(p.value, period);
   }
   const periodic = before.match(INTEREST_THEN_PERIOD) ?? (INTEREST_AFTER.test(after) ? before.match(PERIOD_THEN_RATE) : null);
@@ -371,7 +371,11 @@ const CLOCK_TOTAL = new RegExp(
 const REST_LENGTH = new RegExp(
   `${REST}[為共計約:]?([\\d.${NUMERAL_CHARS}]{1,8})(個?小時|分鐘)|([\\d.${NUMERAL_CHARS}]{1,8})(個?小時|分鐘)[之的]?${REST}`, "g",
 );
-const REST_ALREADY_OUT = new RegExp(`(?:[不未]包?[含括計]入?|已扣除|(?<!扣)除)[^,()]{0,4}${REST}`);
+const REST_ALREADY_OUT = new RegExp(
+  `(?:[不未]包?[含括計]入?|已扣除|(?<!扣)除)[^,()]{0,4}${REST}|${REST}[^,()\\d]{0,6}(?:已(?:經)?(?:扣除|扣掉|排除)|[不未](?:包含|包括|計入|算入|含))`,
+);
+// 「…共 10 小時，午休 1 小時。週六每日工作時間 9 時至 18 時…」: from there on the breaks belong to another schedule.
+const NEXT_SCHEDULE = new RegExp(`${CLOCK_TOTAL.source}|(?:工作|上班|出勤)時間[^,()\\d]{0,4}${CLOCK_RANGE}`);
 
 // 「下班後應連續休息 11 小時」「更換班次時應有 11 小時休息」: rest between shifts, not a break inside the clock range.
 const REST_OFF_SHIFT = /下班|班次|換班|輪班|兩班|隔日|翌日|次日/;
@@ -380,7 +384,7 @@ const LONGEST_BREAK = 4; // hours; 「連續休息 11 小時」 is between shift
 // Hours of rest described after a clock total: 0 if none, null if the length can't be told.
 // The total of 「9 時至 18 時」 covers the lunch break however the break is worded.
 function restAfterTotal(text: string): number | null {
-  const tail = text.replace(/休息日/g, "").split(",").filter((clause) => !REST_OFF_SHIFT.test(clause)).join(",");
+  const tail = text.split(NEXT_SCHEDULE)[0].replace(/休息日/g, "").split(",").filter((clause) => !REST_OFF_SHIFT.test(clause)).join(",");
   if (!new RegExp(REST).test(tail) || REST_ALREADY_OUT.test(tail)) return 0;
   // 「每工作四小時休息 30 分鐘」; 「每日午休 1 小時」 is one break a day.
   if (/每(?![日天])[^,]{0,6}小時|每[日天]工作[^,]{0,4}小時|繼續工作|至少/.test(tail)) return null;
