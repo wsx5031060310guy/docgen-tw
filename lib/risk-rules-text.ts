@@ -90,12 +90,13 @@ const textBefore = (s: string, pos: number, from = 0) => s.slice(Math.max(from, 
 const lastClause = (s: string) => s.split(/[,()]/).pop() ?? "";
 
 // 「不得超過 X」「上限為 X」「以 X 為上限」 state a ceiling, not the agreed number.
+// 「應超過 X」 demands more than X, so it is not a ceiling; 「不應超過 X」 is.
 // 「逾一年者…」「超過三日者…」 limit something else, hence the excluded characters.
-const CAP_BEFORE = /(?:超過|逾(?!期)|高於|大於|上限|最高)[^者並且但日天月年期元款,()]{0,15}$/;
+const CAP_BEFORE = /(?:(?<!(?<!不)(?:應該?|須|需要?))(?:超過|逾(?!期)|高於|大於)|上限|最高)[^者並且但日天月年期元款,()]{0,15}$/;
 const CAP_AFTER = /^(?:之|的|為|作為|法定|最高){0,3}(?:上限|以下|以內|為限|為度)/;
 
-// 「月息 2 分」 is 2%; 「2 分之 1」 is a fraction.
-const findFen = (s: string) => findNumbers(s).filter((h) => /^分(?!之)/.test(s.slice(h.end, h.end + 2)));
+// 「月息 2 分」 is 2%; 「2 分之 1」 is a fraction and 「30 分鐘」「30 分內」 a deadline.
+const findFen = (s: string) => findNumbers(s).filter((h) => /^分(?![之鐘內前])/.test(s.slice(h.end, h.end + 2)));
 // 「利息每月 2%」 is 「月息 2%」.
 const MONTHLY_INTEREST = new RegExp(`利息每月(?=[\\d${NUMERAL_CHARS}])`, "g");
 
@@ -103,7 +104,7 @@ const MONTHLY_INTEREST = new RegExp(`利息每月(?=[\\d${NUMERAL_CHARS}])`, "g"
 // or to something else (「另議（首期應償還本金 20%」)?
 const OTHER_THAN_RATE =
   /分之|違約金|罰款|費|另議|另行|另[定訂計](?!為)|(?:(?<!未)償還|(?<!償)還本|(?<!未)返還)(?![時後前日期])|頭期|首期|頭款|尾款|[訂定押]金|保證金|[、且](?!.*[率息])/;
-const LEADS_TO_RATE = /(?:^[之的]?|[為是:(按依以約達定訂計收付於少低律至到年月率起]|[按依以][^按依以]{0,12}[金額][之的]?|^(?:約定)?[為是:]?(?:每月)?(?:借款|貸款|未償還?|未還|剩餘|尚欠)?(?:本金|總?金?額)[之的]?)$/;
+const LEADS_TO_RATE = /(?:^[之的]?|[為是:(按依以約達定訂計收付於過逾少低律至到年月率起]|[按依以][^按依以]{0,12}[金額][之的]?|^(?:約定)?[為是:]?(?:每月)?(?:借款|貸款|未償還?|未還|剩餘|尚欠)?(?:本金|總?金?額)[之的]?)$/;
 function leadsToRate(between: string): boolean {
   const s = between.replace(/\([^()]*\)/g, "");
   const inParen = s.split("(")[1];
@@ -191,9 +192,9 @@ const REST_EXCLUDED = new RegExp(`\\(?(?:(?:[不未]包?[含括計]入?|扣除|�
 const REST_AFTER = new RegExp(
   `^個?小時(?:以上)?(?:[^\\d,()、且並及]{0,8}[之的])?(?:連續|不間斷)?${REST}(?![為共計應至少有約]*[\\d${NUMERAL_CHARS}])`,
 );
-// 「9 小時（含休息 1 小時）」 is 8 hours of work.
+// 「9 小時（含休息 1 小時）」「9 小時（其中休息 1 小時）」 is 8 hours of work.
 const REST_INCLUDED = new RegExp(
-  `^個?小時[,(]?(?:其中|已|內)?(?:包?[含括])(?:中間|中午|午間)?(?:${REST})?[為共計]?([\\d.${NUMERAL_CHARS}]*)(個?小時|分鐘)?(?:之|的)?(?:${REST})?`,
+  `^個?小時[,(、]?(?:(?:其中|已|內)?包?[含括]|其中[有為]?)(?:中間|中午|午間)?(?:${REST})?[為共計]?([\\d.${NUMERAL_CHARS}]*)(個?小時|分鐘)?(?:之|的)?(?:${REST})?`,
 );
 // 「…及休息 1 小時」 after the first one.
 const REST_MORE = new RegExp(
@@ -213,8 +214,8 @@ function ownWorkHours(value: number, clause: string, after: string): number | nu
   // A second duration needs its own 「工作」, unless it is a range or a change (「8 小時至 10 小時」).
   const sinceLast = between.split("小時");
   if (sinceLast.length > 1 && !/^(?:[至到或~、-]|.*(?:改|調整|增加|提高)[為至到]?)$/.test(sinceLast.pop() ?? "")) return null;
-  // 「共 10 小時（含午休 1 小時及加班 1 小時）」 is a combined total, not normal hours.
-  if (/^個?小時[,(][^)]*?[含括][^)]*?(?:加班|延長工時)/.test(after)) return null;
+  // 「共 10 小時（含午休 1 小時及加班 1 小時）」「10 小時，其中加班 2 小時」 is a combined total, not normal hours.
+  if (/^個?小時[,(、](?:[^)]*?[含括][^)]*?|其中[^,()]{0,4})(?:加班|延長工時)/.test(after)) return null;
   const rest = after.match(REST_INCLUDED);
   if (!rest || !new RegExp(REST).test(rest[0])) return value;
   let total = 0;
