@@ -15,7 +15,7 @@ import { AiContractBox } from "@/components/AiContractBox";
 import { TEMPLATES, getTemplate, type Values } from "@/lib/templates";
 import { DEFAULT_LOCALE, type Locale } from "@/lib/i18n/dict";
 import { pathForLocale } from "@/lib/i18n/locale-shared";
-import { contractNewStrings, englishSubmitError } from "@/lib/i18n/pages/contract-new";
+import { contractNewStrings, englishSubmitError, signaturePartyLabel } from "@/lib/i18n/pages/contract-new";
 import { TEMPLATE_CATALOG_EN } from "@/lib/i18n/template-catalog-en";
 import { getEnglishTemplateField } from "@/lib/i18n/template-fields-en";
 
@@ -40,9 +40,6 @@ function NewInner({ locale }: { locale: Locale }) {
   const [errors, setErrors] = useState<Record<string, string>>({});
   const [showLegal, setShowLegal] = useState(false);
   const [sigA, setSigA] = useState("");
-  const [sigB, setSigB] = useState("");
-  const [signedA, setSignedA] = useState("");
-  const [signedB, setSignedB] = useState("");
   const [submitting, setSubmitting] = useState(false);
   const [submitErr, setSubmitErr] = useState<string | null>(null);
   const [contractId, setContractId] = useState<string | null>(null);
@@ -208,7 +205,7 @@ function NewInner({ locale }: { locale: Locale }) {
 
   const proceed = async () => {
     if (step === 2 && !validate()) return;
-    if (step === 3 && (!sigA || !sigB)) return;
+    if (step === 3 && !sigA) return;
     if (step === 3) {
       if (submitInFlight.current) return;
       submitInFlight.current = true;
@@ -219,9 +216,6 @@ function NewInner({ locale }: { locale: Locale }) {
       } finally {
         submitInFlight.current = false;
       }
-      const t = new Date().toISOString().replace("T", " ").slice(0, 19);
-      setSignedA(`${t} · IP 203.69.x.x · #${hashStub(sigA)}`);
-      setSignedB(`${t} · IP 114.32.x.x · #${hashStub(sigB)}`);
     }
     setStep((s) => Math.min(4, s + 1));
   };
@@ -329,35 +323,21 @@ function NewInner({ locale }: { locale: Locale }) {
                 <div className="dg-newcontract-step-heading">
                   <h2 className="dg-section-title">{t.step3Title}</h2>
                   <p className="dg-text-secondary">
-                    {t.step3Help}
+                    {tpl.singleParty ? t.step3HelpSingle : t.step3Help}
                   </p>
                 </div>
                 <fieldset className="dg-newcontract-fieldset">
                   <legend className="dg-visually-hidden">{t.signatureLegend}</legend>
-                  <div className="dg-fields-2col dg-newcontract-signatures">
                   <SignaturePad
                     locale={locale}
-                    label={`${t.partyA}${values.party_a_name || t.nameMissing}`}
+                    label={`${signaturePartyLabel(tpl, "a", locale)}${locale === "en" ? ": " : "　"}${values.party_a_name || t.nameMissing}`}
                     value={sigA}
                     onChange={setSigA}
                   />
-                  <SignaturePad
-                    locale={locale}
-                    label={`${t.partyB}${values.party_b_name || t.nameMissing}`}
-                    value={sigB}
-                    onChange={setSigB}
-                  />
-                  </div>
                 </fieldset>
                 <p className="dg-newcontract-signature-status" role="status" aria-live="polite">
-                  {t.signatureDoneBefore}{[sigA, sigB].filter(Boolean).length}{t.signatureDoneAfter}
+                  {sigA ? t.signatureDone : t.signaturePending}
                 </p>
-                <div className="dg-notice dg-notice--info dg-newcontract-legal-note">
-                  <Icon name="shieldCheck" size={16} />
-                  <p>
-                    {t.signatureNote}
-                  </p>
-                </div>
                 {submitErr && (
                   <div className="dg-notice dg-notice--error dg-newcontract-submit-error" id="contract-submit-error" role="alert">
                     <Icon name="alert" size={12} />{submitErr}
@@ -383,7 +363,7 @@ function NewInner({ locale }: { locale: Locale }) {
                 <button
                   className="btn btn-primary btn-lg"
                   onClick={proceed}
-                  disabled={(step === 3 && (!sigA || !sigB)) || submitting}
+                  disabled={(step === 3 && !sigA) || submitting}
                   aria-busy={submitting || undefined}
                   aria-describedby={step === 3 && submitErr ? "contract-submit-error" : undefined}
                 >
@@ -416,7 +396,7 @@ function NewInner({ locale }: { locale: Locale }) {
                 </span>
               </div>
             </div>
-            <ContractPreview template={tpl} values={values} sigA={sigA} sigB={sigB} locale={locale} />
+            <ContractPreview template={tpl} values={values} sigA={sigA} locale={locale} />
           </div>
         </div>
       ) : (
@@ -425,9 +405,6 @@ function NewInner({ locale }: { locale: Locale }) {
           template={tpl}
           values={values}
           sigA={sigA}
-          sigB={sigB}
-          signedA={signedA}
-          signedB={signedB}
           contractId={contractId}
           recipientUrl={recipientUrl}
           signingToken={signingToken}
@@ -436,12 +413,6 @@ function NewInner({ locale }: { locale: Locale }) {
       )}
     </main>
   );
-}
-
-function hashStub(s: string) {
-  let h = 0;
-  for (let i = 0; i < s.length; i++) h = ((h << 5) - h + s.charCodeAt(i)) | 0;
-  return Math.abs(h).toString(16).padStart(8, "0").slice(0, 8);
 }
 
 export default function NewContractPage() {

@@ -25,6 +25,10 @@ type Row = {
   milestones: { id: string; status: string }[];
 };
 
+// 單方文件自己簽過名就完成；資料庫狀態仍是 AWAITING_RECIPIENT，畫面用範本判斷。
+const isSinglePartyDone = (r: Row) =>
+  Boolean(r.templateId && getTemplate(r.templateId)?.singleParty) && r.signingStatus !== "UNSIGNED";
+
 const STATUS_VALUES = ["", "AWAITING_RECIPIENT", "FULLY_SIGNED", "SENDER_SIGNED", "UNSIGNED"] as const;
 
 export default function ContractsListPage() {
@@ -66,7 +70,7 @@ export default function ContractsListPage() {
       (s, r) => s + r.milestones.filter((m) => m.status === "OVERDUE").length,
       0,
     );
-    const awaiting = rows.filter((r) => r.signingStatus === "AWAITING_RECIPIENT").length;
+    const awaiting = rows.filter((r) => r.signingStatus === "AWAITING_RECIPIENT" && !isSinglePartyDone(r)).length;
     return { total: rows.length, overdue, awaiting };
   }, [rows]);
   const hasActiveFilters = Boolean(q.trim() || status || template);
@@ -161,7 +165,9 @@ export default function ContractsListPage() {
             {rows.map((r) => {
               const tpl = r.templateId ? getTemplate(r.templateId) : null;
               const overdue = r.milestones.filter((m) => m.status === "OVERDUE").length;
-              const signingStatus = (copy.status as Record<string, string>)[r.signingStatus] ?? r.signingStatus;
+              const signingStatus = isSinglePartyDone(r)
+                ? copy.singlePartyDone
+                : (copy.status as Record<string, string>)[r.signingStatus] ?? r.signingStatus;
               const title = locale === "en"
                 ? r.templateId === "custom" && r.values?.title?.trim()
                   ? r.values.title.trim()
