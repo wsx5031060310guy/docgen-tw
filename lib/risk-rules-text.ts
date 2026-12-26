@@ -446,7 +446,7 @@ function findDailyHours(sentences: string[]): number | null {
     const withoutOvertime = sentence.replace(OVERTIME_EXCLUDED, "");
     const s = withoutOvertime.replace(CLOCK_TOTAL, (match: string, total: string, start: number) => {
       const end = start + match.length;
-      const after = withoutOvertime.slice(end, end + WINDOW);
+      const after = withoutOvertime.slice(end, end + WINDOW).split(NEXT_SCHEDULE)[0];
       const about = withoutOvertime.slice(Math.max(0, start - 8), end);
       const value = parseNumber(total);
       // 「加班須經同意，每日工作時間 9 時至 19 時共 10 小時」: overtime in the clause before says nothing about this one.
@@ -493,6 +493,8 @@ const HOURLY_WAGE = wageRegExp(`時薪|每小時(?:${PAYS})?[之的]?${PAY}`);
 // 「原月薪」「預支月薪」「不得低於每月工資」 is not the agreed wage; 「平日每小時工資」 is the overtime base (月薪 ÷ 240).
 const NOT_WAGE_BEFORE = /(?:原|調整前|調薪前|預支|借支|預借|扣款?|扣除|補足|違約金|差額|低於|高於|超過|平日)[為之的:]?$/;
 const NOT_WAGE_AFTER = /^[之的]?(?:扣款|違約金|罰款|預支|借支|差額|調薪|以下|以內)|^,?(?:調整|調升|調高|調|改|提高)(?:薪資|工資|後)?(?:[為至到]|(?=[\d新N]))/;
+// 「實領月薪」「月薪（扣除勞健保後）」 is take-home pay; the minimum wage is about the gross.
+const NET_PAY = /(?<![未不])扣(?:除|掉|繳)|實[領發]|淨[額領]|稅後/;
 // 「月薪 25,000 元（人民幣）」 can't be compared with the minimum wage.
 const FOREIGN_CURRENCY = /人民幣|港[幣元]|美[元金]|日[圓幣元]|歐元|RMB|CNY|USD|HKD|JPY|EUR/i;
 const BASE_PAY = /底薪|本薪/;
@@ -518,6 +520,7 @@ function findWages(s: string, pattern: RegExp, min: number): Wage[] {
     const after = s.slice(end, end + 12);
     let wage = parseNumber(m[1]);
     if (wage === null || NOT_WAGE_BEFORE.test(s.slice(Math.max(0, m.index - 6), m.index)) || NOT_WAGE_AFTER.test(after)) continue;
+    if (NET_PAY.test(lastClause(s.slice(Math.max(0, m.index - 10), m.index)) + m[0] + (after.match(/^\([^()]*/)?.[0] ?? ""))) continue;
     if (FOREIGN_CURRENCY.test(m[0]) || FOREIGN_CURRENCY.test(after.match(/^\([^()]*\)?/)?.[0] ?? "")) continue;
     // 「2 至 3 萬元」
     if (m[3]?.endsWith("萬") && !m[1].includes("萬") && wage < 100) wage *= 1e4;
