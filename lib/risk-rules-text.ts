@@ -109,6 +109,24 @@ function findLoanRate(sentences: string[]): { rate: number; monthly?: number } |
 }
 
 const PER_DAY = /每(?:逾期?|延遲|遲延|延誤|遲交|超過)?(?:[一壹1]個?)?(?:工作)?[日天](?!期)|[按逐][日天](?!期)/;
+// 「每日報酬為總價 1%」: the daily thing is pay, not a penalty.
+const DAILY_PAY = new RegExp(
+  `(?:${PER_DAY.source})[^按依以逾遲延]{0,6}(?:報酬|工資|薪資|薪水|租金|費用?|價金|利息)應?[為是按依以:]`,
+);
+// 「1% 計付違約金」 names what the percentage is for; 「1%、違約金為 10%」 starts a new term.
+const PENALTY_AFTER = /^[^%]*?(?:違約金|罰款)(?![總之的]|應?[為是按依以則另:\d百千每])/;
+
+// Is the percentage itself the penalty, rather than a neighbour of one?
+// `clauses` run from the previous percentage up to this one; `after` is what follows it.
+function isPenaltyPercent(clauses: string[], after: string): boolean {
+  const own = clauses[clauses.length - 1];
+  const [rest, next = ""] = after.split(/[,()且]/);
+  if (DAILY_PAY.test(own)) return false;
+  if (/違約金|罰款/.test(own) || PENALTY_AFTER.test(rest)) return true;
+  if (/^(?:並|以)?(?:作為|充作|視為|即為|為)[^,]{0,6}(?:違約金|罰款)/.test(next)) return true;
+  if (/利息/.test(own + rest)) return false;
+  return clauses.some((c) => /[逾遲]|延(?!長)/.test(c) || (/違約金|罰款/.test(c) && !/另[計定行]|元整?$/.test(c)));
+}
 
 function findDailyPenalty(sentences: string[]): number | null {
   let best: number | null = null;
@@ -116,11 +134,12 @@ function findDailyPenalty(sentences: string[]): number | null {
     if (!/違約金|罰款/.test(s)) continue;
     let prevEnd = 0;
     for (const p of findPercents(s, true)) {
-      const clauses = textBefore(s, p.start, prevEnd).split(/[,()]/);
+      const clauses = textBefore(s, p.start, prevEnd).split(/[,()且]/);
       prevEnd = p.end;
       const own = clauses[clauses.length - 1];
       const after = s.slice(p.end, p.end + 12);
       if (CAP_BEFORE.test(own) || CAP_AFTER.test(after)) continue;
+      if (!isPenaltyPercent(clauses, s.slice(p.end, p.end + WINDOW))) continue;
       // A total, or a yearly / monthly percentage, is not a per-day rate.
       if (/(?:違約金|罰款)[之的]?(?:總[額計]|合計)|累計|[年月](?:利率|息)|每月|按月/.test(own)) continue;
       // 「每逾一日，應按報酬 1%」 may cross a comma; 「應每日回報，未回報者付 10%」 may not.
@@ -129,16 +148,23 @@ function findDailyPenalty(sentences: string[]): number | null {
         i === clauses.length - 1 ||
         (i >= 0 && /[逾遲延]|違約金|罰款/.test(clauses[i]) && !clauses.slice(i).join("").includes("元")) ||
         /^\/[日天]/.test(after) ||
-        PER_DAY.test(after.split(/[,()]/)[0]);
+        PER_DAY.test(after.split(/[,()且、]/)[0]);
       if (isDaily && (best === null || p.value > best)) best = p.value;
     }
   }
   return best;
 }
 
+// 「不含加班」「加班費另計」 confirm the number is normal hours, so drop them before looking for overtime.
+const OVERTIME_EXCLUDED =
+  /\(?(?:[不未]包?[含括計]入?(?:加班|延長工時)(?:時間|時數|工時|費)?|除加班外|加班(?:時間|時數|工時|費)?另[計議])\)?/g;
+// 「10 小時含加班」「10 小時之加班」; 「10 小時加班 2 小時」 is still 10 normal hours.
+const OVERTIME_AFTER = /^個?小時(?:[^不未]{0,3}(?:含|包括|連同|計入)[^不未]{0,3}(?:加班|延長)|[之的為](?:加班|延長)|加班$)/;
+
 function findDailyHours(sentences: string[]): number | null {
   let best: number | null = null;
-  for (const s of sentences) {
+  for (const sentence of sentences) {
+    const s = sentence.replace(OVERTIME_EXCLUDED, "");
     for (const h of findNumbers(s)) {
       const after = s.slice(h.end, h.end + 12);
       if (!/^個?小時/.test(after)) continue;
@@ -146,7 +172,8 @@ function findDailyHours(sentences: string[]): number | null {
       const period = clause.match(/每(?:[日天週周月年]|星期|[兩雙二][週周])/g)?.pop();
       if (period !== "每日" && period !== "每天") continue;
       const context = clause + after.split(/[,()]/)[0].slice(0, 8);
-      if (!/工作(?!日)|工時|上班/.test(context) || /加班|延長/.test(context)) continue;
+      if (!/工作(?!日)|工時|上班/.test(context)) continue;
+      if (/加班|延長/.test(clause.split("且").pop() ?? "") || OVERTIME_AFTER.test(after.split(/[,()]/)[0])) continue;
       if (CAP_BEFORE.test(clause) || CAP_AFTER.test(after.replace(/^個?小時/, ""))) continue;
       if (best === null || h.value > best) best = h.value;
     }
