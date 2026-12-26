@@ -27,16 +27,17 @@ const fields: Record<string, TemplateText> = {
     party_a_name: { label: "Party A name / company" }, party_a_id: { label: "Party A business / personal ID" },
     party_b_name: { label: "Party B name / company" }, party_b_id: { label: "Party B business / personal ID" },
     purpose: { label: "Confidentiality purpose / collaboration topic" }, term_years: { label: "Confidentiality term (years)" },
-    penalty: { label: "Contractual penalty (NT$)" },
+    penalty: { label: "Contractual penalty (NT$)" }, court: { label: "Court of jurisdiction", placeholder: "Taiwan Taipei District Court" },
   } },
   loan: { groups: { ...commonGroups, work: "Loan Terms" }, fields: {
     party_a_name: { label: "Lender" }, party_b_name: { label: "Borrower" }, amount: { label: "Loan amount (NT$)" },
     rate: { label: "Annual interest rate (%, §205 cap: 16)" }, term_months: { label: "Loan term (months)" },
-    repay_day: { label: "Monthly repayment day" },
+    repay_method: { label: "Repayment method", options: { monthly: "Equal monthly installments", once: "Single repayment at maturity" } },
+    repay_day: { label: "Monthly repayment day (installments only)" }, court: { label: "Court of jurisdiction", placeholder: "Taiwan Taipei District Court" },
   } },
   consign: { groups: { ...commonGroups, work: "Mandate Details" }, fields: {
     party_a_name: { label: "Principal" }, party_b_name: { label: "Agent" }, task: { label: "Mandated tasks" },
-    fee: { label: "Fee" }, term: { label: "Mandate term" },
+    fee: { label: "Fee" }, term: { label: "Mandate term" }, court: { label: "Court of jurisdiction", placeholder: "Taiwan Taipei District Court" },
   } },
   employ: { groups: { ...commonGroups, work: "Employment Terms" }, fields: {
     party_a_name: { label: "Employer / company" }, party_b_name: { label: "Employee name" },
@@ -49,7 +50,7 @@ const fields: Record<string, TemplateText> = {
   } },
   sale: { groups: { ...commonGroups, work: "Sale Terms" }, fields: {
     party_a_name: { label: "Seller" }, party_b_name: { label: "Buyer" }, item: { label: "Item or property sold" },
-    price: { label: "Price (NT$)" }, delivery: { label: "Delivery method / location" },
+    price: { label: "Price (NT$)" }, delivery: { label: "Delivery method / location" }, court: { label: "Court of jurisdiction", placeholder: "Taiwan Taipei District Court" },
   } },
   custom: { groups: { ...commonGroups, work: "Contract Content" }, fields: {
     party_a_name: { label: "Party A" }, party_b_name: { label: "Party B" },
