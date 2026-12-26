@@ -1,0 +1,212 @@
+import { readFileSync } from "node:fs";
+import path from "node:path";
+import { describe, expect, it } from "vitest";
+import { runTextOnlyRiskCheck } from "../lib/risk-rules-text";
+import { TEMPLATES, buildContractDocument } from "../lib/templates";
+
+// 補上管轄與違約文字，避免「缺條款」提示干擾。全部為虛構合約文字。
+const TAIL = "\n違約者應負損害賠償責任。\n雙方同意以臺灣臺北地方法院為第一審管轄法院。";
+const check = (text: string) => runTextOnlyRiskCheck(text + TAIL);
+const find = (text: string, id: string) => check(text).find((f) => f.id === id);
+const ids = (text: string) => check(text).map((f) => f.id);
+const amountTitle = (text: string) => find(text, "high-value-text")?.title;
+
+describe("快檢頁承諾的三項", () => {
+  it.each([
+    ["借款年利率 36%", "loan-rate-over-16"],
+    ["每日按報酬 1% 計付違約金", "penalty-rate-high"],
+    ["每日工作時間 10 小時", "employ-over-8h"],
+  ])("%s → 只有 %s 紅燈", (text, id) => {
+    expect(check(text).map((f) => [f.id, f.level])).toEqual([[id, "red"]]);
+  });
+});
+
+describe("利率", () => {
+  it.each([
+    ["借款年利率 36%", 36],
+    ["借款年利率３６％", 36],
+    ["週年利率為百分之36", 36],
+    ["年息百分之三十六", 36],
+    ["年息百分之十六點五", 16.5],
+    ["年利率 5%，逾期後改按年利率 20% 計息", 20],
+    ["借款期限逾一年者年利率為 36%", 36],
+    ["乙方不得逾期並按年利率 36% 計息", 36],
+    ["本借款年利率為百分之 36（約定利率不得逾年息百分之十六）", 36],
+  ])("%s → %d%%", (text, rate) => {
+    expect(find(text, "loan-rate-over-16")?.params).toEqual({ rate });
+  });
+
+  it("月息換算成年息並註明", () => {
+    const red = find("借款月息 2%", "loan-rate-over-16");
+    expect(red?.title).toContain("24%");
+    expect(red?.detail.endsWith("（由月息 2% 換算）")).toBe(true);
+    const yellow = find("月利率 1%", "loan-rate-high");
+    expect(yellow?.level).toBe("yellow");
+    expect(yellow?.params).toEqual({ rate: 12 });
+    expect(find("月息 1.1%", "loan-rate-high")?.params).toEqual({ rate: 13.2 });
+    expect(find("年利率 36%", "loan-rate-over-16")?.detail).not.toContain("換算");
+  });
+
+  it.each([
+    "年利率 5%",
+    "年息不得超過 20%",
+    "約定利率不得逾年息百分之十六",
+    "約定利率不得超過週年利率 16%",
+    "年利率以 20% 為上限",
+    "年利率上限為 20%",
+    "年利率 5%，手續費為本金 30%",
+    "訂金為總價 30%",
+  ])("%s → 沒有提示", (text) => {
+    expect(ids(text)).toEqual([]);
+  });
+});
+
+describe("違約金", () => {
+  it.each([
+    ["每日按報酬 1% 計付違約金", 1],
+    ["每日按報酬１％計付違約金", 1],
+    ["每逾一日按報酬百分之2計付違約金", 2],
+    ["每逾一日，應按報酬百分之三計付違約金", 3],
+    ["按日依報酬千分之六計付違約金", 0.6],
+    ["罰款按報酬 1% 按日計算", 1],
+    ["每日按 1,000,000 元之 1% 計付違約金", 1],
+    ["每逾一日按報酬 1% 計付違約金，但違約金總額以報酬之 20% 為上限", 1],
+  ])("%s → %d%%", (text, rate) => {
+    expect(find(text, "penalty-rate-high")?.params).toEqual({ rate });
+  });
+
+  it.each([
+    "違約金總額以報酬之 20% 為上限",
+    "每逾一日按報酬千分之五計付違約金",
+    "每逾一日按報酬 0.1% 計付違約金，但違約金總額以報酬之 20% 為上限",
+    "每逾一日計付違約金，總額不超過報酬 20%",
+    "乙方應每日回報進度，未回報者應給付報酬 10% 之違約金",
+    "每日回報進度。違約金為報酬 10%",
+  ])("%s → 沒有提示", (text) => {
+    expect(ids(text)).toEqual([]);
+  });
+});
+
+describe("工時", () => {
+  it.each([
+    ["每日工作時間 10 小時", 10],
+    ["每天工作十小時", 10],
+    ["工作時間為每日１２小時", 12],
+    ["每日工作 9.5 個小時，每週 40 小時", 9.5],
+  ])("%s → %d 小時", (text, hours) => {
+    expect(find(text, "employ-over-8h")?.params).toEqual({ hours });
+  });
+
+  it.each([
+    "每週 40 小時",
+    "每日工作 8 小時",
+    "每日工作八小時，每週工作四十小時",
+    "每週工作 40 小時",
+    "機器每日運轉 20 小時",
+    "每日工作時間連同加班不得超過 12 小時",
+  ])("%s → 沒有提示", (text) => {
+    expect(ids(text)).toEqual([]);
+  });
+});
+
+describe("金額", () => {
+  it.each([
+    "聯絡電話 0912345678",
+    "電話：02-23456789，傳真 0223456780",
+    "統一編號 12345678",
+    "甲方（統編：87654321）",
+    "匯款帳號 1234567890123",
+    "報酬匯入帳號：００１２３４５６７８９０",
+    "帳號 1234567890123 元大銀行",
+    "簽約日期 20260630",
+    "報酬 20260630 前付清",
+    "報酬應於 2026/06/30 前付清，民國 115 年 6 月 30 日生效",
+    "報酬新臺幣 999,999 元",
+    "總價新臺幣　　萬元整",
+  ])("%s → 沒有金額提示", (text) => {
+    expect(ids(text)).toEqual([]);
+  });
+
+  it.each([
+    ["訂金 100,000 元，總價 5,000,000 元", "5,000,000"],
+    ["總價新臺幣伍佰萬元整", "5,000,000"],
+    ["總價 500 萬元", "5,000,000"],
+    ["總價５，０００，０００元", "5,000,000"],
+    ["契約金額為 5000000", "5,000,000"],
+    ["NT$ 1,000,000", "1,000,000"],
+    ["價金壹億貳仟萬元", "120,000,000"],
+    ["價金 1.5 億元", "150,000,000"],
+    ["電話 0912345678，總價 2,000,000 元", "2,000,000"],
+  ])("%s → NT$%s", (text, amount) => {
+    expect(amountTitle(text)).toBe(`偵測到 NT$${amount} 之金額`);
+  });
+});
+
+describe("外國管轄", () => {
+  const foreign = (text: string) =>
+    runTextOnlyRiskCheck(text).some((f) => f.id === "foreign-jurisdiction" && f.level === "red");
+
+  it.each([
+    "甲方為日本東京商社，雙方同意以臺灣臺北地方法院為管轄法院",
+    "香港客戶同意由台北地方法院管轄",
+    "甲方為美國公司。本約由被告所在地法院管轄",
+    "甲方為美國公司\n本約由被告所在地法院管轄",
+  ])("%s → 不亮", (text) => {
+    expect(foreign(text)).toBe(false);
+  });
+
+  it.each([
+    "由美國加州法院管轄",
+    "以新加坡法院為專屬管轄",
+    "香港客戶同意由台北地方法院管轄。另以新加坡法院為專屬管轄",
+    "由美國加州法院管轄。香港客戶同意由台北地方法院管轄",
+    "美國公司之臺灣分公司同意由美國加州法院管轄",
+  ])("%s → 亮", (text) => {
+    expect(foreign(text)).toBe(true);
+  });
+});
+
+describe("正常合約與範例", () => {
+  it("涵蓋 10 種範本", () => expect(TEMPLATES).toHaveLength(10));
+
+  it.each(TEMPLATES.map((t) => [t.id, t] as const))("範本 %s 沒有誤報", (id, t) => {
+    const amounts = Object.fromEntries(
+      ["amount", "price", "fee", "salary", "rent", "deposit", "amount_owed"].map((k) => [k, "120000"]),
+    );
+    const doc = buildContractDocument(id, { ...t.defaults, ...amounts });
+    const text = doc.clauses.map((c) => `第 ${c.n} 條 ${c.title}\n${c.body}`).join("\n");
+    const found = runTextOnlyRiskCheck(text).map((f) => f.id);
+    for (const bad of [
+      "loan-rate-over-16", "loan-rate-high", "penalty-rate-high", "employ-over-8h",
+      "foreign-jurisdiction", "high-value-text",
+    ]) {
+      expect(found).not.toContain(bad);
+    }
+  });
+
+  it("頁面範例文字查得出違約金與外國管轄", () => {
+    const page = readFileSync(path.join(__dirname, "../app/check/page.tsx"), "utf8");
+    const sample = page.match(/const SAMPLE = `([^`]+)`/)?.[1] ?? "";
+    const found = runTextOnlyRiskCheck(sample).map((f) => f.id);
+    expect(found).toContain("penalty-rate-high");
+    expect(found).toContain("foreign-jurisdiction");
+  });
+});
+
+describe("五萬字在 1 秒內跑完", () => {
+  it.each([
+    ["一般合約", "甲方每日按報酬 1% 計付違約金，年利率 5%，總價 5,000,000 元。"],
+    ["沒有標點", "每日違約金年利率百分之三十六日本報酬"],
+    ["全是數字", "9"],
+    ["千分位", "1,111"],
+    ["國字數字", "一百萬"],
+    ["空白", " "],
+    ["百分比", "1%"],
+    ["國名", "日本"],
+  ])("%s", (_name, unit) => {
+    const text = unit.repeat(Math.ceil(50_000 / unit.length)).slice(0, 50_000);
+    const start = performance.now();
+    runTextOnlyRiskCheck(text);
+    expect(performance.now() - start).toBeLessThan(1000);
+  });
+});

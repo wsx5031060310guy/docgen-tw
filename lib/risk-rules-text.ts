@@ -1,14 +1,216 @@
 // Risk rules that work on raw contract text (no template id, no structured values).
-// Used by /check (paste-your-contract) tool. Re-uses the keyword regexes from
-// risk-rules.ts plus a few text-only heuristics (amount > 1M detection,
-// foreign-jurisdiction, lacking 管轄法院, etc.).
+// Used by /check (paste-your-contract) tool. Re-uses the rules from risk-rules.ts:
+// keyword rules run on the text as-is, and the loan-rate / penalty / work-hours rules
+// run on numbers extracted from the text. Adds a few text-only heuristics
+// (amount >= 1M, lacking 管轄法院, etc.).
 
 import { runRiskCheck, type RiskFinding, summarizeRisk } from "./risk-rules";
 
+const DIGITS: Record<string, number> = {
+  零: 0, 〇: 0, "○": 0, 一: 1, 壹: 1, 二: 2, 貳: 2, 兩: 2, 三: 3, 參: 3, 叁: 3, 四: 4, 肆: 4,
+  五: 5, 伍: 5, 六: 6, 陸: 6, 七: 7, 柒: 7, 八: 8, 捌: 8, 九: 9, 玖: 9,
+};
+const SMALL_UNITS: Record<string, number> = { 十: 10, 拾: 10, 百: 100, 佰: 100, 千: 1000, 仟: 1000 };
+const BIG_UNITS: Record<string, number> = { 萬: 1e4, 億: 1e8, 兆: 1e12 };
+const DIGIT_CHARS = Object.keys(DIGITS).join("");
+const NUMERAL_CHARS = [DIGITS, SMALL_UNITS, BIG_UNITS].flatMap((m) => Object.keys(m)).join("") + "點";
+const NUMBER = new RegExp(`(?:\\d+(?:\\.\\d+)?|[${NUMERAL_CHARS}]+)+`, "g");
+const NUMBER_PART = new RegExp(`\\d+(?:\\.\\d+)?|點[${DIGIT_CHARS}]+|.`, "g");
+
+// Parses "36", "1.5億", "三十六", "零點五", "壹億貳仟萬"… Returns null if it isn't a number.
+function parseNumber(raw: string): number | null {
+  let total = 0;
+  let section = 0;
+  let current: number | null = null;
+  for (const part of raw.match(NUMBER_PART) ?? []) {
+    if (/^\d/.test(part)) {
+      if (current !== null) return null;
+      current = Number(part);
+    } else if (part in DIGITS) {
+      current = (current ?? 0) * 10 + DIGITS[part];
+    } else if (part in SMALL_UNITS) {
+      section += (current ?? 1) * SMALL_UNITS[part];
+      current = null;
+    } else if (part in BIG_UNITS) {
+      if (section === 0 && current === null) return null; // "＿＿萬元" left blank
+      total += (section + (current ?? 0)) * BIG_UNITS[part];
+      section = 0;
+      current = null;
+    } else if (part.length > 1) {
+      const fraction = [...part.slice(1)].map((c) => DIGITS[c]).join("");
+      current = (current ?? 0) + Number(`0.${fraction}`);
+    } else {
+      return null; // "點" with nothing after it
+    }
+  }
+  const value = total + section + (current ?? 0);
+  return Number.isFinite(value) ? value : null;
+}
+
+// Full-width → half-width, drop spaces (except between two letters/digits) and thousands separators.
+function normalize(text: string): string {
+  return text
+    .normalize("NFKC")
+    .replace(/(?<![0-9A-Za-z])[^\S\r\n]+|[^\S\r\n]+(?![0-9A-Za-z])/g, "")
+    .replace(/(?<!\d)\d{1,3}(?:,\d{3})+(?!\d)/g, (m) => m.replace(/,/g, ""));
+}
+
+interface NumberHit {
+  value: number;
+  start: number;
+  end: number;
+}
+
+function findNumbers(s: string): NumberHit[] {
+  const hits: NumberHit[] = [];
+  for (const m of s.matchAll(NUMBER)) {
+    const value = parseNumber(m[0]);
+    if (value !== null) hits.push({ value, start: m.index, end: m.index + m[0].length });
+  }
+  return hits;
+}
+
+const round = (n: number) => Number(n.toFixed(4)); // 1.1 * 12 → 13.2
+
+// 36%、百分之36、百分之三十六; `permille` also accepts 千分之五 (= 0.5%).
+function findPercents(s: string, permille = false): NumberHit[] {
+  return findNumbers(s).flatMap((h) => {
+    const prefix = s.slice(Math.max(0, h.start - 3), h.start);
+    if (prefix === "百分之") return [{ ...h, start: h.start - 3 }];
+    if (permille && prefix === "千分之") return [{ ...h, value: round(h.value / 10), start: h.start - 3 }];
+    return s[h.end] === "%" ? [{ ...h, end: h.end + 1 }] : [];
+  });
+}
+
+// Only look this far around a number: keeps 50,000-char input linear.
+const WINDOW = 60;
+const textBefore = (s: string, pos: number, from = 0) => s.slice(Math.max(from, pos - WINDOW), pos);
+const lastClause = (s: string) => s.split(/[,()]/).pop() ?? "";
+
+// 「不得超過 X」「上限為 X」「以 X 為上限」 state a ceiling, not the agreed number.
+// 「逾一年者…」「超過三日者…」 limit something else, hence the excluded characters.
+const CAP_BEFORE = /(?:超過|逾(?!期)|高於|大於|上限|最高)[^者並且但日天月年期元款,()]{0,15}$/;
+const CAP_AFTER = /^(?:之|的|為|作為|法定|最高){0,3}(?:上限|以下|以內|為限|為度)/;
+
+function findLoanRate(sentences: string[]): { rate: number; monthly?: number } | null {
+  let best: { rate: number; monthly?: number } | null = null;
+  for (const s of sentences) {
+    for (const p of findPercents(s)) {
+      const before = textBefore(s, p.start).split(",").pop() ?? "";
+      const m = before.match(/^(.*)(年利率|年息|月利率|月息)([^%]{0,20})$/);
+      if (!m || /分之|違約金|罰款|費/.test(m[3])) continue;
+      if (CAP_BEFORE.test(m[1].replace(/週$/, "")) || CAP_BEFORE.test(m[3]) || CAP_AFTER.test(s.slice(p.end, p.end + 12))) continue;
+      const monthly = m[2].startsWith("月") ? p.value : undefined;
+      const rate = monthly === undefined ? p.value : round(monthly * 12);
+      if (!best || rate > best.rate) best = { rate, monthly };
+    }
+  }
+  return best;
+}
+
+const PER_DAY = /每(?:逾期?|延遲|遲延|延誤|遲交|超過)?(?:[一壹1]個?)?(?:工作)?[日天](?!期)|[按逐][日天](?!期)/;
+
+function findDailyPenalty(sentences: string[]): number | null {
+  let best: number | null = null;
+  for (const s of sentences) {
+    if (!/違約金|罰款/.test(s)) continue;
+    let prevEnd = 0;
+    for (const p of findPercents(s, true)) {
+      const clauses = textBefore(s, p.start, prevEnd).split(/[,()]/);
+      prevEnd = p.end;
+      const own = clauses[clauses.length - 1];
+      const after = s.slice(p.end, p.end + 12);
+      if (CAP_BEFORE.test(own) || CAP_AFTER.test(after)) continue;
+      // A total, or a yearly / monthly percentage, is not a per-day rate.
+      if (/(?:違約金|罰款)[之的]?(?:總[額計]|合計)|累計|[年月](?:利率|息)|每月|按月/.test(own)) continue;
+      // 「每逾一日，應按報酬 1%」 may cross a comma; 「應每日回報，未回報者付 10%」 may not.
+      const i = clauses.findLastIndex((c) => PER_DAY.test(c));
+      const isDaily =
+        i === clauses.length - 1 ||
+        (i >= 0 && /[逾遲延]|違約金|罰款/.test(clauses[i]) && !clauses.slice(i).join("").includes("元")) ||
+        /^\/[日天]/.test(after) ||
+        PER_DAY.test(after.split(/[,()]/)[0]);
+      if (isDaily && (best === null || p.value > best)) best = p.value;
+    }
+  }
+  return best;
+}
+
+function findDailyHours(sentences: string[]): number | null {
+  let best: number | null = null;
+  for (const s of sentences) {
+    for (const h of findNumbers(s)) {
+      const after = s.slice(h.end, h.end + 12);
+      if (!/^個?小時/.test(after)) continue;
+      const clause = lastClause(textBefore(s, h.start));
+      const period = clause.match(/每(?:[日天週周月年]|星期|[兩雙二][週周])/g)?.pop();
+      if (period !== "每日" && period !== "每天") continue;
+      const context = clause + after.split(/[,()]/)[0].slice(0, 8);
+      if (!/工作(?!日)|工時|上班/.test(context) || /加班|延長/.test(context)) continue;
+      if (CAP_BEFORE.test(clause) || CAP_AFTER.test(after.replace(/^個?小時/, ""))) continue;
+      if (best === null || h.value > best) best = h.value;
+    }
+  }
+  return best;
+}
+
+const MONEY_BEFORE = /(?:新[臺台]幣|NT\$|總價|報酬|價金|金額)[總額計合共為是約定之的:()價金款]{0,8}$/i;
+const NOT_MONEY_BEFORE = /(?:帳號|帳戶|電話|手機|傳真|統編|編號|號碼|字號|證號)[:為是()]{0,3}$/;
+const COMPACT_DATE = /^(?:19|20)\d\d(?:0[1-9]|1[0-2])(?:0[1-9]|[12]\d|3[01])$/; // 20260630
+
+function findMaxAmount(s: string): number {
+  let max = 0;
+  for (const h of findNumbers(s)) {
+    if (h.value <= max) continue;
+    const before = s.slice(Math.max(0, h.start - 20), h.start);
+    if (NOT_MONEY_BEFORE.test(before)) continue;
+    // 「元大…」 after an account number is a bank name; 「元大寫」 is still money.
+    const hasUnit = /^(?:元(?!大(?!寫))|圓)/.test(s.slice(h.end, h.end + 3));
+    if (hasUnit || (MONEY_BEFORE.test(before) && !COMPACT_DATE.test(s.slice(h.start, h.end)))) {
+      max = Math.round(h.value);
+    }
+  }
+  return max;
+}
+
+// The keyword rule fires on any country name within 20 chars of 法院, e.g.
+// 「日本商社…臺灣臺北地方法院」. Its `.` cannot cross a newline, so turn full stops and
+// Taiwanese place names into newlines and ask the same rule again.
+const TAIWAN_OR_STOP =
+  /。|[臺台][灣北中南東]|中華民國|新北|桃園|高雄|基隆|新竹|嘉義|苗栗|彰化|南投|雲林|屏東|宜蘭|花蓮|澎湖|金門|連江|士林|橋頭/g;
+
+function hasForeignCourt(fullText: string): boolean {
+  return runRiskCheck({ templateId: "__text__", values: {}, fullText: fullText.replace(TAIWAN_OR_STOP, "\n") })
+    .some((f) => f.id === "foreign-jurisdiction");
+}
+
+// Feed numbers found in the text to the existing structured rules. fullText stays empty
+// so the keyword rules don't run again.
+function runExtractedRules(sentences: string[]): RiskFinding[] {
+  const check = (templateId: string, values: Record<string, string>) =>
+    runRiskCheck({ templateId, values, fullText: "" });
+  const findings: RiskFinding[] = [];
+
+  const loan = findLoanRate(sentences);
+  if (loan) {
+    const note = loan.monthly === undefined ? "" : `（由月息 ${loan.monthly}% 換算）`;
+    findings.push(...check("loan", { rate: String(loan.rate) }).map((f) => ({ ...f, detail: f.detail + note })));
+  }
+  const penalty = findDailyPenalty(sentences);
+  if (penalty !== null) findings.push(...check("freelance", { penalty_rate: String(penalty) }));
+  const hours = findDailyHours(sentences);
+  if (hours !== null) findings.push(...check("employ", { work_hours: String(hours) }));
+  return findings;
+}
+
 export function runTextOnlyRiskCheck(fullText: string): RiskFinding[] {
+  const normalized = normalize(fullText);
+
   // Reuse keyword rules via runRiskCheck — pass a dummy templateId so structured
   // rules silently no-op, only keyword rules fire on fullText.
-  const base = runRiskCheck({ templateId: "__text__", values: {}, fullText });
+  const base = runRiskCheck({ templateId: "__text__", values: {}, fullText })
+    .filter((f) => f.id !== "foreign-jurisdiction" || hasForeignCourt(fullText));
+  base.push(...runExtractedRules(normalized.split(/[。;!?\r\n]+/)));
 
   const extra: RiskFinding[] = [];
 
@@ -25,21 +227,18 @@ export function runTextOnlyRiskCheck(fullText: string): RiskFinding[] {
     });
   }
 
-  // Big numbers ≥ 1,000,000 anywhere → high-value flag.
-  const numMatch = fullText.match(/\b(\d{1,3}(?:,\d{3})+|\d{7,})\b/);
-  if (numMatch) {
-    const n = Number(numMatch[1].replace(/,/g, ""));
-    if (n >= 1_000_000) {
-      extra.push({
-        id: "high-value-text",
-        level: "yellow",
-        title: `偵測到 NT$${n.toLocaleString()} 之金額`,
-        detail: "百萬元以上之契約建議由執業律師審閱違約、保證、智慧財產等條款，以降低訴訟風險。",
-        legalBasis: [],
-        suggestion: "申請律師轉介，或委請熟悉該產業之律師審閱。",
-        referLawyer: true,
-      });
-    }
+  // Largest amount ≥ 1,000,000 → high-value flag.
+  const amount = findMaxAmount(normalized);
+  if (amount >= 1_000_000) {
+    extra.push({
+      id: "high-value-text",
+      level: "yellow",
+      title: `偵測到 NT$${amount.toLocaleString()} 之金額`,
+      detail: "百萬元以上之契約建議由執業律師審閱違約、保證、智慧財產等條款，以降低訴訟風險。",
+      legalBasis: [],
+      suggestion: "申請律師轉介，或委請熟悉該產業之律師審閱。",
+      referLawyer: true,
+    });
   }
 
   // Detect missing 違約 / 違約金 clause — common in informal contracts.
