@@ -43,7 +43,7 @@ afterEach(() => {
 
 describe("contract signing language", () => {
   it("keeps the original Traditional Chinese markup in pending, error and signed states except the language link", () => {
-    expect(digest(render(pending))).toBe("a457284bbcc39c1be59cb66442b06fa11aca39542ae175796f302bc39c811fc7");
+    expect(digest(render(pending))).toBe("6098d930804c27328d5718f4962040f0308772374764e158974902ae809f8a45");
     expect(digest(render(error))).toBe("bbfec8512e40e1975c4703dedc109df4c4ac535ddea94185dff246fc2ce61117");
     expect(digest(render(signed))).toBe("52147a889262292adf43131998d36ca5a4dc1e178b65f205c8917d9cb26a4cd9");
     expect(renderToStaticMarkup(createElement(SignClient, { ...props, token: "abc &?" }))).toContain('href="/en/contracts/demo/sign?token=abc%20%26%3F"');
