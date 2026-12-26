@@ -323,7 +323,8 @@ function NewInner({ locale, onRestart }: { locale: Locale; onRestart: () => void
     setStep((s) => Math.min(3, s + 1));
   };
 
-  const restoredNotice = restored && (
+  // 連結內容還在路上時先不給清空：清完它才到，看起來像沒清掉。
+  const restoredNotice = restored && (!needsPrefill || prefillFailed) && (
     <div className="dg-notice dg-notice--info" style={{ display: "flex", flexWrap: "wrap", alignItems: "center", gap: 8 }}>
       <span role="status" style={{ flex: "1 1 220px", minWidth: 0 }}>{t.restored}</span>
       <button type="button" className="btn btn-ghost btn-sm" onClick={clearForm}>{t.clearForm}</button>
