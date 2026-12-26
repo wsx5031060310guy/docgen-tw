@@ -1,6 +1,6 @@
 import { NextResponse } from "next/server";
 import crypto from "node:crypto";
-import { buildContractDocument } from "@/lib/templates";
+import { buildContractDocument, SALE_365_MARK } from "@/lib/templates";
 import { persistSignaturePng } from "@/lib/services/signing_service";
 import { createContract } from "@/lib/contract-store";
 import { creatorNameOf, normalizeCreatorParty } from "@/lib/contract-party";
@@ -69,10 +69,12 @@ export async function POST(req: Request) {
   if (!templateId || !rawValues || !partyASignature) {
     return NextResponse.json({ error: "templateId / values / partyASignature required" }, { status: 400 });
   }
-  const values = normalizeCreatorParty(templateId, rawValues);
-  if (!values) {
+  const normalized = normalizeCreatorParty(templateId, rawValues);
+  if (!normalized) {
     return NextResponse.json({ error: 'values.creator_party must be "a" or "b"' }, { status: 400 });
   }
+  // API callers don't send template defaults, so mark new sale contracts here (current Civil Code §365 wording).
+  const values = templateId === "sale" ? { ...normalized, ...SALE_365_MARK } : normalized;
 
   // Quota check (re-use statusEarly fetched for rate-limit decision)
   if (statusEarly.quotaExceeded) {
