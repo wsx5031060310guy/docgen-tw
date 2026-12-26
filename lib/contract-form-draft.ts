@@ -99,10 +99,12 @@ export function selectTemplate(state: FormState, templateId: string): FormState 
 /** 連結或 AI 帶入的內容；typed 是等回應時使用者已經在這個範本打的字，不可以被晚到的回應蓋掉。 */
 export function applyPrefill(state: FormState, templateId: string, values: Values, link = "", typed: Values = {}): FormState {
   const template = templateOf(templateId);
+  // 草稿連結的內容被 AI 重寫後仍是同一份草稿，送出時要算在草稿擁有者名下。
+  const previousLink = template.id === state.templateId ? state.link : state.entries[template.id]?.link;
   return {
     ...newForm(template.id, collect(state, false)),
     values: { ...template.defaults, ...values, ...typed },
-    link,
+    link: link || previousLink || "",
   };
 }
 

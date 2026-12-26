@@ -393,6 +393,19 @@ describe("頁面流程", () => {
     expect("draftId" in posts[0]).toBe(attached);
   });
 
+  it("草稿內容被 AI 重寫、再重新整理，送出時仍附上識別碼", async () => {
+    await open(linked(), 1, DRAFT);
+    await answerDraft(draftOk());
+    const onDraft = page.props.AiContractBox.onDraft as (draft: unknown) => void;
+    await act(async () => onDraft({ templateId: "nda", values: { party_a_name: LENDER, party_b_name: BORROWER, purpose: "AI 重寫的目的" }, missing: [] }));
+    const saved = parseForm(storage.getItem("docgen:contract-form"))!;
+    await act(async () => root.unmount());
+    await open(saved.state, 2, DRAFT);
+    await answerDraft(draftOk());
+    await signAndSubmit();
+    expect(posts[0]).toMatchObject({ draftId: "d1", draftToken: "k1" });
+  });
+
   it("清空重填之後，晚到的確認不會再把識別碼加回來", async () => {
     await open(linked(), 2, DRAFT);
     await click(zh.clearForm);
