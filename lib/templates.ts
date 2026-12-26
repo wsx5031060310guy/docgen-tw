@@ -33,6 +33,12 @@ export type Template = {
   clauses: (v: Values) => Clause[];
 };
 
+/**
+ * 新合約（defaults 帶 omit_blank 記號）的選填欄位留空時才換句子。
+ * PDF 與簽署頁每次都重新產生條文，沒有記號的舊合約必須維持原句。
+ */
+const omitted = (v: Values, id: string) => v.omit_blank === "1" && String(v[id] ?? "").trim() === "";
+
 const FREELANCE: Template = {
   id: "freelance", name: "接案 / 承攬合約", category: "專業服務", icon: "briefcase",
   description: "適用於設計、開發、文案等一次性專案承攬。明定交付物、里程碑付款、驗收、保固與智慧財產權歸屬。",
@@ -47,6 +53,7 @@ const FREELANCE: Template = {
     acceptance_days: "7", fix_days: "10", warranty_months: "6",
     change_reply_days: "5", penalty_cap_pct: "20", fm_days: "30", cure_days: "14",
     ip_owner: "a", penalty_rate: "0.1", court: "臺灣臺北地方法院", sign_date: todayMinguo(),
+    omit_blank: "1",
   },
   fields: [
     { id: "party_a_name", label: "定作人（甲方）姓名 / 公司", placeholder: "王小明 / 某某有限公司", required: true, group: "parties" },
@@ -80,10 +87,10 @@ const FREELANCE: Template = {
   groups: { parties: "雙方資訊", work: "工作內容", pay: "報酬與權利", terms: "履約與保固" },
   clauses: (v) => [
     { n: 1, title: "契約主旨",
-      body: `定作人 「{{party_a_name}}」（統一編號 / 身分證字號：{{party_a_id}}，下稱「甲方」）與承攬人 「{{party_b_name}}」（統一編號 / 身分證字號：{{party_b_id}}，下稱「乙方」）就下列事項，本於誠實信用原則，依民法第四百九十條承攬之規定訂立本契約。`,
+      body: `定作人 「{{party_a_name}}」（${omitted(v, "party_a_id") ? "" : "統一編號 / 身分證字號：{{party_a_id}}，"}下稱「甲方」）與承攬人 「{{party_b_name}}」（${omitted(v, "party_b_id") ? "" : "統一編號 / 身分證字號：{{party_b_id}}，"}下稱「乙方」）就下列事項，本於誠實信用原則，依民法第四百九十條承攬之規定訂立本契約。`,
       ref: ["民法 §490", "民法 §153"] },
     { n: 2, title: "工作範圍與交付",
-      body: `乙方應為甲方完成下列工作：\n{{scope}}\n\n乙方應交付下列成果：\n{{deliverable}}\n\n交付物未載明規格者，應具通常效用及商業上可接受之品質。`,
+      body: `乙方應為甲方完成下列工作：\n{{scope}}\n\n${omitted(v, "deliverable") ? "" : "乙方應交付下列成果：\n{{deliverable}}\n\n"}交付物未載明規格者，應具通常效用及商業上可接受之品質。`,
       ref: ["民法 §490", "民法 §492"] },
     { n: 3, title: "時程",
       body: `乙方應於 {{deadline}} 前完成全部工作並交付甲方驗收，該期限為確定期限，屆期未交付者，乙方自負給付遲延責任。如因甲方協力不足或不可歸責於乙方之事由致無法準時交付者，交付期限順延。`,
@@ -147,7 +154,7 @@ const NDA: Template = {
   description: "雙方在合作或洽談前互負保密義務，防止營業秘密、客戶資料外流。",
   legal: ["民法 §227", "營業秘密法 §2", "個資法 §27"],
   partyRoles: { a: "甲方", b: "乙方" },
-  defaults: { party_a_name: "", party_a_id: "", party_b_name: "", party_b_id: "", purpose: "", term_years: "3", penalty: "500000", sign_date: todayMinguo() },
+  defaults: { party_a_name: "", party_a_id: "", party_b_name: "", party_b_id: "", purpose: "", term_years: "3", penalty: "500000", sign_date: todayMinguo(), omit_blank: "1" },
   fields: [
     { id: "party_a_name", label: "甲方姓名 / 公司", required: true, group: "parties" },
     { id: "party_a_id", label: "甲方統編 / 身分證", group: "parties" },
@@ -158,12 +165,12 @@ const NDA: Template = {
     { id: "penalty", label: "違約懲罰性違約金（新臺幣）", type: "number", group: "work" },
   ],
   groups: { parties: "雙方資訊", work: "保密範圍" },
-  clauses: () => [
+  clauses: (v) => [
     { n: 1, title: "締約目的", body: `甲方「{{party_a_name}}」與乙方「{{party_b_name}}」為下列目的進行合作或洽談：\n{{purpose}}\n為保護雙方因此揭露之機密資訊，特訂立本協議。`, ref: ["民法 §153"] },
     { n: 2, title: "機密資訊定義", body: `本協議所稱機密資訊，係指任何一方以口頭、書面、電子或其他形式所揭露，且符合營業秘密法第二條要件之資訊，包括但不限於：技術、製程、客戶名單、財務、產品計畫、原始碼及個人資料。`, ref: ["營業秘密法 §2", "個資法 §27"] },
     { n: 3, title: "保密義務", body: `受領方應以善良管理人之注意義務保管機密資訊，僅得用於前述目的，非經揭露方書面同意，不得向第三人揭露或為其他目的利用。`, ref: ["民法 §535"] },
     { n: 4, title: "保密期間", body: `本協議自雙方簽署之日起生效，保密義務於協議終止後 {{term_years}} 年內繼續有效；其屬營業秘密法所定營業秘密者，於該營業秘密存續期間持續負保密義務，不受前述年限之限制。`, ref: ["營業秘密法 §2"] },
-    { n: 5, title: "違約責任", body: `任一方違反本協議者，應賠償他方因此所受之一切損害，並另應給付懲罰性違約金新臺幣 {{penalty}} 元。`, ref: ["民法 §227", "民法 §250"] },
+    { n: 5, title: "違約責任", body: `任一方違反本協議者，應賠償他方因此所受之一切損害${omitted(v, "penalty") ? "" : "，並另應給付懲罰性違約金新臺幣 {{penalty}} 元"}。`, ref: ["民法 §227", "民法 §250"] },
     { n: 6, title: "管轄法院", body: `因本協議所生爭議，雙方同意以 臺灣臺北地方法院 為第一審管轄法院。`, ref: [] },
     { n: 7, title: "電子簽署", body: `雙方合意本協議以電子文件及電子簽章方式簽署，依電子簽章法第五條，其效力不因屬電子形式而受否認，與紙本簽署具同等法律效力；如以經許可憑證之數位簽章簽署者，依同法第六條推定為本人親簽且內容未經竄改。`, ref: ["電子簽章法 §5", "電子簽章法 §6"] },
   ],
@@ -199,7 +206,7 @@ const CONSIGN: Template = {
   description: "委由他人處理特定事務，例如代辦、代理、財產管理。受任人負善良管理人注意義務。",
   legal: ["民法 §528", "民法 §535"],
   partyRoles: { a: "委任人", b: "受任人" },
-  defaults: { party_a_name: "", party_b_name: "", task: "", fee: "", term: "", sign_date: todayMinguo() },
+  defaults: { party_a_name: "", party_b_name: "", task: "", fee: "", term: "", sign_date: todayMinguo(), omit_blank: "1" },
   fields: [
     { id: "party_a_name", label: "委任人", required: true, group: "parties" },
     { id: "party_b_name", label: "受任人", required: true, group: "parties" },
@@ -208,10 +215,13 @@ const CONSIGN: Template = {
     { id: "term", label: "委任期間", placeholder: "2026/01/01 - 2026/12/31", group: "work" },
   ],
   groups: { parties: "雙方資訊", work: "委任內容" },
-  clauses: () => [
+  clauses: (v) => [
     { n: 1, title: "委任事務", body: `委任人「{{party_a_name}}」委託受任人「{{party_b_name}}」處理下列事務：\n{{task}}`, ref: ["民法 §528"] },
     { n: 2, title: "注意義務", body: `受任人於受有報酬之情形下，應以善良管理人之注意處理委任事務。`, ref: ["民法 §535"] },
-    { n: 3, title: "期間與報酬", body: `委任期間為 {{term}}。委任人應於事務處理完畢後給付報酬新臺幣 {{fee_chinese}} 元整（NT$ {{fee}}）。`, ref: [] },
+    { n: 3, title: "期間與報酬",
+      body: (omitted(v, "term") ? `委任期間由雙方另行約定。` : `委任期間為 {{term}}。`)
+        + (omitted(v, "fee") ? `報酬由雙方另行約定。` : `委任人應於事務處理完畢後給付報酬新臺幣 {{fee_chinese}} 元整（NT$ {{fee}}）。`),
+      ref: [] },
     { n: 4, title: "終止", body: `當事人之任一方得隨時終止本契約，但於不利於他方之時期終止者，應賠償他方因此所受之損害。`, ref: [] },
     { n: 5, title: "管轄法院", body: `因本契約所生爭議，以 臺灣臺北地方法院 為第一審管轄法院。`, ref: [] },
   ],
@@ -247,7 +257,7 @@ const LEASE: Template = {
   description: "房屋或土地租賃，含租金、押金、修繕、提前終止等條款。",
   legal: ["民法 §421", "民法 §439"],
   partyRoles: { a: "出租人", b: "承租人" },
-  defaults: { party_a_name: "", party_b_name: "", address: "", rent: "", deposit: "", term: "", sign_date: todayMinguo() },
+  defaults: { party_a_name: "", party_b_name: "", address: "", rent: "", deposit: "", term: "", sign_date: todayMinguo(), omit_blank: "1" },
   fields: [
     { id: "party_a_name", label: "出租人", required: true, group: "parties" },
     { id: "party_b_name", label: "承租人", required: true, group: "parties" },
@@ -257,10 +267,10 @@ const LEASE: Template = {
     { id: "term", label: "租賃期間", placeholder: "2026/01/01 - 2027/12/31", group: "work" },
   ],
   groups: { parties: "雙方資訊", work: "租賃條件" },
-  clauses: () => [
+  clauses: (v) => [
     { n: 1, title: "租賃標的", body: `出租人「{{party_a_name}}」將下列不動產出租予承租人「{{party_b_name}}」：\n{{address}}`, ref: ["民法 §421"] },
-    { n: 2, title: "租賃期間", body: `租賃期間為 {{term}}。`, ref: [] },
-    { n: 3, title: "租金與押金", body: `月租金新臺幣 {{rent}} 元，承租人應於每月 5 日前匯入出租人指定帳戶。押金新臺幣 {{deposit}} 元（依土地法第九十九條，擔保金不得超過二個月租金總額，超過部分承租人得抵付租金），於本契約終止且租賃物返還無瑕疵時，無息返還。`, ref: ["民法 §439", "土地法 §99"] },
+    { n: 2, title: "租賃期間", body: omitted(v, "term") ? `租賃期間由雙方另行約定。` : `租賃期間為 {{term}}。`, ref: [] },
+    { n: 3, title: "租金與押金", body: `月租金新臺幣 {{rent}} 元，承租人應於每月 5 日前匯入出租人指定帳戶。${omitted(v, "deposit") ? "" : "押金新臺幣 {{deposit}} 元（依土地法第九十九條，擔保金不得超過二個月租金總額，超過部分承租人得抵付租金），於本契約終止且租賃物返還無瑕疵時，無息返還。"}`, ref: ["民法 §439", "土地法 §99"] },
     { n: 4, title: "使用方式", body: `承租人應依租賃物之性質為通常之使用，不得違法使用或轉租。`, ref: [] },
     { n: 5, title: "修繕", body: `租賃物之修繕，除契約另有約定外，由出租人負擔。`, ref: [] },
     { n: 6, title: "管轄法院", body: `因本契約所生爭議，以租賃物所在地之地方法院為管轄法院。`, ref: [] },
@@ -272,7 +282,7 @@ const SALE: Template = {
   description: "買賣動產或不動產，含標的物、價金、交付、瑕疵擔保。",
   legal: ["民法 §345", "民法 §354"],
   partyRoles: { a: "出賣人", b: "買受人" },
-  defaults: { party_a_name: "", party_b_name: "", item: "", price: "", delivery: "", sign_date: todayMinguo() },
+  defaults: { party_a_name: "", party_b_name: "", item: "", price: "", delivery: "", sign_date: todayMinguo(), omit_blank: "1" },
   fields: [
     { id: "party_a_name", label: "出賣人", required: true, group: "parties" },
     { id: "party_b_name", label: "買受人", required: true, group: "parties" },
@@ -281,10 +291,10 @@ const SALE: Template = {
     { id: "delivery", label: "交付方式 / 地點", type: "textarea", span: 2, group: "work" },
   ],
   groups: { parties: "雙方資訊", work: "交易條件" },
-  clauses: () => [
+  clauses: (v) => [
     { n: 1, title: "買賣標的", body: `出賣人「{{party_a_name}}」將下列標的物出賣予買受人「{{party_b_name}}」：\n{{item}}`, ref: ["民法 §345"] },
     { n: 2, title: "價金", body: `總價金為新臺幣 {{price_chinese}} 元整（NT$ {{price}}）。`, ref: [] },
-    { n: 3, title: "交付", body: `交付方式：\n{{delivery}}`, ref: [] },
+    { n: 3, title: "交付", body: omitted(v, "delivery") ? `交付方式、時間及地點由雙方另行約定。` : `交付方式：\n{{delivery}}`, ref: [] },
     { n: 4, title: "瑕疵擔保", body: `出賣人應擔保標的物於危險移轉時無滅失或減少其價值之瑕疵。買受人受領標的物後應從速檢查，發現有應由出賣人負擔保責任之瑕疵時，應即通知出賣人，怠於通知者，除依通常檢查不能發見之瑕疵外，視為承認所受領之物（民法第三百五十六條）。買受人因物有瑕疵而得解除契約或請求減少價金之權利，於物之交付後六個月間，或契約解除後六個月間不行使而消滅（民法第三百六十五條）。`, ref: ["民法 §354", "民法 §356", "民法 §365"] },
     { n: 5, title: "管轄法院", body: `因本契約所生爭議，以 臺灣臺北地方法院 為第一審管轄法院。`, ref: [] },
   ],
