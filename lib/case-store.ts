@@ -108,9 +108,13 @@ export async function listMilestonesNeedingReminder(now = new Date()) {
   });
 }
 
+// 到期日當天（台灣時間）整天都還沒逾期，所以只比「台灣今天 0 點」之前；算法不看伺服器時區。
 export async function markOverdue(now = new Date()) {
+  const taipeiOffset = 8 * 3600000;
+  const day = 86400000;
+  const startOfToday = new Date(Math.floor((now.getTime() + taipeiOffset) / day) * day - taipeiOffset);
   return prisma.milestone.updateMany({
-    where: { status: "PENDING", dueDate: { lt: now } },
+    where: { status: "PENDING", dueDate: { lt: startOfToday } },
     data: { status: "OVERDUE" },
   });
 }
