@@ -154,6 +154,7 @@ function isPenaltyTalk(s: string, start: number, end: number): boolean {
 
 interface LoanRate {
   rate: number;
+  converted?: boolean; // written as the conversion of another rate: 「（日息約 0.044%）」「即月息 1.33%」
   from?: string; // the stated figure a yearly rate was converted from
 }
 const PERIODS_PER_YEAR: Record<string, number> = { 年: 1, 月: 12, 日: 365, 天: 365 };
@@ -210,19 +211,26 @@ function interestPerPrincipal(s: string): LoanRate[] {
   return found;
 }
 
+// Between the stated rate and its conversion: 「年利率 16%（日息約」「年利率 16%，即每月利息」. An overdue rate is a second rate.
+const CONVERSION = /(?:\((?![^()]*(?:逾期|遲延))[^()]*|(?:即|相當於|等於|折合|換算|約合|約為|約當)[^,()]{0,10})$/;
+
 function findLoanRate(sentences: string[]): LoanRate | null {
   let best: LoanRate | null = null;
   for (const sentence of sentences) {
     const s = unifyPenalty(sentence);
-    const hits = [
-      ...findPercents(s).map((p) => interestAt(s, p, false)),
-      ...findFen(s).map((p) => interestAt(s, p, true)),
+    const at = (p: NumberHit, isFen: boolean) => {
+      const hit = interestAt(s, p, isFen);
+      return hit && { ...hit, converted: CONVERSION.test(textBefore(s, p.start)) };
+    };
+    const hits: LoanRate[] = [
+      ...findPercents(s).map((p) => at(p, false)),
+      ...findFen(s).map((p) => at(p, true)),
       ...interestPerPrincipal(s),
     ].filter((h) => h !== null);
     const stated = hits.filter((h) => !h.from).map((h) => h.rate);
     for (const hit of hits) {
       // 「年利率 16%（日息約 0.044%）」: the converted figure is only the stated one, rounded.
-      if (hit.from && stated.some((r) => Math.abs(hit.rate - r) <= r * 0.03)) continue;
+      if (hit.from && hit.converted && stated.some((r) => Math.abs(hit.rate - r) <= r * 0.03)) continue;
       if (!best || hit.rate > best.rate) best = hit;
     }
   }
@@ -351,10 +359,13 @@ const REST_LENGTH = new RegExp(
 );
 const REST_ALREADY_OUT = new RegExp(`(?:[不未]包?[含括計]入?|已扣除|(?<!扣)除)[^,()]{0,4}${REST}`);
 
+// 「下班後應連續休息 11 小時」「更換班次時應有 11 小時休息」: rest between shifts, not a break inside the clock range.
+const REST_OFF_SHIFT = /下班|班次|換班|輪班|兩班|隔日|翌日|次日|連續/;
+
 // Hours of rest described after a clock total: 0 if none, null if the length can't be told.
 // The total of 「9 時至 18 時」 covers the lunch break however the break is worded.
 function restAfterTotal(text: string): number | null {
-  const tail = text.replace(/休息日/g, "");
+  const tail = text.replace(/休息日/g, "").split(",").filter((clause) => !REST_OFF_SHIFT.test(clause)).join(",");
   if (!new RegExp(REST).test(tail) || REST_ALREADY_OUT.test(tail)) return 0;
   if (/每[^,]{0,6}小時|繼續工作|至少/.test(tail)) return null; // 「每工作四小時休息 30 分鐘」
   let total: number | null = null;
@@ -410,9 +421,11 @@ const MONTHLY_WAGE = wageRegExp(
 const HOURLY_WAGE = wageRegExp(`時薪|每小時(?:${PAYS})?[之的]?${PAY}`);
 // 「原月薪」「預支月薪」「不得低於每月工資」 is not the agreed wage; 「平日每小時工資」 is the overtime base (月薪 ÷ 240).
 const NOT_WAGE_BEFORE = /(?:原|調整前|調薪前|預支|借支|預借|扣款?|扣除|補足|違約金|差額|低於|高於|超過|平日)[為之的:]?$/;
-const NOT_WAGE_AFTER = /^[之的]?(?:扣款|違約金|罰款|預支|借支|差額|調薪|以下|以內)|^,?(?:調整|調升|調高|調為|改為|提高)/;
+const NOT_WAGE_AFTER = /^[之的]?(?:扣款|違約金|罰款|預支|借支|差額|調薪|以下|以內)|^,?(?:調整|調升|調高|調|改|提高)(?:薪資|工資|後)?(?:[為至到]|(?=[\d新N]))/;
 const BASE_PAY = /底薪|本薪/;
 const ALLOWANCE = /津貼|加給|全勤|獎金/;
+// 「月薪 28,000 元，另有全勤獎金」: regular allowances count towards the minimum wage.
+const EXTRA_ALLOWANCE = /^[^。;\n]{0,4}(?:另|外加|加上|再加)[^。;\n]{0,12}(?:津貼|加給|全勤)/;
 
 // Agreed wages (the lower end of a range), in the order they appear.
 function findWages(s: string, pattern: RegExp, min: number): number[] {
@@ -428,13 +441,14 @@ function findWages(s: string, pattern: RegExp, min: number): number[] {
     // Without 元 it has to look like the whole amount: not 「月薪 2 個月」「時薪 1.34 倍」「月薪 2,000 美元」.
     if (wage <= 0 || (!hasUnit && (wage < min || !/^(?:$|[,()。;、\/\s])/.test(after)))) continue;
     // 「底薪 25,000 元，另給全勤與加給」: the total is not known.
-    if (BASE_PAY.test(s.slice(Math.max(0, m.index - 10), end + 6)) && ALLOWANCE.test(s.slice(Math.max(0, m.index - WINDOW), end + 2 * WINDOW))) continue;
+    if ((BASE_PAY.test(s.slice(Math.max(0, m.index - 10), end)) || /^\((?:底薪|本薪)\)/.test(after)) && ALLOWANCE.test(s.slice(Math.max(0, m.index - WINDOW), end + 2 * WINDOW))) continue;
+    if (EXTRA_ALLOWANCE.test(s.slice(end, end + 2 * WINDOW))) continue;
     wages.push(wage);
   }
   return wages;
 }
 
-const PART_TIME = /部分工時|部分時間|兼職(?!行為|禁止)|工讀|按時計[薪酬]|計時人員/;
+const PART_TIME = /部分工時|部分時間|兼職(?:人員|員工|工作者|身分|身份|性質|勞工|契約|僱傭|雇傭|僱用|雇用|聘[僱雇用]|薪|時薪|月薪|[,。;)\n]|$)|工讀|按時計[薪酬]|計時人員/;
 // 「在職期間不得兼職」 is in ordinary full-time contracts.
 const NO_PART_TIME = /(?:不得|不可|禁止|未經|非|不適用|不屬)[^。;,\n]{0,15}(?:兼職|部分工時)/g;
 
