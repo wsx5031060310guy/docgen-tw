@@ -38,7 +38,27 @@ export function numberToChinese(n: string | number | undefined | null): string {
   return out.replace(/零+$/, "");
 }
 
-export function todayMinguo(): string {
-  const d = new Date();
-  return `中華民國 ${d.getFullYear() - 1911} 年 ${d.getMonth() + 1} 月 ${d.getDate()} 日`;
+function taipeiParts(date: Date): Record<string, string> {
+  const parts = new Intl.DateTimeFormat("en-US", {
+    timeZone: "Asia/Taipei",
+    year: "numeric",
+    month: "2-digit",
+    day: "2-digit",
+    hour: "2-digit",
+    minute: "2-digit",
+    second: "2-digit",
+    hourCycle: "h23",
+  }).formatToParts(date);
+  return Object.fromEntries(parts.map((part) => [part.type, part.value]));
+}
+
+// 標示只用英文與數字：PDF 簽名下方的 Courier 字型沒有中文字。
+export function formatTaipeiTime(date: Date): string {
+  const p = taipeiParts(date);
+  return `${p.year}-${p.month}-${p.day} ${p.hour}:${p.minute}:${p.second} (UTC+8)`;
+}
+
+export function todayMinguo(date: Date = new Date()): string {
+  const p = taipeiParts(date);
+  return `中華民國 ${Number(p.year) - 1911} 年 ${Number(p.month)} 月 ${Number(p.day)} 日`;
 }
