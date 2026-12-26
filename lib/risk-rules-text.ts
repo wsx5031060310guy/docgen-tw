@@ -48,13 +48,13 @@ function parseNumber(raw: string): number | null {
 }
 
 // Full-width → half-width, drop spaces (except between two letters/digits) and thousands separators,
-// and write 「.2%」 as 「0.2%」 so the point is not lost.
+// and write 「.2%」「.2 分」「百分之.2」「.5 億」 with a leading zero so the point is not lost.
 function normalize(text: string): string {
   return text
     .normalize("NFKC")
     .replace(/(?<![0-9A-Za-z])[^\S\r\n]+|[^\S\r\n]+(?![0-9A-Za-z])/g, "")
     .replace(/(?<!\d)\d{1,3}(?:,\d{3})+(?!\d)/g, (m) => m.replace(/,/g, ""))
-    .replace(/(?<![\d.])\.(?=\d+%)/g, "0.");
+    .replace(/(?<![\d.])\.(?=\d+(?:%|分|個?小時)|\d{1,2}[萬億])|(?<=分之)\.(?=\d)/g, "0.");
 }
 
 interface NumberHit {
@@ -99,6 +99,18 @@ const findFen = (s: string) => findNumbers(s).filter((h) => /^分(?!之)/.test(s
 // 「利息每月 2%」 is 「月息 2%」.
 const MONTHLY_INTEREST = new RegExp(`利息每月(?=[\\d${NUMERAL_CHARS}])`, "g");
 
+// Does the text between 「年利率」 and a percentage lead up to the rate itself (「約定為」「按本金」),
+// or to something else (「另議（首期應償還本金 20%」)?
+const OTHER_THAN_RATE =
+  /分之|違約金|罰款|費|另議|另行|另[定訂計](?!為)|(?:償還|還本|返還)(?![時後前日期])|頭期|首期|頭款|尾款|[訂定押]金|保證金|[、且](?!.*[率息])/;
+const LEADS_TO_RATE = /(?:^[之的]?|[為是:(按依以約達定訂計收付於少低律至到年月率起]|[按依以][^按依以]{0,12}[金額][之的]?)$/;
+function leadsToRate(between: string): boolean {
+  const s = between.replace(/\([^()]*\)/g, "");
+  const inParen = s.split("(")[1];
+  if (inParen && !/^[即約固按依以為是相換暫]/.test(inParen)) return false;
+  return !OTHER_THAN_RATE.test(s) && LEADS_TO_RATE.test(s);
+}
+
 function findLoanRate(sentences: string[]): { rate: number; monthly?: number } | null {
   let best: { rate: number; monthly?: number } | null = null;
   for (const sentence of sentences) {
@@ -106,7 +118,7 @@ function findLoanRate(sentences: string[]): { rate: number; monthly?: number } |
     for (const p of [...findPercents(s), ...findFen(s)]) {
       const before = textBefore(s, p.start).split(",").pop() ?? "";
       const m = before.match(/^(.*)(年利率|年息|月利率|月息)([^%]{0,20})$/);
-      if (!m || /分之|違約金|罰款|費/.test(m[3])) continue;
+      if (!m || !leadsToRate(m[3])) continue;
       if (CAP_BEFORE.test(m[1].replace(/週$/, "")) || CAP_BEFORE.test(m[3]) || CAP_AFTER.test(s.slice(p.end, p.end + 12))) continue;
       const monthly = m[2].startsWith("月") ? p.value : undefined;
       const rate = monthly === undefined ? p.value : round(monthly * 12);
@@ -170,10 +182,38 @@ const OVERTIME_EXCLUDED =
 // 「10 小時含加班」「10 小時之加班」; 「10 小時加班 2 小時」 is still 10 normal hours.
 const OVERTIME_AFTER = /^個?小時(?:[^不未]{0,3}(?:含|包括|連同|計入)[^不未]{0,3}(?:加班|延長)|[之的為](?:加班|延長)|加班$)/;
 
+const REST = "(?:休息|午休|休憩|用餐|間隔|待命)(?:時間|時數)?";
+// 「扣除休息時間」「不含休息」 confirm the number is working time.
+const REST_EXCLUDED = new RegExp(`\\(?(?:(?:[不未]包?[含括計]入?|扣除|扣掉)${REST}|除${REST}[以之]?外)(?:後)?\\)?`, "g");
+// 「11 小時之連續休息」 is rest; 「10 小時休息 1 小時」 is 10 hours of work.
+const REST_AFTER = new RegExp(
+  `^個?小時(?:以上)?(?:[^\\d,()、且並及]{0,8}[之的])?(?:連續|不間斷)?${REST}(?![為共計應至少有約]*[\\d${NUMERAL_CHARS}])`,
+);
+// 「9 小時（含休息 1 小時）」 is 8 hours of work.
+const REST_INCLUDED = new RegExp(
+  `^個?小時[,(]?(?:其中|已|內)?(?:包?[含括])(?:中間|中午|午間)?(?:${REST})?[為共計]?([\\d.${NUMERAL_CHARS}]*)(個?小時|分鐘)?(?:之|的)?(?:${REST})?`,
+);
+const WORK = /工作(?!日)|工時|上班/;
+
+// Working hours stated by the duration at `clause` + value + `after`; null if it measures something else.
+function ownWorkHours(value: number, clause: string, after: string): number | null {
+  // What stands between the last mention of work and the number says what the number measures.
+  const between = clause.split(WORK).pop() ?? "";
+  if (new RegExp(REST).test(between) || /^(?:結束|完畢|完成)?後/.test(between) || REST_AFTER.test(after)) return null;
+  // A second duration needs its own 「工作」, unless it is a range or a change (「8 小時至 10 小時」).
+  const sinceLast = between.split("小時");
+  if (sinceLast.length > 1 && !/^(?:[至到或~、-]|.*(?:改|調整|增加|提高)[為至到]?)$/.test(sinceLast.pop() ?? "")) return null;
+  const rest = after.match(REST_INCLUDED);
+  if (!rest || !new RegExp(REST).test(rest[0])) return value;
+  const amount = rest[2] ? parseNumber(rest[1]) : null;
+  if (amount === null) return null; // includes rest of unknown length
+  return round(value - (rest[2] === "分鐘" ? amount / 60 : amount));
+}
+
 function findDailyHours(sentences: string[]): number | null {
   let best: number | null = null;
   for (const sentence of sentences) {
-    const s = sentence.replace(OVERTIME_EXCLUDED, "");
+    const s = sentence.replace(OVERTIME_EXCLUDED, "").replace(REST_EXCLUDED, "");
     for (const h of findNumbers(s)) {
       const after = s.slice(h.end, h.end + 12);
       if (!/^個?小時/.test(after)) continue;
@@ -181,10 +221,11 @@ function findDailyHours(sentences: string[]): number | null {
       const period = clause.match(/每(?:[日天週周月年]|星期|[兩雙二][週周])/g)?.pop();
       if (period !== "每日" && period !== "每天") continue;
       const context = clause + after.split(/[,()]/)[0].slice(0, 8);
-      if (!/工作(?!日)|工時|上班/.test(context)) continue;
+      if (!WORK.test(context)) continue;
       if (/加班|延長/.test(clause.split("且").pop() ?? "") || OVERTIME_AFTER.test(after.split(/[,()]/)[0])) continue;
       if (CAP_BEFORE.test(clause) || CAP_AFTER.test(after.replace(/^個?小時/, ""))) continue;
-      if (best === null || h.value > best) best = h.value;
+      const hours = ownWorkHours(h.value, clause, s.slice(h.end, h.end + 24));
+      if (hours !== null && (best === null || hours > best)) best = hours;
     }
   }
   return best;
