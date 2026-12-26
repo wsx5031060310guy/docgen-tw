@@ -48,9 +48,9 @@ const ruleLoanRateCap: Rule = ({ templateId, values }) => {
       id: "loan-rate-over-16",
       level: "red",
       title: `年利率 ${rate}% 超過民法 §205 上限`,
-      detail: "民法第 205 條規定，約定利率不得超過年息 16%。超過部分債權人對於超過部分之利息，無請求權。",
+      detail: "民法第 205 條規定，約定利率超過週年 16% 者，超過部分之約定無效。",
       legalBasis: ["民法 §205"],
-      suggestion: "請調降至 16% 以下；若實際成本（含手續費）已逾此線，建議改以其他法律關係（如服務報酬）處理。",
+      suggestion: "超過 16% 部分之約定無效，請調降至 16% 以下；也不得以折扣、手續費或其他方法另外取利（民法 §206）。",
       referLawyer: true,
       params: { rate },
     };
@@ -144,21 +144,22 @@ const ruleHighValueContract: Rule = ({ templateId, values }) => {
 };
 
 // ----- 勞動契約：工資 / 工時 必檢 -----
-// 每月基本工資，新的在前。來源：勞動部公告（116 年第 1 級投保薪資同為 30,900 元，115-11-20 修正）
-const MIN_WAGES = [
-  { from: "2027-01-01", monthly: 30900 },
-  { from: "2026-01-01", monthly: 29500 },
+// 每月、每小時最低工資，新的在前。來源：勞動部公告（116 年第 1 級投保薪資同為 30,900 元，115-11-20 修正）
+// https://www.mol.gov.tw/1607/28162/28166/28180/99861/28184/29016/
+export const MIN_WAGES = [
+  { from: "2027-01-01", monthly: 30900, hourly: 205 },
+  { from: "2026-01-01", monthly: 29500, hourly: 196 },
 ];
-function minWageOn(date: Date): number {
+export function minWageOn(date: Date): (typeof MIN_WAGES)[number] {
   const day = date.toLocaleDateString("en-CA", { timeZone: "Asia/Taipei" });
-  return (MIN_WAGES.find((w) => w.from <= day) ?? MIN_WAGES[MIN_WAGES.length - 1]).monthly;
+  return MIN_WAGES.find((w) => w.from <= day) ?? MIN_WAGES[MIN_WAGES.length - 1];
 }
 
 const ruleEmploySalaryFloor: Rule = ({ templateId, values }) => {
   if (templateId !== "employ") return null;
   const salary = num(values.salary);
   if (salary == null) return null;
-  const MIN_WAGE = minWageOn(new Date());
+  const MIN_WAGE = minWageOn(new Date()).monthly;
   if (salary < MIN_WAGE) {
     return {
       id: "employ-below-min-wage",
