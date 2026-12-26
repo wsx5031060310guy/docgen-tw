@@ -5,6 +5,7 @@ import {
   setRecipientEmail,
 } from "@/lib/contract-store";
 import { buildSignUrl, checkInviteRateLimit } from "@/lib/contract-invite";
+import { creatorNameOf } from "@/lib/contract-party";
 import { renderInviteEmail } from "@/lib/email-templates";
 import { isValidEmail } from "@/lib/email";
 import { mailgunConfigured, sendEmail } from "@/lib/mailgun";
@@ -70,7 +71,7 @@ export async function POST(
   }
 
   const title = contractTitle(contract.templateId, contract.values);
-  const senderName = contract.values?.party_a_name || contract.client || "合約建立者";
+  const senderName = creatorNameOf(contract.values) || contract.client || "合約建立者";
   const invite = renderInviteEmail({
     title,
     senderName,

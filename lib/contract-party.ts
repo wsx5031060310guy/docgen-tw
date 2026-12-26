@@ -19,6 +19,13 @@ export function byParty<T>(creator: Party, sender: T, recipient: T): { a: T; b: 
   return creator === "b" ? { a: recipient, b: sender } : { a: sender, b: recipient };
 }
 
+/** 建立者（sender）的姓名；沒填就用另一方的，都沒填回空字串。 */
+export function creatorNameOf(values: MaybeValues): string {
+  const a = values?.party_a_name;
+  const b = values?.party_b_name;
+  return String((creatorPartyOf(values) === "b" ? b || a : a || b) || "");
+}
+
 /** 回傳一份建立者固定為 party 的 values；甲方不存欄位。 */
 export function withCreatorParty(values: Values, party: Party): Values {
   const next = { ...values };

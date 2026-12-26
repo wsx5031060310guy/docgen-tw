@@ -428,7 +428,10 @@ function ContractDoc({ input }: { input: PdfInput }) {
     ? "已雙方簽署"
     : singlePartySigned
       ? "已簽名（單方文件，不需對方簽署）"
-      : "草稿（待乙方簽署）";
+      // 欄位已換成甲乙方：乙方先簽（建立者是乙方）時，等的是甲方。
+      : input.recipientSignatureUrl
+        ? "草稿（待甲方簽署）"
+        : "草稿（待乙方簽署）";
   const createdAt = generatedAt();
   const signatureParties = [
     {

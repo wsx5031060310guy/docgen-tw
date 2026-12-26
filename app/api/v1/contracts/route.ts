@@ -3,7 +3,7 @@ import crypto from "node:crypto";
 import { buildContractDocument } from "@/lib/templates";
 import { persistSignaturePng } from "@/lib/services/signing_service";
 import { createContract } from "@/lib/contract-store";
-import { normalizeCreatorParty } from "@/lib/contract-party";
+import { creatorNameOf, normalizeCreatorParty } from "@/lib/contract-party";
 import { resolveBearer } from "@/lib/api-keys";
 import { getBillingStatus, incrementUsage } from "@/lib/billing";
 import { checkRateLimit } from "@/lib/rate-limit";
@@ -95,7 +95,7 @@ export async function POST(req: Request) {
   const stored = await createContract({
     templateId,
     values,
-    client: values.party_a_name || values.party_b_name || "",
+    client: creatorNameOf(values),
     content: [document.title, ...document.clauses.map((c) => `第 ${c.n} 條  ${c.title}\n${c.body}`), document.footer].join("\n\n"),
     senderSignatureUrl: sigRecord.url,
     senderSignatureHash: sigRecord.sha256,

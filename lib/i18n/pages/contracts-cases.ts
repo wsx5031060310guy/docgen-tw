@@ -9,7 +9,7 @@ export const CONTRACTS_CASES_COPY = {
       newContract: "新增合約",
       statistics: "合約統計",
       total: "目前筆數",
-      awaiting: "待乙方簽",
+      awaiting: "待對方簽",
       overdueMilestones: "逾期里程碑",
       filterSection: "篩選合約",
       searchLabel: "搜尋合約（甲方/乙方/Email）",
@@ -35,9 +35,9 @@ export const CONTRACTS_CASES_COPY = {
       singlePartyDone: "已完成（單方文件）",
       status: {
         all: "全部",
-        AWAITING_RECIPIENT: "待乙方簽",
+        AWAITING_RECIPIENT: "待對方簽",
         FULLY_SIGNED: "已雙簽",
-        SENDER_SIGNED: "僅甲方簽",
+        SENDER_SIGNED: "僅我方簽",
         UNSIGNED: "未簽",
       },
       templateNames: {

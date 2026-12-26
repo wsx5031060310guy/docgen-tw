@@ -1,5 +1,6 @@
 import { NextResponse } from "next/server";
 import { readUidFromRequest } from "@/lib/billing";
+import { creatorNameOf } from "@/lib/contract-party";
 import { findContractById } from "@/lib/contract-store";
 import { prisma } from "@/lib/prisma";
 
@@ -36,7 +37,7 @@ export async function GET(req: Request, { params }: { params: Promise<{ id: stri
       templateId: c.templateId,
       values: c.values,
       signingStatus: c.signingStatus,
-      senderName: c.values?.party_a_name || c.client,
+      senderName: creatorNameOf(c.values) || c.client,
       recipientName: c.recipientName,
       recipientEmail: c.recipientEmail,
       senderSignedAt: c.senderSignedAt,

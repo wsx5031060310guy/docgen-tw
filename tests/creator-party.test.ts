@@ -58,6 +58,8 @@ vi.mock("@/lib/contract-store", () => ({
     fake.created.push(input);
     return { id: "demo", signingToken: "fake", signingStatus: "AWAITING_RECIPIENT" };
   },
+  findContractById: async () => fake.existing,
+  setRecipientEmail: async () => {},
 }));
 vi.mock("@/lib/services/signing_service", () => ({
   persistSignaturePng: async (_id: string, image: string) => ({ url: `/fake/${image}`, filename: "fake.png", sha256: "fakehash" }),
@@ -86,6 +88,7 @@ import { ContractComplete } from "@/components/ContractComplete";
 import { POST as createInternal } from "@/app/api/contracts/route";
 import { POST as createPublic } from "@/app/api/v1/contracts/route";
 import { PATCH as editValues } from "@/app/api/contracts/[id]/values/route";
+import { POST as sendInvite } from "@/app/api/contracts/[id]/invite/route";
 import { notifyFullySigned } from "@/lib/notify";
 
 const CLIENT = "林定作";
@@ -179,7 +182,8 @@ describe.each([
     expect(response.status).toBe(201);
     expect(fake.created).toHaveLength(1);
     expect(fake.created[0].values).toStrictEqual({ ...NAMES, ...(stored ? { creator_party: stored } : {}) });
-    expect(fake.created[0].client).toBe(CLIENT);
+    // 清單顯示「建立者 → 簽署人」
+    expect(fake.created[0].client).toBe(stored ? DESIGNER : CLIENT);
     expect(fake.created[0].senderSignatureUrl).toBe("/fake/sig");
     expect(fake.created[0].content).not.toContain("creator_party");
   });
@@ -189,6 +193,21 @@ describe.each([
     expect(response.status).toBe(400);
     expect((await response.json()).error).toMatch(/甲方或乙方|creator_party/);
     expect(fake.created).toHaveLength(0);
+  });
+});
+
+describe("簽署邀請信", () => {
+  it.each([["b", DESIGNER, CLIENT], ["a", CLIENT, DESIGNER]] as const)("建立者是 %s：寄件人是建立者，不是收件人自己", async (creator, sender, signer) => {
+    fake.existing = { ...contract(creator) };
+    const response = await sendInvite(
+      new Request("http://localhost/api", { method: "POST", body: JSON.stringify({ email: "signer@example.com" }) }),
+      { params: Promise.resolve({ id: "demo" }) },
+    );
+    expect(response.status).toBe(200);
+    expect(fake.mail).toHaveLength(1);
+    expect(fake.mail[0].text).toContain(`${sender} 邀請你閱讀並簽署`);
+    expect(fake.mail[0].text).toContain(`${signer} 您好`);
+    expect(fake.mail[0].text).not.toContain(`${signer} 邀請你`);
   });
 });
 

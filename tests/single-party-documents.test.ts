@@ -117,6 +117,8 @@ describe("single-party PDF", () => {
     const text = await pdfText("freelance", { senderSignatureUrl: SIG_A });
     expect(text).toContain("D R A F T");
     expect(text).toContain("狀態：草稿（待乙方簽署）");
+    // 乙方建立並先簽：等的是甲方
+    expect(await pdfText("freelance", { recipientSignatureUrl: SIG_B })).toContain("狀態：草稿（待甲方簽署）");
     expect(text).toContain("立契約書人　王測試（甲方）　·　李虛構（乙方）");
     expect(text).toContain(`簽約日期 ${SIGN_DATE}`);
     const signed = await pdfText("freelance", { senderSignatureUrl: SIG_A, recipientSignatureUrl: SIG_B });
