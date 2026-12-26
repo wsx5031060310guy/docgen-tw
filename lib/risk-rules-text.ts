@@ -199,13 +199,17 @@ const REST_INCLUDED = new RegExp(
 const REST_MORE = new RegExp(
   `^[及、,和與跟][^\\d${NUMERAL_CHARS}(),]{0,4}?(?:${REST})?[為共計]?([\\d.${NUMERAL_CHARS}]+)(個?小時|分鐘)[之的]?(?:${REST})?`,
 );
+// 「上班前 12 小時通知」「工作開始 24 小時前」「48 小時內回報」 are deadlines, not hours worked.
+const RELATIVE_BEFORE = /^(?:時間|時段)?(?:開始|結束|完畢|完成)?[之以]?[前後外]/;
+const RELATIVE_AFTER = /^個?小時[之以]?[前後內]/;
 const WORK = /工作(?!日)|工時|上班/;
 
 // Working hours stated by the duration at `clause` + value + `after`; null if it measures something else.
 function ownWorkHours(value: number, clause: string, after: string): number | null {
   // What stands between the last mention of work and the number says what the number measures.
   const between = clause.split(WORK).pop() ?? "";
-  if (new RegExp(REST).test(between) || /^(?:結束|完畢|完成)?後/.test(between) || REST_AFTER.test(after)) return null;
+  if (new RegExp(REST).test(between) || REST_AFTER.test(after)) return null;
+  if (RELATIVE_BEFORE.test(between) || RELATIVE_AFTER.test(after)) return null;
   // A second duration needs its own 「工作」, unless it is a range or a change (「8 小時至 10 小時」).
   const sinceLast = between.split("小時");
   if (sinceLast.length > 1 && !/^(?:[至到或~、-]|.*(?:改|調整|增加|提高)[為至到]?)$/.test(sinceLast.pop() ?? "")) return null;
