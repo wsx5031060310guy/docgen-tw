@@ -1,5 +1,6 @@
 import type { StoredContract } from "@/lib/contract-store";
 import { byParty, creatorPartyOf, withCreatorParty } from "@/lib/contract-party";
+import { frozenDocument } from "@/lib/frozen-document";
 import { formatTaipeiTime, todayMinguo } from "@/lib/numberToChinese";
 import type { PdfInput } from "@/lib/pdf/render";
 
@@ -9,6 +10,7 @@ export function pdfInputFor(c: StoredContract): PdfInput {
     ? c.values
     : { ...c.values, sign_date: todayMinguo(c.senderSignedAt ?? c.createdAt) };
   const creator = creatorPartyOf(c.values);
+  const frozen = frozenDocument(c.templateId, c.values, c.content);
   const signature = byParty(creator, c.senderSignatureUrl, c.recipientSignatureUrl);
   const audit = byParty(
     creator,
@@ -24,6 +26,7 @@ export function pdfInputFor(c: StoredContract): PdfInput {
     contractId: c.id,
     templateId: c.templateId,
     values: creator === "b" ? withCreatorParty(values, "a") : values,
+    ...(frozen ? { frozen } : {}),
     senderSignatureUrl: signature.a,
     recipientSignatureUrl: signature.b,
     senderAudit: audit.a,

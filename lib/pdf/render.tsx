@@ -6,7 +6,8 @@ import { renderToBuffer, Document, Page, Text, View, Image, StyleSheet, Font } f
 import path from "node:path";
 import React from "react";
 import { parseContractBody } from "@/lib/contract-body";
-import { contractTitle, fillTemplate, getTemplate, type Values } from "@/lib/templates";
+import type { FrozenDocument } from "@/lib/frozen-document";
+import { buildContractDocument, getTemplate, type Values } from "@/lib/templates";
 import { signaturePartyLabel } from "@/lib/i18n/pages/contract-new";
 import { todayMinguo } from "@/lib/numberToChinese";
 import { wrapLines } from "@/lib/pdf/wrap";
@@ -278,6 +279,8 @@ export type PdfInput = {
   contractId: string;
   templateId: string;
   values: Values;
+  /** 建立合約時固定下來的條文；沒有就照今天的範本產生。 */
+  frozen?: FrozenDocument;
   senderSignatureUrl?: string | null;
   recipientSignatureUrl?: string | null;
   senderAudit?: string | null;
@@ -411,11 +414,11 @@ function ContractDoc({ input }: { input: PdfInput }) {
   const v = input.values || {};
   const partyA = v.party_a_name || "___________";
   const partyB = v.party_b_name || "___________";
-  const clauses = tpl.clauses(v);
+  // 固定下來的內文已填好，這裡不可以再填一次。
+  const { title, clauses, raw }: FrozenDocument = input.frozen ?? buildContractDocument(input.templateId, v);
   const fullySigned = Boolean(input.senderSignatureUrl && input.recipientSignatureUrl);
   // 單方文件（催款通知書、存證信函）自己簽過名就完成；規則與 components/ContractPreview.tsx 相同。
   const singlePartySigned = Boolean(tpl.singleParty && input.senderSignatureUrl);
-  const title = contractTitle(input.templateId, input.values);
   const titleStyle = title.length > 20 ? s.titleVeryLong : title.length > 12 ? s.titleLong : undefined;
   const headerTitle = truncateTitle(title);
   const senderAudit = parseAudit(input.senderAudit);
@@ -481,15 +484,21 @@ function ContractDoc({ input }: { input: PdfInput }) {
         </Text>
         <View style={s.titleRule} />
 
+        {raw !== undefined && (
+          <View>
+            {wrapLines(raw, { font: "serif", fontSize: 10.5, maxWidth: 470 })
+              .map((line, lineIndex) => <Text key={lineIndex}>{line || " "}</Text>)}
+          </View>
+        )}
         {clauses.map((clause) => (
           <View key={clause.n} style={s.clauseBlock}>
             <Text style={s.clauseTitle} minPresenceAhead={28}>第 {num(clause.n)} 條　{clause.title}</Text>
             <View style={s.clauseTitleRule} />
             {input.templateId === "custom" && clause.n === 2 ? (
-              <CustomContractBody body={fillTemplate(clause.body, v)} />
+              <CustomContractBody body={clause.body} />
             ) : (
               <View style={s.clauseBody}>
-                {wrapLines(fillTemplate(clause.body, v).replace(/__+/g, "　　　　"), {
+                {wrapLines(clause.body.replace(/__+/g, "　　　　"), {
                   font: "serif",
                   fontSize: 10.5,
                   // A4 595.28 - horizontal padding 112 - clause indent 18 = 465.28.

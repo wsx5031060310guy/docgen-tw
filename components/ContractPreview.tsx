@@ -1,8 +1,10 @@
 "use client";
 import React from "react";
+import { FrozenDocumentContext } from "./FrozenDocument";
 import { LegalBasisChip } from "./LegalBasisChip";
 import { parseContractBody } from "@/lib/contract-body";
-import { contractTitle, fillTemplate, type Template, type Values } from "@/lib/templates";
+import type { FrozenDocument } from "@/lib/frozen-document";
+import { buildContractDocument, type Template, type Values } from "@/lib/templates";
 import { todayMinguo } from "@/lib/numberToChinese";
 import { DEFAULT_LOCALE, type Locale } from "@/lib/i18n/dict";
 import { contractNewStrings, signaturePartyLabel } from "@/lib/i18n/pages/contract-new";
@@ -90,10 +92,11 @@ export function ContractPreview({
   scale?: number;
   locale?: Locale;
 }) {
-  const clauses = template.clauses(values);
+  // 簽署頁印建立合約時存下的條文；內文已填好，這裡不可以再填一次。
+  const frozen = React.useContext(FrozenDocumentContext);
+  const { title, clauses, raw }: FrozenDocument = frozen ?? buildContractDocument(template.id, values);
   const partyA = values.party_a_name || "___________";
   const partyB = values.party_b_name || "___________";
-  const title = contractTitle(template.id, values);
   const hasLongTitle = title.length > 12;
   // 單方文件自己簽過名就完成；規則與 lib/pdf/render.tsx 相同。
   const singlePartySigned = Boolean(template.singleParty && sigA);
@@ -146,16 +149,18 @@ export function ContractPreview({
         </div>
 
         <div style={{ display: "flex", flexDirection: "column", gap: 22, fontSize: 14.5, lineHeight: 1.85 }}>
-          {clauses.map((c) => (
+          {raw !== undefined ? (
+            <div style={{ whiteSpace: "pre-wrap", overflowWrap: "anywhere" }}>{raw}</div>
+          ) : clauses.map((c) => (
             <div key={c.n} style={{ position: "relative" }}>
               <h2 className="dg-contract-clause-title" style={{ fontFamily: "var(--font-serif)", fontSize: 16, fontWeight: 700, margin: "0 0 6px", letterSpacing: "0.06em" }}>
                 第 {numberToZh(c.n)} 條　{c.title}
               </h2>
               {template.id === "custom" && c.n === 2 ? (
-                <div>{renderCustomBody(fillTemplate(c.body, values))}</div>
+                <div>{renderCustomBody(c.body)}</div>
               ) : (
                 <div style={{ whiteSpace: "pre-wrap", textIndent: "2em" }}>
-                  {renderClause(fillTemplate(c.body, values))}
+                  {renderClause(c.body)}
                 </div>
               )}
               {c.ref.length > 0 && (

@@ -1,5 +1,7 @@
 import type { Metadata } from "next";
 import SignClient from "@/app/contracts/[id]/sign/SignClient";
+import { FrozenDocumentProvider } from "@/components/FrozenDocument";
+import { frozenDocument } from "@/lib/frozen-document";
 import { buildSignFetchPayload } from "@/lib/sign-fetch";
 import { DEFAULT_LOCALE } from "@/lib/i18n/dict";
 import { findSignContract, readToken, signMetadata, type SignPageProps } from "@/app/contracts/[id]/sign/sign-metadata";
@@ -23,5 +25,12 @@ export default async function SignPage({ params, searchParams }: SignPageProps) 
     ? buildSignFetchPayload(contract)
     : { error: "invalid token or contract" as const, status: 404 as const };
 
-  return <SignClient id={id} token={token} initial={initial} />;
+  // 對方看到的條文要跟簽完後的 PDF 是同一份：都用建立合約時存下的文字。
+  return (
+    <FrozenDocumentProvider
+      document={contract ? frozenDocument(contract.templateId, contract.values, contract.content) : null}
+    >
+      <SignClient id={id} token={token} initial={initial} />
+    </FrozenDocumentProvider>
+  );
 }
