@@ -169,6 +169,7 @@ describe("工時", () => {
     ["每日工作時間 9 時至 21 時，共 12 小時。中午休息 1 小時。", 11],
     ["每日工作時間9時至19時，共10小時，午休1小時（休息時間60分鐘）。", 9],
     ["每日工作時間9時至21時，共12小時，每日午休1小時。", 11],
+    ["加班須經同意，每日工作時間9時至19時共10小時。", 10],
     ["每日工作時間 9 時至 21 時，共 12 小時，午休 1 小時，晚間休息 1 小時", 10],
     ["每日工作時間 9 時至 21 時，共 12 小時，加班費另計", 12],
     ["每日工作時間 9 時至 21 時，每日共 12 小時", 12],
@@ -330,6 +331,12 @@ describe("五萬字在 2 秒內跑完", () => {
     const text = unit.repeat(Math.ceil(50_000 / unit.length)).slice(0, 50_000);
     const start = performance.now();
     runTextOnlyRiskCheck(text);
+    expect(performance.now() - start).toBeLessThan(2000);
+  });
+
+  it("很多月薪之後接很多時薪", () => {
+    const start = performance.now();
+    runTextOnlyRiskCheck(`${"月薪30000元，".repeat(2700)}期間，${"時薪125元，".repeat(3000)}`.slice(0, 50_000));
     expect(performance.now() - start).toBeLessThan(2000);
   });
 });

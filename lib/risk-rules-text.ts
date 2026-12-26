@@ -407,7 +407,8 @@ function findDailyHours(sentences: string[]): number | null {
       const after = withoutOvertime.slice(end, end + WINDOW);
       const about = withoutOvertime.slice(Math.max(0, start - 8), end);
       const value = parseNumber(total);
-      if (value === null || !WORK.test(about) || /加班|延長/.test(about)) return ",";
+      // 「加班須經同意，每日工作時間 9 時至 19 時共 10 小時」: overtime in the clause before says nothing about this one.
+      if (value === null || !WORK.test(about) || /加班|延長/.test(lastClause(about.slice(0, -match.length)) + match)) return ",";
       if (CAP_AFTER.test(after) || /^[之的]?(?:加班|延長)|(?:[含括]|連同|計入)[^,()]{0,6}(?:加班|延長)|其中.{0,20}(?:加班|延長|正常工)/.test(after)) return ",";
       const rest = restAfterTotal(`${after},${(sentences[i + 1] ?? "").slice(0, WINDOW)}`);
       if (rest !== null && (best === null || value - rest > best)) best = round(value - rest);
@@ -505,9 +506,16 @@ function checkWages(s: string): RiskFinding[] {
   const minimum = minWageOn(new Date());
   // 「月薪 30,000 元（時薪 125 元）」: the hourly figure is just the monthly wage ÷ 240. In another sentence, or for
   // the probation period, it is a wage of its own.
-  const isConversion = (h: Wage) => monthly.some((m) =>
-    m.amount >= minimum.monthly && Math.abs(h.amount * 240 - m.amount) <= m.amount * 0.02 &&
-    m.end <= h.start && !/[。;\n]|試用|期間/.test(s.slice(m.end, h.start)));
+  const breaks = [...s.matchAll(/[。;\n]|試用|期間/g)].map((b) => b.index);
+  let passed = 0;
+  // Called in text order, so the last break before each hourly wage is found in one pass over the text.
+  const isConversion = (h: Wage) => {
+    while (passed < breaks.length && breaks[passed] < h.start) passed++;
+    const lastBreak = breaks[passed - 1] ?? -1;
+    return monthly.some((m) =>
+      m.end > lastBreak && m.end <= h.start && m.amount >= minimum.monthly &&
+      Math.abs(h.amount * 240 - m.amount) <= m.amount * 0.02);
+  };
   const hourly = findWages(s, HOURLY_WAGE, 50).filter((h) => !isConversion(h)).map((h) => h.amount);
   const lowest = Math.min(...hourly);
   if (hourly.length > 0 && lowest < minimum.hourly) {
