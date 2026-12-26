@@ -11,7 +11,17 @@ import { RiskFindingCard, RISK_LEVEL_CLASS, RISK_LEVEL_LABEL } from "@/component
 import { UIState } from "@/components/UIState";
 import { AiCheckOption, AiCheckResult, ensureAiIdentity } from "@/components/AiCheck";
 import type { LlmResult } from "@/lib/llm-risk";
+import {
+  TEXT_MAX_CHARS,
+  checkFailureMessage,
+  requestCheck,
+  shareFailedMessage,
+  staleResultMessage,
+  tooLongMessage,
+} from "@/lib/check-messages";
 import type { RiskFinding, RiskLevel } from "@/lib/risk-rules";
+
+const L = "zh-Hant" as const;
 
 type Result = {
   summary: { level: RiskLevel; reds: number; yellows: number; needsLawyer: boolean; oneliner: string };
@@ -19,6 +29,7 @@ type Result = {
   llm?: LlmResult;
   chars: number;
   shareId?: string;
+  shareFailed?: boolean;
   templateSuggestion?: { templateId: string; name: string; score: number; reasonMatches: string[] } | null;
 };
 
@@ -43,21 +54,11 @@ export default function CheckPage() {
     setCopyState("idle");
     if (!text.trim()) return setErr("請貼上合約文字");
     setBusy(true);
-    try {
-      if (useLlm) await ensureAiIdentity();
-      const r = await fetch("/api/check-text", {
-        method: "POST",
-        headers: { "content-type": "application/json" },
-        body: JSON.stringify({ text, llm: useLlm, share: doShare }),
-      });
-      const j = await r.json();
-      if (!r.ok) throw new Error(j.error || `HTTP ${r.status}`);
-      setResult(j);
-    } catch (e) {
-      setErr((e as Error).message);
-    } finally {
-      setBusy(false);
-    }
+    if (useLlm) await ensureAiIdentity();
+    const r = await requestCheck<Result>({ text, llm: useLlm, share: doShare });
+    if (r.ok) setResult(r.data);
+    else setErr(checkFailureMessage(L, r.failure, { chars: text.length, usedAi: useLlm }));
+    setBusy(false);
   }
 
   async function copyShareLink() {
@@ -72,6 +73,8 @@ export default function CheckPage() {
     }
   }
 
+  const tooLong = text.length > TEXT_MAX_CHARS;
+  const problem = tooLong ? tooLongMessage(L, text.length) : err;
   const summaryStyle = result ? RISK_LEVEL_CLASS[result.summary.level] : null;
   const shareUrl = result?.shareId && typeof window !== "undefined"
     ? `${window.location.origin}/shared/check/${result.shareId}`
@@ -89,7 +92,7 @@ export default function CheckPage() {
           <p className="dg-body dg-check-lead">
             DocGen TW 規則式檢查：年息超過民法 §205 上限 / 違約金過高 / 永久保密 /
             單方終止 / 全面拋棄請求權 / 外國管轄 / 缺管轄條款 / 缺違約金 / 缺簽署方式…
-            等 15 條台灣法律常見高風險寫法。<strong>免費、免註冊、不儲存內容</strong>。
+            等 15 條台灣法律常見高風險寫法。<strong>免費、免註冊；沒有勾選分享時，我們不保存你貼的合約</strong>。
           </p>
         </header>
 
@@ -107,8 +110,8 @@ export default function CheckPage() {
                 placeholder="把整份合約 / 條款文字直接貼進來，建議至少 200 字以獲得有意義的檢查結果"
                 value={text}
                 onChange={(event) => setText(event.target.value)}
-                aria-describedby={`contract-text-help${err ? " contract-text-error" : ""}`}
-                aria-invalid={Boolean(err) || undefined}
+                aria-describedby={`contract-text-help${problem ? " contract-text-error" : ""}`}
+                aria-invalid={Boolean(problem) || undefined}
               />
               <div id="contract-text-help" className="dg-check-text-meta">
                 <span>{text.length.toLocaleString()} / 50,000 字</span>
@@ -118,15 +121,18 @@ export default function CheckPage() {
               </div>
               <fieldset className="dg-check-options">
                 <legend className="dg-visually-hidden">分析選項</legend>
-                <AiCheckOption locale="zh-Hant" id="check-use-llm" checked={useLlm} onChange={setUseLlm} />
-                <label className="dg-checkbox-row" htmlFor="check-create-share">
-                  <input id="check-create-share" type="checkbox" checked={doShare} onChange={(event) => setDoShare(event.target.checked)} />
-                  <span>產生分享連結（30 天）</span>
-                </label>
+                <AiCheckOption locale={L} id="check-use-llm" checked={useLlm} onChange={setUseLlm} />
+                <div className="w-full">
+                  <label className="dg-checkbox-row" htmlFor="check-create-share">
+                    <input id="check-create-share" type="checkbox" checked={doShare} onChange={(event) => setDoShare(event.target.checked)} aria-describedby="check-create-share-help" />
+                    <span>產生分享連結（30 天）</span>
+                  </label>
+                  <p id="check-create-share-help" className="dg-helper">會把整份合約原文與檢查結果保存 30 天，拿到連結的人不用登入就看得到全文。請先刪掉姓名、身分證字號、電話、地址。</p>
+                </div>
               </fieldset>
-              {err && <div id="contract-text-error" className="field-error dg-check-error" role="alert"><Icon name="alert" size={12} />{err}</div>}
-              <button className="btn btn-primary btn-lg dg-check-submit" type="button" onClick={run} disabled={busy || !text.trim()} aria-busy={busy || undefined}>
-                {busy ? "分析中…" : "開始風險檢查"}
+              {problem && <div id="contract-text-error" className="field-error dg-check-error" role="alert"><Icon name="alert" size={12} />{problem}</div>}
+              <button className="btn btn-primary btn-lg dg-check-submit" type="button" onClick={run} disabled={busy || tooLong || !text.trim()} aria-busy={busy || undefined}>
+                {busy ? "分析中…" : doShare ? "開始檢查並產生公開連結" : "開始風險檢查"}
                 <Icon name={busy ? "loader" : "arrowRight"} size={14} className={busy ? "spin" : undefined} />
               </button>
             </div>
@@ -138,6 +144,8 @@ export default function CheckPage() {
               {result && summaryStyle && (
                 <>
                   {busy && <div className="dg-notice dg-notice--info dg-risk-status" role="status" aria-live="polite"><Icon name="loader" size={14} className="spin" /><span>重新分析中，目前先顯示上次結果。</span></div>}
+                  {!busy && problem && <div className="dg-notice dg-notice--warning dg-risk-status" role="status"><Icon name="alert" size={14} /><span>{staleResultMessage(L)}</span></div>}
+                  {result.shareFailed && <div className="dg-notice dg-notice--error dg-risk-status" role="alert"><Icon name="alert" size={14} /><span>{shareFailedMessage(L)}</span></div>}
                   <div className={`dg-notice dg-notice--${summaryStyle.notice} dg-risk-summary`}>
                     <div className="dg-risk-summary__header">
                       <Icon name={summaryStyle.icon} size={16} />
@@ -151,7 +159,7 @@ export default function CheckPage() {
                   ) : (
                     <div className="dg-notice dg-notice--success dg-risk-status" role="status"><Icon name="checkCircle" size={14} /><span>未偵測到規則式紅旗。仍建議重要交易由律師審閱。</span></div>
                   )}
-                  <AiCheckResult locale="zh-Hant" llm={result.llm} chars={result.chars} />
+                  <AiCheckResult locale={L} llm={result.llm} chars={result.chars} />
                   {result.shareId && (
                     <section className="card dg-card-compact dg-check-share" aria-labelledby="share-result-title">
                       <h2 id="share-result-title" className="dg-subsection-title dg-check-card-heading"><Icon name="copy" size={12} />分享連結（30 天有效）</h2>
