@@ -4,7 +4,7 @@
 // run on numbers extracted from the text. Adds a few text-only heuristics
 // (amount >= 1M, lacking 管轄法院, etc.).
 
-import { minWageOn, runRiskCheck, type RiskFinding, summarizeRisk } from "./risk-rules";
+import { findDates, minWageForStart, runRiskCheck, type RiskFinding, summarizeRisk } from "./risk-rules";
 
 const DIGITS: Record<string, number> = {
   零: 0, 〇: 0, "○": 0, 一: 1, 壹: 1, 二: 2, 貳: 2, 兩: 2, 三: 3, 參: 3, 叁: 3, 四: 4, 肆: 4,
@@ -546,16 +546,39 @@ const PART_TIME = /部分工時|部分時間|兼職(?:人員|員工|工作者|�
 // 「在職期間不得兼職」 is in ordinary full-time contracts.
 const NO_PART_TIME = /(?:不得|不可|禁止|未經|非|不適用|不屬)[^。;,\n]{0,15}(?:兼職|部分工時)/g;
 
+// Dates that say when the job starts: 「2027 年 1 月 4 日到職」「116/1/1 起僱用」「到職日：2027/1/4」「契約期間自 2027/1/1」.
+// Signing dates, pay days and any other date are ignored.
+const START_BEFORE = /(?:(?:到職|起聘)日期?(?:\([^()\n]{0,10}\))?[為是於:定訂暫預]{0,4}|(?:[僱雇]用|契約)期間[為是:]?自)(?:(?:中華)?民國|西元)?$/;
+const START_AFTER = /^(?:\([^()\n]{0,10}\))?(?:起?(?:正式)?(?:到職|報到)|起(?:正式)?(?:[僱雇]用|受[僱雇]|任職))/;
+// 「保密條款自 2027/1/1 起生效」 is not the start of the job, so 起生效 needs the contract itself, or no subject, before the date.
+const EFFECTIVE_AFTER = /^(?:\([^()\n]{0,10}\))?起(?:正式)?生效/;
+const EFFECTIVE_BEFORE = /(?:^|[,。;()\n]|約書?|期間)[應將]?[自於從由]?(?:(?:中華)?民國|西元)?$/;
+
+function findStartDays(s: string): string[] {
+  return findDates(s)
+    .filter(({ start, end }) => {
+      const before = textBefore(s, start);
+      const after = s.slice(end, end + 20);
+      return START_BEFORE.test(before) || START_AFTER.test(after) || (EFFECTIVE_AFTER.test(after) && EFFECTIVE_BEFORE.test(before));
+    })
+    .map((d) => d.day);
+}
+
 function checkWages(s: string): RiskFinding[] {
   const findings: RiskFinding[] = [];
+  const startDays = findStartDays(s);
   const monthly = findWages(s, MONTHLY_WAGE, 1000);
   if (monthly.length > 0 && !PART_TIME.test(s.replace(NO_PART_TIME, ""))) {
     findings.push(
-      ...runRiskCheck({ templateId: "employ", values: { salary: String(Math.min(...monthly.map((m) => m.amount))) }, fullText: "" })
+      ...runRiskCheck({
+        templateId: "employ",
+        values: { salary: String(Math.min(...monthly.map((m) => m.amount))), start_date: startDays.join(" ") },
+        fullText: "",
+      })
         .filter((f) => f.id === "employ-below-min-wage"),
     );
   }
-  const minimum = minWageOn(new Date());
+  const { standard: minimum, note } = minWageForStart(startDays);
   // 「月薪 30,000 元（時薪 125 元）」: the hourly figure is just the monthly wage ÷ 240. In another sentence, or for
   // the probation period, it is a wage of its own.
   const breaks = [...s.matchAll(/[。;\n]|試用|期間/g)].map((b) => b.index);
@@ -575,7 +598,9 @@ function checkWages(s: string): RiskFinding[] {
       id: "employ-hourly-below-min-wage",
       level: "red",
       title: `時薪 NT$${lowest.toLocaleString()} 低於每小時最低工資 NT$${minimum.hourly}`,
-      detail: `勞動部公告自 ${minimum.from} 起每小時最低工資為 NT$${minimum.hourly}（請以最新公告為準）。工資不得低於此標準。`,
+      detail: note
+        ? `${note}每小時 NT$${minimum.hourly}。請以最新公告為準；工資不得低於此標準。`
+        : `勞動部公告自 ${minimum.from} 起每小時最低工資為 NT$${minimum.hourly}（請以最新公告為準）。工資不得低於此標準。`,
       legalBasis: ["勞基法 §21"],
       suggestion: `時薪調至 NT$${minimum.hourly} 以上。`,
       referLawyer: true,
