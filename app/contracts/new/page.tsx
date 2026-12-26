@@ -1,5 +1,5 @@
 "use client";
-import { Suspense, useCallback, useEffect, useMemo, useRef, useState } from "react";
+import { Suspense, useCallback, useEffect, useMemo, useReducer, useRef, useState, useSyncExternalStore } from "react";
 import { usePathname, useRouter, useSearchParams } from "next/navigation";
 import { TopNav } from "@/components/TopNav";
 import { Stepper } from "@/components/Stepper";
@@ -12,6 +12,10 @@ import { ContractTemplatePicker } from "@/components/ContractTemplatePicker";
 import { ContractFormFields, type ContractFieldGroups } from "@/components/ContractFormFields";
 import { ContractComplete } from "@/components/ContractComplete";
 import { AiContractBox } from "@/components/AiContractBox";
+import {
+  applyPrefill, clearSavedForm, hasLink, newForm, openForm, readFormUrl, readSavedForm, saveForm, selectTemplate,
+  type FormState,
+} from "@/lib/contract-form-draft";
 import { byParty, creatorPartyOf, withCreatorParty } from "@/lib/contract-party";
 import { TEMPLATES, getTemplate, type Values } from "@/lib/templates";
 import { DEFAULT_LOCALE, type Locale } from "@/lib/i18n/dict";
@@ -20,17 +24,20 @@ import { contractNewStrings, englishSubmitError, signaturePartyLabel } from "@/l
 import { TEMPLATE_CATALOG_EN } from "@/lib/i18n/template-catalog-en";
 import { getEnglishTemplateField } from "@/lib/i18n/template-fields-en";
 
-function NewInner({ locale }: { locale: Locale }) {
+const subscribeNever = () => () => {};
+
+function NewInner({ locale, onRestart }: { locale: Locale; onRestart: () => void }) {
   const t = contractNewStrings[locale];
   const router = useRouter();
   const params = useSearchParams();
-  const tplParam = params.get("tpl") || TEMPLATES[0].id;
+  const url = readFormUrl(params);
+  const tplFallback = url.templateId ?? TEMPLATES[0].id;
   const fromMilestone = params.get("fromMilestone");
   const draftParam = params.get("draft");
   const draftTokenParam = params.get("t");
   const incompleteDraftLink = Boolean(draftParam) !== Boolean(draftTokenParam);
 
-  const [tplId, setTplId] = useState<string>(tplParam);
+  const [tplId, setTplId] = useState<string>(tplFallback);
   const tpl = getTemplate(tplId) || TEMPLATES[0];
   const [step, setStep] = useState(1);
   const [values, setValues] = useState<Values>({ ...tpl.defaults });
@@ -47,67 +54,105 @@ function NewInner({ locale }: { locale: Locale }) {
   const [recipientUrl, setRecipientUrl] = useState<string | null>(null);
   const [signingToken, setSigningToken] = useState<string | null>(null);
   const [sourceDraft, setSourceDraft] = useState<{ id: string; token: string } | null>(null);
-  const pendingPrefill = useRef<{ templateId: string; values: Values } | null>(null);
-  const activeTemplateId = useRef(tplId);
   const submitInFlight = useRef(false);
 
-  useEffect(() => {
-    activeTemplateId.current = tplId;
-  }, [tplId]);
+  // 目前範本以外的暫存資料；跟 tplId、values 合起來就是 FormState。
+  const [stash, setStash] = useState<Omit<FormState, "templateId" | "values">>({ carried: false, link: "", entries: {} });
+  const [source, setSource] = useState("");
+  const [restored, setRestored] = useState(false);
+  const [remembers, setRemembers] = useState(false);
+  const [loaded, setLoaded] = useState(false);
+  const [needsPrefill, setNeedsPrefill] = useState(false);
+  const created = useRef(false);
+  const prefillPending = useRef(false);
+  // 等連結內容回來時使用者已經打的字，晚到的回應不可以蓋掉。
+  const typedWhilePending = useRef<Record<string, Values>>({});
 
-  const applyPrefill = useCallback((templateId: string, nextValues: Values) => {
-    const targetTemplate = getTemplate(templateId) || TEMPLATES[0];
-    pendingPrefill.current = { templateId: targetTemplate.id, values: nextValues };
-    if (targetTemplate.id === activeTemplateId.current) {
-      setValues({ ...targetTemplate.defaults, ...nextValues });
-      pendingPrefill.current = null;
-      setErrors({});
-    } else {
-      setTplId(targetTemplate.id);
-    }
-  }, []);
-
-  useEffect(() => {
-    const prefill = pendingPrefill.current;
-    setValues(
-      prefill?.templateId === tpl.id
-        ? { ...tpl.defaults, ...prefill.values }
-        : { ...tpl.defaults },
-    );
-    if (prefill?.templateId === tpl.id) pendingPrefill.current = null;
+  const showForm = useCallback(({ templateId, values: nextValues, ...rest }: FormState) => {
+    setTplId(templateId);
+    setValues(nextValues);
+    setStash(rest);
     setErrors({});
-  }, [tpl, tplId]);
+  }, [setTplId, setValues, setStash, setErrors]);
+
+  // 伺服器沒有分頁儲存，所以瀏覽器接手後的第一次繪製才讀，兩邊的畫面才會一致。
+  const inBrowser = useSyncExternalStore(subscribeNever, () => true, () => false);
+  if (inBrowser && !loaded) {
+    const opened = openForm(readSavedForm(), url);
+    setLoaded(true);
+    showForm(opened.state);
+    setStep(opened.step);
+    setSource(opened.source);
+    setRestored(opened.restored);
+    setNeedsPrefill(opened.needsPrefill);
+  }
+
+  const form = useMemo<FormState>(() => ({ templateId: tpl.id, values, ...stash }), [tpl.id, values, stash]);
+  const latestForm = useRef(form);
+  useEffect(() => {
+    latestForm.current = form;
+  }, [form]);
+
+  useEffect(() => {
+    if (!loaded || created.current) return;
+    // 能不能記住要實際寫了才知道。
+    setRemembers(saveForm({ state: form, step, source }));
+  }, [loaded, form, step, source]);
+
+  // 使用者動過之後，同一個網址重新整理就照存檔，不再重新帶入連結內容。
+  const markEdited = (templateId: string, typed: Values) => {
+    if (prefillPending.current) {
+      typedWhilePending.current[templateId] = { ...typedWhilePending.current[templateId], ...typed };
+    } else {
+      setSource(url.source);
+    }
+  };
+
+  const applyLinkPrefill = useCallback((templateId: string, linkValues: Values) => {
+    const target = getTemplate(templateId) || TEMPLATES[0];
+    showForm(applyPrefill(latestForm.current, target.id, linkValues, url.link, typedWhilePending.current[target.id]));
+    prefillPending.current = false;
+    setSource(url.source);
+    setRestored(false);
+    setPrefillFailed(false);
+    setStep(2);
+  }, [showForm, setSource, setRestored, setPrefillFailed, setStep, url.link, url.source]);
+
+  const failLinkPrefill = useCallback((message: string) => {
+    prefillPending.current = false;
+    if (Object.keys(typedWhilePending.current).length > 0) setSource(url.source);
+    setPrefillFailed(true);
+    setPrefillBanner(message);
+  }, [setSource, setPrefillFailed, setPrefillBanner, url.source]);
 
   // Prefill from a milestone (e.g., overdue → 催款通知書)
   useEffect(() => {
-    if (!fromMilestone) return;
+    if (!loaded || !fromMilestone || !needsPrefill) return;
     let cancelled = false;
+    prefillPending.current = true;
     (async () => {
       try {
         const r = await fetch(`/api/milestones/${fromMilestone}/dunning-prefill`);
         if (!r.ok) throw new Error(`HTTP ${r.status}`);
         const j = await r.json();
         if (cancelled) return;
-        const targetTemplate = getTemplate(j.templateId || tplParam) || TEMPLATES[0];
-        applyPrefill(targetTemplate.id, j.values || {});
-        setPrefillFailed(false);
+        if (created.current || submitInFlight.current) return;
+        applyLinkPrefill(j.templateId || tplFallback, j.values || {});
         setPrefillBanner(t.milestonePrefill);
-        setStep(2);
       } catch {
         if (cancelled) return;
-        setPrefillFailed(true);
-        setPrefillBanner(t.milestoneError);
+        failLinkPrefill(t.milestoneError);
       }
     })();
     return () => {
       cancelled = true;
     };
-  }, [applyPrefill, fromMilestone, tplParam, t.milestoneError, t.milestonePrefill]);
+  }, [applyLinkPrefill, failLinkPrefill, fromMilestone, loaded, needsPrefill, tplFallback, t.milestoneError, t.milestonePrefill]);
 
   useEffect(() => {
-    if (!draftParam && !draftTokenParam) return;
-    if (!draftParam || !draftTokenParam) return;
+    if (!loaded || !draftParam || !draftTokenParam) return;
     let cancelled = false;
+    prefillPending.current = needsPrefill;
     (async () => {
       try {
         const response = await fetch(
@@ -115,31 +160,69 @@ function NewInner({ locale }: { locale: Locale }) {
         );
         if (cancelled) return;
         if (response.status === 410) {
-          setPrefillFailed(true);
-          setPrefillBanner(t.draftUsed);
+          failLinkPrefill(t.draftUsed);
           return;
         }
         if (!response.ok) throw new Error(`HTTP ${response.status}`);
         const data = await response.json() as { templateId: string; values: Values };
-        if (cancelled) return;
-        applyPrefill(data.templateId, data.values || {});
+        if (cancelled || created.current || submitInFlight.current) return;
+        if (!needsPrefill) {
+          // 重新整理：內容照存檔，只確認草稿仍可用，送出時才能一起標成已使用。
+          if (hasLink(latestForm.current, url.link)) setSourceDraft({ id: draftParam, token: draftTokenParam });
+          return;
+        }
+        applyLinkPrefill(data.templateId, data.values || {});
         setSourceDraft({ id: draftParam, token: draftTokenParam });
-        setPrefillFailed(false);
         setPrefillBanner(t.draftPrefill);
-        setStep(2);
       } catch {
         if (cancelled) return;
-        setPrefillFailed(true);
-        setPrefillBanner(t.draftInvalid);
+        failLinkPrefill(t.draftInvalid);
       }
     })();
     return () => {
       cancelled = true;
     };
-  }, [applyPrefill, draftParam, draftTokenParam, t.draftInvalid, t.draftPrefill, t.draftUsed]);
+  }, [applyLinkPrefill, draftParam, draftTokenParam, failLinkPrefill, loaded, needsPrefill, url.link, t.draftInvalid, t.draftPrefill, t.draftUsed]);
+
+  // 建立完成後再按導覽列的「建立合約」是同一個網址，頁面不會重來，要自己換一份空白的。
+  useEffect(() => {
+    if (step !== 4) return;
+    const onClick = (event: MouseEvent) => {
+      if (event.button !== 0 || event.metaKey || event.ctrlKey || event.shiftKey || event.altKey) return;
+      const link = event.target instanceof Element ? event.target.closest<HTMLAnchorElement>("a[href]") : null;
+      if (!link || link.target === "_blank" || link.getAttribute("href")?.startsWith("#")) return;
+      const { origin, pathname, search } = window.location;
+      if (link.origin === origin && link.pathname === pathname && link.search === search) onRestart();
+    };
+    document.addEventListener("click", onClick, true);
+    return () => document.removeEventListener("click", onClick, true);
+  }, [step, onRestart]);
+
+  const chooseTemplate = (templateId: string) => {
+    if (templateId === tpl.id) return;
+    showForm(selectTemplate(form, templateId));
+    markEdited(templateId, {});
+  };
+
+  const clearForm = () => {
+    if (!window.confirm(t.clearConfirm)) return;
+    clearSavedForm();
+    typedWhilePending.current = {};
+    showForm(newForm(tpl.id));
+    // 清掉後連結內容也不在了，重新整理同一個連結可以再帶入一次。
+    if (url.link) setSource("");
+    setSourceDraft(null);
+    setCreatorSignature("");
+    setPrefillBanner(null);
+    setPrefillFailed(false);
+    setRestored(false);
+    requestAnimationFrame(() => document.getElementById("contract-field-party_a_name")?.focus());
+  };
 
   const setVal = (k: string, v: string) => {
     setValues((s) => ({ ...s, [k]: v }));
+    setStash((current) => (current.carried ? { ...current, carried: false } : current));
+    markEdited(tpl.id, { [k]: v });
     if (errors[k]) {
       setErrors((e) => {
         const n = { ...e };
@@ -199,6 +282,8 @@ function NewInner({ locale }: { locale: Locale }) {
         throw new Error(t.quotaExceeded);
       }
       if (!res.ok) throw new Error(locale === "en" ? englishSubmitError(json.error, res.status) : json.error || t.submitFailed);
+      created.current = true;
+      clearSavedForm();
       setContractId(json.id);
       setRecipientUrl(json.recipientSignUrl || null);
       setSigningToken(json.signingToken || null);
@@ -223,9 +308,18 @@ function NewInner({ locale }: { locale: Locale }) {
       } finally {
         submitInFlight.current = false;
       }
+      setStep(4);
+      return;
     }
-    setStep((s) => Math.min(4, s + 1));
+    setStep((s) => Math.min(3, s + 1));
   };
+
+  const restoredNotice = restored && (
+    <div className="dg-notice dg-notice--info" style={{ display: "flex", flexWrap: "wrap", alignItems: "center", gap: 8 }}>
+      <span role="status" style={{ flex: "1 1 220px", minWidth: 0 }}>{t.restored}</span>
+      <button type="button" className="btn btn-ghost btn-sm" onClick={clearForm}>{t.clearForm}</button>
+    </div>
+  );
 
   const stepNames = [t.stepTemplate, t.stepDetails, t.stepSign, t.stepDone];
 
@@ -237,7 +331,7 @@ function NewInner({ locale }: { locale: Locale }) {
             <h1 className="dg-page-title">{t.title}</h1>
             <Stepper steps={stepNames} current={step - 1} locale={locale} />
             <div className="dg-newcontract-draft-status" role="status">
-              <Icon name="save" size={13} /> {t.draftStatus}
+              <Icon name="save" size={13} /> {remembers ? t.draftStatusTab : t.draftStatus}
             </div>
           </div>
         </header>
@@ -253,13 +347,15 @@ function NewInner({ locale }: { locale: Locale }) {
                     <Icon name="info" size={13} />{prefillBanner}
                   </div>
                 )}
+                {restoredNotice}
                 <BillingBanner locale={locale} />
                 <AiContractBox
                   locale={locale}
                   onDraft={(draft) => {
                     if (!draft.templateId) return;
                     const draftTemplate = getTemplate(draft.templateId);
-                    applyPrefill(draft.templateId, draft.values);
+                    showForm(applyPrefill(form, draft.templateId, draft.values));
+                    markEdited(draft.templateId, draft.values);
                     setPrefillFailed(false);
                     setPrefillBanner(
                       `${t.aiPrefillBefore}${Object.keys(draft.values).length}${t.aiPrefillAfter}` +
@@ -283,7 +379,7 @@ function NewInner({ locale }: { locale: Locale }) {
                   templates={TEMPLATES}
                   selectedTemplate={tpl}
                   showLegal={showLegal}
-                  onSelect={setTplId}
+                  onSelect={chooseTemplate}
                   onToggleLegal={() => setShowLegal((visible) => !visible)}
                 />
               </div>
@@ -305,6 +401,7 @@ function NewInner({ locale }: { locale: Locale }) {
                     <Icon name="info" size={13} /> {prefillBanner}
                   </div>
                 )}
+                {restoredNotice}
                 <ContractFormFields
                   locale={locale}
                   template={tpl}
@@ -351,7 +448,10 @@ function NewInner({ locale }: { locale: Locale }) {
                             name="creator-party"
                             value={party}
                             checked={creator === party}
-                            onChange={() => setValues((current) => withCreatorParty(current, party))}
+                            onChange={() => {
+                              setValues((current) => withCreatorParty(current, party));
+                              markEdited(tpl.id, { creator_party: party });
+                            }}
                             style={{ width: 20, height: 20, flex: "0 0 auto", accentColor: "var(--primary)" }}
                           />
                           <span style={{ minWidth: 0, overflowWrap: "anywhere" }}>
@@ -386,6 +486,7 @@ function NewInner({ locale }: { locale: Locale }) {
             <div className="dg-newcontract-cta" role="group" aria-label={t.actions}>
               <button
                 className="btn btn-soft"
+                disabled={submitting}
                 onClick={() => (step === 1 ? router.push(pathForLocale(locale, "/")) : setStep((s) => s - 1))}
               >
                 <Icon name="arrowLeft" size={14} />
@@ -452,13 +553,19 @@ function NewInner({ locale }: { locale: Locale }) {
   );
 }
 
+function NewContractSession({ locale }: { locale: Locale }) {
+  const [round, restart] = useReducer((n: number) => n + 1, 0);
+  // 網址參數一變就是另一份表單，重新照網址與暫存決定內容。
+  return <NewInner key={`${round}?${useSearchParams()}`} locale={locale} onRestart={restart} />;
+}
+
 export default function NewContractPage() {
   const locale: Locale = (usePathname() ?? "").match(/^\/en(\/|$)/) ? "en" : DEFAULT_LOCALE;
   return (
     <>
       <TopNav />
       <Suspense fallback={<div style={{ padding: 40 }}>{contractNewStrings[locale].loading}</div>}>
-        <NewInner locale={locale} />
+        <NewContractSession locale={locale} />
       </Suspense>
     </>
   );
