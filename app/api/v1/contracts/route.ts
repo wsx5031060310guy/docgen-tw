@@ -3,6 +3,7 @@ import crypto from "node:crypto";
 import { buildContractDocument } from "@/lib/templates";
 import { persistSignaturePng } from "@/lib/services/signing_service";
 import { createContract } from "@/lib/contract-store";
+import { normalizeCreatorParty } from "@/lib/contract-party";
 import { resolveBearer } from "@/lib/api-keys";
 import { getBillingStatus, incrementUsage } from "@/lib/billing";
 import { checkRateLimit } from "@/lib/rate-limit";
@@ -15,6 +16,7 @@ export const runtime = "nodejs";
 // Headers: Authorization: Bearer dk_<key>
 // Body: { templateId, values, partyASignature (base64 PNG data URL),
 //         recipientName?, recipientEmail?, autoMilestones? }
+// values.creator_party (optional): "a" (default) or "b" = the creator, whose signature is sent in partyASignature, is Party B.
 //
 // Same flow as the internal POST /api/contracts, but:
 //   - Identity comes from API key (uid resolved server-side), not cookie
@@ -58,14 +60,18 @@ export async function POST(req: Request) {
   } catch {
     return NextResponse.json({ error: "invalid json" }, { status: 400 });
   }
-  const { templateId, values, partyASignature, recipientName, recipientEmail, autoMilestones } =
+  const { templateId, values: rawValues, partyASignature, recipientName, recipientEmail, autoMilestones } =
     body as {
       templateId?: string; values?: Record<string, string>;
       partyASignature?: string; recipientName?: string;
       recipientEmail?: string; autoMilestones?: boolean;
     };
-  if (!templateId || !values || !partyASignature) {
+  if (!templateId || !rawValues || !partyASignature) {
     return NextResponse.json({ error: "templateId / values / partyASignature required" }, { status: 400 });
+  }
+  const values = normalizeCreatorParty(templateId, rawValues);
+  if (!values) {
+    return NextResponse.json({ error: 'values.creator_party must be "a" or "b"' }, { status: 400 });
   }
 
   // Quota check (re-use statusEarly fetched for rate-limit decision)

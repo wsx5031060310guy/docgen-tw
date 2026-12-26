@@ -7,6 +7,7 @@
 
 import { sendEmail, mailgunConfigured } from "@/lib/mailgun";
 import type { StoredContract } from "@/lib/contract-store";
+import { byParty, creatorPartyOf } from "@/lib/contract-party";
 import { renderCompletionEmail } from "@/lib/email-templates";
 import { pdfInputFor } from "@/lib/pdf/input";
 import { renderContractPdf } from "@/lib/pdf/render";
@@ -48,11 +49,13 @@ export async function notifyFullySigned(c: StoredContract): Promise<void> {
     if (pdfTimeout) clearTimeout(pdfTimeout);
   }
 
+  // 合約沒填姓名時才用簽署人的姓名補，而且只補在簽署人那一方。
+  const signerName = byParty(creatorPartyOf(c.values), null, c.recipientName);
   const email = renderCompletionEmail({
     title: tplName,
     contractId: c.id,
-    partyA: c.values?.party_a_name || "—",
-    partyB: c.values?.party_b_name || c.recipientName || "—",
+    partyA: c.values?.party_a_name || signerName.a || "—",
+    partyB: c.values?.party_b_name || signerName.b || "—",
     signedAt: c.recipientSignedAt ?? c.updatedAt,
     pdfAttached: Boolean(pdf),
   });

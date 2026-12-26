@@ -12,6 +12,7 @@ import { MilestoneModal } from "@/components/MilestoneModal";
 import { AttachToCaseModal } from "@/components/AttachToCaseModal";
 import { RiskCheckPanel } from "@/components/RiskCheckPanel";
 import { UIState } from "@/components/UIState";
+import { byParty, creatorPartyOf } from "@/lib/contract-party";
 import { contractTitle, getTemplate } from "@/lib/templates";
 import { TEMPLATE_CATALOG_EN } from "@/lib/i18n/template-catalog-en";
 
@@ -193,6 +194,17 @@ export default function ContractViewPage({ params }: { params: Promise<{ id: str
   // The signing link carries the token the PDF route needs, already URL-encoded.
   const pdfToken = signUrl.split("?token=")[1] ?? "";
   const tpl = data?.contract.templateId ? getTemplate(data.contract.templateId) : null;
+  const creator = creatorPartyOf(data?.contract.values);
+  const partyNames = data && (creator === "b"
+    ? { a: data.contract.values.party_a_name || data.contract.recipientName || "—", b: data.contract.values.party_b_name }
+    : { a: data.contract.senderName, b: data.contract.recipientName });
+  const signingStatus = data && ((creator === "b" && copy.signingStatusCreatorB[data.contract.signingStatus as keyof typeof copy.signingStatusCreatorB]) ||
+    copy.signingStatus[data.contract.signingStatus as keyof typeof copy.signingStatus] || data.contract.signingStatus);
+  const signatures = data && byParty(
+    creator,
+    { signedAt: data.contract.senderSignedAt, hash: data.contract.senderHashShort },
+    { signedAt: data.contract.recipientSignedAt, hash: data.contract.recipientHashShort },
+  );
   const originalTitle = data ? contractTitle(data.contract.templateId || "", data.contract.values) : copy.detailTitle;
   const title = data && locale === "en" && data.contract.templateId &&
     !(data.contract.templateId === "custom" && data.contract.values.title?.trim())
@@ -210,7 +222,7 @@ export default function ContractViewPage({ params }: { params: Promise<{ id: str
           <div className="dg-page-header dg-contract-detail-heading-row">
             <div className="dg-contract-detail-title-wrap">
               <h1 className="dg-page-title dg-contract-detail-title">{title}</h1>
-              {data && <span className="chip chip-zinc">{copy.signingStatus[data.contract.signingStatus as keyof typeof copy.signingStatus] || data.contract.signingStatus}</span>}
+              {data && <span className="chip chip-zinc">{signingStatus}</span>}
             </div>
             {data && <div className="dg-actions dg-contract-detail-actions">
               <button className="btn btn-soft" onClick={() => setShowMs(true)}>
@@ -226,8 +238,8 @@ export default function ContractViewPage({ params }: { params: Promise<{ id: str
             </div>}
           </div>
           {data && <div className="dg-contract-detail-metadata">
-            <span>{copy.partyA}{data.contract.senderName}</span>
-            <span>{copy.partyB}{data.contract.recipientName || "—"}</span>
+            <span>{copy.partyA}{partyNames?.a}</span>
+            <span>{copy.partyB}{partyNames?.b || "—"}</span>
             <span>{copy.created}<time dateTime={data.contract.createdAt}>{contractDate(data.contract.createdAt, locale)}</time></span>
             <span>{locale === "en" ? "ID: " : "ID："}{data.contract.id}</span>
           </div>}
@@ -252,12 +264,12 @@ export default function ContractViewPage({ params }: { params: Promise<{ id: str
           <div className="dg-fields-2col dg-signature-summary-grid">
             <article className="card dg-card-body dg-signature-summary-card">
               <h3 className="dg-subsection-title dg-signature-summary-card__title">
-                <Icon name="pen" size={14} />{copy.senderSignature}
+                <Icon name="pen" size={14} />{copy.partyASignature}
               </h3>
-              {data.contract.senderSignedAt ? (
+              {signatures?.a.signedAt ? (
                 <div className="dg-signature-summary-card__meta">
-                  {contractDate(data.contract.senderSignedAt, locale, true)}
-                  <span>{copy.signatureHash}{data.contract.senderHashShort}</span>
+                  {contractDate(signatures.a.signedAt, locale, true)}
+                  <span>{copy.signatureHash}{signatures.a.hash}</span>
                 </div>
               ) : (
                 <p className="dg-text-secondary">{copy.unsigned}</p>
@@ -265,12 +277,12 @@ export default function ContractViewPage({ params }: { params: Promise<{ id: str
             </article>
             <article className="card dg-card-body dg-signature-summary-card">
               <h3 className="dg-subsection-title dg-signature-summary-card__title">
-                <Icon name="pen" size={14} />{copy.recipientSignature}
+                <Icon name="pen" size={14} />{copy.partyBSignature}
               </h3>
-              {data.contract.recipientSignedAt ? (
+              {signatures?.b.signedAt ? (
                 <div className="dg-signature-summary-card__meta">
-                  {contractDate(data.contract.recipientSignedAt, locale, true)}
-                  <span>{copy.signatureHash}{data.contract.recipientHashShort}</span>
+                  {contractDate(signatures.b.signedAt, locale, true)}
+                  <span>{copy.signatureHash}{signatures.b.hash}</span>
                 </div>
               ) : (
                 <p className="dg-text-secondary">{copy.unsigned}</p>

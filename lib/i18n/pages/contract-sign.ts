@@ -13,7 +13,7 @@ const zh = {
   successStampFirst: "簽署", successStampSecond: "完成", successHeading: "合約已雙方簽署完成", successCopy: "正式版 PDF 已附在完成通知信寄到雙方信箱；也可在此下載，或日後再開這個連結下載。", sentTo: "已寄至 ", generatingPdf: "產生 PDF 中…", downloadPdf: "下載 PDF", pdfHint: "產生 PDF 約需數秒", openBrowser: "在瀏覽器開啟", home: "回首頁", contractNumber: "合約編號 #", signedAt: "簽署時間 ",
   signing: "簽署中…", signNow: "正式簽署", irrevocable: "送出後即完成簽署，不可撤回", signFirst: "完成親筆簽名後即可送出",
   fullContract: "合約全文 · 約 ", readingMinutes: " 分鐘閱讀", preview: "合約預覽 · ", clauseCount: " 條 · ", lawCount: " 法令依據",
-  previewAria: "合約預覽", draftPdf: "下載草稿 PDF", collapse: "收合", expand: "展開全文", detailsAria: "簽署資料", nameLabel: "姓名／公司", namePlaceholder: "請輸入", nameHint: "將顯示於合約乙方簽署欄", emailLabel: "電子郵件", emailHint: "簽署完成通知與正式版 PDF 會寄到這裡", signatureLabel: "親筆簽名",
+  previewAria: "合約預覽", draftPdf: "下載草稿 PDF", collapse: "收合", expand: "展開全文", detailsAria: "簽署資料", nameLabel: "姓名／公司", namePlaceholder: "請輸入", nameHint: "將顯示於合約乙方簽署欄", nameHintPartyA: "將顯示於合約甲方簽署欄", emailLabel: "電子郵件", emailHint: "簽署完成通知與正式版 PDF 會寄到這裡", signatureLabel: "親筆簽名",
   sheetTitle: "親筆簽名", sheetDescription: "用手指在框內簽名；建議將手機橫放，字會比較好寫", sheetPortraitHint: "橫放手機可獲得更大簽名區", sheetCancel: "取消", sheetClear: "清除", sheetConfirm: "確定使用這個簽名", canvasSuffix: "畫布",
 } as const;
 
@@ -30,7 +30,7 @@ const en: { [K in keyof typeof zh]: string } = {
   successStampFirst: "Signing", successStampSecond: "complete", successHeading: "Both parties have signed the contract", successCopy: "The final PDF has been attached to the completion email sent to both parties. You can also download it here or use this link later.", sentTo: "Sent to ", generatingPdf: "Generating PDF…", downloadPdf: "Download PDF", pdfHint: "Generating the PDF may take a few seconds", openBrowser: "Open in browser", home: "Home", contractNumber: "Contract #", signedAt: "Signed at ",
   signing: "Signing…", signNow: "Sign contract", irrevocable: "Submission completes the signature and cannot be withdrawn", signFirst: "Add your handwritten signature to submit",
   fullContract: "Full contract · About ", readingMinutes: " min read", preview: "Contract preview · ", clauseCount: " clauses · ", lawCount: " legal references",
-  previewAria: "Contract preview", draftPdf: "Download draft PDF", collapse: "Collapse", expand: "Expand full text", detailsAria: "Signing details", nameLabel: "Name / company", namePlaceholder: "Enter a name", nameHint: "Shown in Party B's signature field", emailLabel: "Email", emailHint: "The signing confirmation and final PDF will be sent here", signatureLabel: "Handwritten signature",
+  previewAria: "Contract preview", draftPdf: "Download draft PDF", collapse: "Collapse", expand: "Expand full text", detailsAria: "Signing details", nameLabel: "Name / company", namePlaceholder: "Enter a name", nameHint: "Shown in Party B's signature field", nameHintPartyA: "Shown in Party A's signature field", emailLabel: "Email", emailHint: "The signing confirmation and final PDF will be sent here", signatureLabel: "Handwritten signature",
   sheetTitle: "Handwritten signature", sheetDescription: "Sign with your finger inside the box. Turn your phone sideways for more space.", sheetPortraitHint: "Turn your phone sideways for a larger signing area", sheetCancel: "Cancel", sheetClear: "Clear", sheetConfirm: "Use this signature", canvasSuffix: " canvas",
 };
 
