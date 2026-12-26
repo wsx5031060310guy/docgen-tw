@@ -1,12 +1,34 @@
 // 建立合約時填的內容只留在這個分頁。人名、證號、地址都是虛構的。
 import { readFileSync } from "node:fs";
-import { afterEach, describe, expect, it, vi } from "vitest";
+import { act, createElement } from "react";
+import { createRoot, type Root } from "react-dom/client";
+import { afterEach, beforeEach, describe, expect, it, vi } from "vitest";
+import NewContractPage from "@/app/contracts/new/page";
 import {
   applyPrefill, clearSavedForm, hasLink, newForm, openForm, parseForm, readFormUrl, readSavedForm, saveForm, selectTemplate, serializeForm,
   type FormState,
 } from "@/lib/contract-form-draft";
 import { contractNewStrings } from "@/lib/i18n/pages/contract-new";
 import { TEMPLATES, getTemplate, type Values } from "@/lib/templates";
+
+// 頁面流程測試用：子元件換成空的，只留下頁面交給它們的 props。
+const page = vi.hoisted(() => ({ search: "", props: {} as Record<string, Record<string, unknown>> }));
+vi.mock("next/navigation", () => {
+  const router = { push: () => {} };
+  return { useRouter: () => router, usePathname: () => "/contracts/new", useSearchParams: () => new URLSearchParams(page.search) };
+});
+const stub = vi.hoisted(() => (name: string) => () => ({ [name]: (props: Record<string, unknown>) => { page.props[name] = props; return null; } }));
+vi.mock("@/components/TopNav", stub("TopNav"));
+vi.mock("@/components/Stepper", stub("Stepper"));
+vi.mock("@/components/Icon", stub("Icon"));
+vi.mock("@/components/ContractPreview", stub("ContractPreview"));
+vi.mock("@/components/SignaturePad", stub("SignaturePad"));
+vi.mock("@/components/RiskCheckPanel", stub("RiskCheckPanel"));
+vi.mock("@/components/BillingBanner", stub("BillingBanner"));
+vi.mock("@/components/ContractTemplatePicker", stub("ContractTemplatePicker"));
+vi.mock("@/components/ContractFormFields", stub("ContractFormFields"));
+vi.mock("@/components/ContractComplete", stub("ContractComplete"));
+vi.mock("@/components/AiContractBox", stub("AiContractBox"));
 
 const LENDER = "王測試";
 const BORROWER = "李虛構";
@@ -250,4 +272,147 @@ it("說明文字：能記住時寫只留在分頁、關掉清除；不能記住�
   expect(en.draftStatusTab).toMatch(/this tab only.*close/);
   expect(zh.draftStatus).toBe("草稿僅保留於目前頁面");
   expect(en.draftStatus).toBe("Your draft is kept only on this page");
+});
+
+/** 專案沒有 DOM 套件；這裡只做 React 掛載頁面需要的最小節點。 */
+class FakeNode {
+  childNodes: FakeNode[] = [];
+  parentNode: FakeNode | null = null;
+  style = { setProperty() {} };
+  namespaceURI = "http://www.w3.org/1999/xhtml";
+  nodeName: string;
+  tagName: string;
+  constructor(public nodeType: number, name: string, public ownerDocument: unknown, public nodeValue = "") {
+    this.nodeName = this.tagName = name.toUpperCase();
+  }
+  get firstChild(): FakeNode | null { return this.childNodes[0] ?? null; }
+  get lastChild(): FakeNode | null { return this.childNodes.at(-1) ?? null; }
+  get text(): string { return this.nodeValue + this.childNodes.map((node) => node.text).join(""); }
+  set textContent(value: string) { this.childNodes = []; this.nodeValue = value; }
+  insertBefore(node: FakeNode, before: FakeNode | null) {
+    node.parentNode?.removeChild(node);
+    this.childNodes.splice(before ? this.childNodes.indexOf(before) : this.childNodes.length, 0, node);
+    node.parentNode = this;
+    return node;
+  }
+  appendChild(node: FakeNode) { return this.insertBefore(node, null); }
+  removeChild(node: FakeNode) { this.childNodes = this.childNodes.filter((child) => child !== node); node.parentNode = null; return node; }
+  setAttribute() {}
+  removeAttribute() {}
+  addEventListener() {}
+  removeEventListener() {}
+  find(match: (node: FakeNode) => boolean): FakeNode | undefined {
+    if (match(this)) return this;
+    for (const child of this.childNodes) { const hit = child.find(match); if (hit) return hit; }
+  }
+}
+
+describe("頁面流程", () => {
+  const DRAFT = "draft=d1&t=k1";
+  const zh = contractNewStrings["zh-Hant"];
+  let storage: ReturnType<typeof fakeStorage>;
+  let container: FakeNode;
+  let root: Root;
+  let posts: Record<string, unknown>[];
+  let answerDraft: (result: Response | Error) => Promise<void>;
+  let postResult: () => Promise<Response>;
+
+  beforeEach(() => {
+    storage = fakeStorage();
+    posts = [];
+    page.props = {};
+    const doc = Object.assign(new FakeNode(9, "#document", null), {
+      createElement: (name: string) => new FakeNode(1, name, doc),
+      createTextNode: (text: string) => new FakeNode(3, "#text", doc, text),
+      getElementById: () => null, activeElement: null, defaultView: null as unknown,
+    });
+    container = new FakeNode(1, "div", doc);
+    const win = { document: doc, sessionStorage: storage, confirm: () => true, addEventListener() {}, removeEventListener() {}, HTMLIFrameElement: class {}, event: undefined };
+    doc.defaultView = win;
+    vi.stubGlobal("window", win);
+    vi.stubGlobal("document", doc);
+    vi.stubGlobal("requestAnimationFrame", () => 0);
+    vi.stubGlobal("IS_REACT_ACT_ENVIRONMENT", true);
+    postResult = async () => Response.json({ id: "c1" }, { status: 201 });
+    vi.stubGlobal("fetch", (input: string, init?: RequestInit) => {
+      if (input === "/api/contracts") { posts.push(JSON.parse(String(init?.body))); return postResult(); }
+      return new Promise<Response>((resolve, reject) => {
+        answerDraft = async (result) => { await act(async () => { if (result instanceof Error) reject(result); else resolve(result); }); };
+      });
+    });
+  });
+  afterEach(async () => { await act(async () => root.unmount()); vi.unstubAllGlobals(); });
+
+  const open = async (state: FormState, step: number, search = "") => {
+    page.search = search;
+    storage.setItem("docgen:contract-form", save(state, step, url(search).source));
+    root = createRoot(container as unknown as Element);
+    await act(async () => root.render(createElement(NewContractPage)));
+  };
+  const click = async (label: string) => {
+    const button = container.find((node) => node.nodeName === "BUTTON" && node.text === label)!;
+    const key = Object.keys(button).find((name) => name.startsWith("__reactProps$"))!;
+    // 不等 onClick 的 promise，才能測送出途中的狀況。
+    await act(async () => { void (button as unknown as Record<string, { onClick: () => unknown }>)[key].onClick(); });
+  };
+  const linked = () => applyPrefill(newForm("nda"), "nda", { ...defaultsOf("nda"), party_a_name: LENDER, party_b_name: BORROWER, purpose: "測試合作" }, url(DRAFT).link);
+  const signAndSubmit = async () => {
+    await click(zh.nextSign);
+    await act(async () => (page.props.SignaturePad.onChange as (value: string) => void)("data:image/png;base64,QUFB"));
+    await click(zh.submit);
+  };
+  const draftOk = () => Response.json({ templateId: "nda", values: {} });
+
+  it("還原草稿後確認還沒回來就送出，仍附上草稿識別碼", async () => {
+    await open(linked(), 2, DRAFT);
+    await signAndSubmit();
+    expect(posts).toHaveLength(1);
+    expect(posts[0]).toMatchObject({ draftId: "d1", draftToken: "k1" });
+  });
+
+  it("送出途中才回來的「已使用」不會讓重試少掉識別碼", async () => {
+    let finish!: (response: Response) => void;
+    postResult = () => new Promise((resolve) => { finish = resolve; });
+    await open(linked(), 2, DRAFT);
+    await signAndSubmit();
+    await answerDraft(new Response("{}", { status: 410 }));
+    await act(async () => finish(Response.json({ error: "x" }, { status: 500 })));
+    await click(zh.submit);
+    expect(posts).toHaveLength(2);
+    expect(posts[1]).toMatchObject({ draftId: "d1", draftToken: "k1" });
+  });
+
+  it.each([
+    ["確認可用", draftOk, true], ["連線失敗", () => new Error("offline"), true], ["伺服器錯誤", () => new Response("{}", { status: 500 }), true],
+    ["已使用", () => new Response("{}", { status: 410 }), false], ["不存在或過期", () => new Response("{}", { status: 404 }), false],
+  ])("還原草稿後%s：送出時是否附上識別碼", async (_name, answer, attached) => {
+    await open(linked(), 2, DRAFT);
+    await answerDraft(answer());
+    await signAndSubmit();
+    expect(posts).toHaveLength(1);
+    expect("draftId" in posts[0]).toBe(attached);
+  });
+
+  it("清空重填之後，晚到的確認不會再把識別碼加回來", async () => {
+    await open(linked(), 2, DRAFT);
+    await click(zh.clearForm);
+    await answerDraft(draftOk());
+    for (const [id, value] of Object.entries({ party_a_name: LENDER, party_b_name: BORROWER, purpose: "另一件事" })) {
+      await act(async () => (page.props.ContractFormFields.onChange as (id: string, value: string) => void)(id, value));
+    }
+    await signAndSubmit();
+    expect(posts).toHaveLength(1);
+    expect(posts[0]).not.toHaveProperty("draftId");
+  });
+
+  it("AI 還在處理時清空重填，晚到的結果只帶入 AI 內容，舊資料不會復活", async () => {
+    await open(type(selectTemplate(filled("loan", LOAN), "nda"), { purpose: "舊的合作" }), 1);
+    const onDraft = page.props.AiContractBox.onDraft as (draft: unknown) => void;
+    await click(zh.clearForm);
+    await act(async () => onDraft({ templateId: "freelance", values: { party_b_name: "陳設計" }, missing: [] }));
+    expect(page.props.ContractFormFields.values).toEqual({ ...defaultsOf("freelance"), party_b_name: "陳設計" });
+    const raw = [...storage.data.values()].join();
+    expect(raw).toContain("陳設計");
+    for (const old of [LENDER, BORROWER, "300000", "舊的合作"]) expect(raw).not.toContain(old);
+  });
 });

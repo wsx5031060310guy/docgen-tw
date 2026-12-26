@@ -85,6 +85,10 @@ function NewInner({ locale, onRestart }: { locale: Locale; onRestart: () => void
     setSource(opened.source);
     setRestored(opened.restored);
     setNeedsPrefill(opened.needsPrefill);
+    // 還原的內容來自這個草稿連結：馬上附上識別碼，確認還沒回來就送出也算在草稿擁有者名下。
+    if (draftParam && draftTokenParam && !opened.needsPrefill && hasLink(opened.state, url.link)) {
+      setSourceDraft({ id: draftParam, token: draftTokenParam });
+    }
   }
 
   const form = useMemo<FormState>(() => ({ templateId: tpl.id, values, ...stash }), [tpl.id, values, stash]);
@@ -159,23 +163,25 @@ function NewInner({ locale, onRestart }: { locale: Locale; onRestart: () => void
           `/api/contract-drafts/${encodeURIComponent(draftParam)}?t=${encodeURIComponent(draftTokenParam)}`,
         );
         if (cancelled) return;
-        if (response.status === 410) {
-          failLinkPrefill(t.draftUsed);
+        if (response.status === 410 || response.status === 404) {
+          // 送出中或已建立時，「已使用」可能就是這次送出造成的，以送出的結果為準。
+          if (created.current || submitInFlight.current) return;
+          setSourceDraft(null);
+          failLinkPrefill(response.status === 410 ? t.draftUsed : t.draftInvalid);
           return;
         }
         if (!response.ok) throw new Error(`HTTP ${response.status}`);
         const data = await response.json() as { templateId: string; values: Values };
         if (cancelled || created.current || submitInFlight.current) return;
-        if (!needsPrefill) {
-          // 重新整理：內容照存檔，只確認草稿仍可用，送出時才能一起標成已使用。
-          if (hasLink(latestForm.current, url.link)) setSourceDraft({ id: draftParam, token: draftTokenParam });
-          return;
-        }
+        // 重新整理：內容照存檔，草稿也確認仍可用。
+        if (!needsPrefill) return;
         applyLinkPrefill(data.templateId, data.values || {});
         setSourceDraft({ id: draftParam, token: draftTokenParam });
         setPrefillBanner(t.draftPrefill);
       } catch {
         if (cancelled) return;
+        // 連線失敗不代表草稿失效：還原的內容照舊附上識別碼，送出時由伺服器判斷。
+        if (!needsPrefill && hasLink(latestForm.current, url.link)) return;
         failLinkPrefill(t.draftInvalid);
       }
     })();
@@ -354,7 +360,8 @@ function NewInner({ locale, onRestart }: { locale: Locale; onRestart: () => void
                   onDraft={(draft) => {
                     if (!draft.templateId) return;
                     const draftTemplate = getTemplate(draft.templateId);
-                    showForm(applyPrefill(form, draft.templateId, draft.values));
+                    // 等 AI 回應時表單可能已經清空或改過，要用現在的內容，不是按下按鈕當時的。
+                    showForm(applyPrefill(latestForm.current, draft.templateId, draft.values));
                     markEdited(draft.templateId, draft.values);
                     setPrefillFailed(false);
                     setPrefillBanner(
