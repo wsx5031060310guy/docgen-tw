@@ -62,9 +62,10 @@ function safeDate(d?: Date): Date {
 }
 
 // 看得懂西元與民國的 Y/M/D、Y-M-D、Y年M月D日；看不懂或不存在的日期回 undefined，不猜。
+// 兩位數年份只收 32～99（當民國年）；31 以下可能是日／月開頭的寫法，不猜。
 function parseDateLoose(raw: unknown): Date | undefined {
   const m = toHalfWidth(raw).match(
-    /(?<!\d)(1\d{2}|(?:19|20)\d{2})\s*[/.年-]\s*(\d{1,2})\s*[/.月-]\s*(\d{1,2})(?!\d)/,
+    /(?<!\d)(3[2-9]|[4-9]\d|1\d{2}|(?:19|20)\d{2})\s*[/.年-]\s*(\d{1,2})\s*[/.月-]\s*(\d{1,2})(?!\d)/,
   );
   if (!m) return undefined;
   const y = Number(m[1]) < 1900 ? Number(m[1]) + 1911 : Number(m[1]); // 民國 → 西元
@@ -158,10 +159,14 @@ export function parsePaymentTermsToMilestones(input: ParseInput): ParsedMileston
   // If we found percents at all, return them sorted by date.
   if (milestones.length > 0) {
     milestones.sort((a, b) => a.dueDate.getTime() - b.dueDate.getTime());
-    // 剛好 100% 時，最後一筆吸收四捨五入的差額，各期加總等於總額。
+    // 剛好 100% 時，最後一筆吸收四捨五入的差額，各期加總等於總額；
+    // 每期不超過剩下的錢，總額很小時才不會把最後一筆扣成負數。
     if (total != null && Math.abs(totalPct - 100) < 1e-6) {
-      const others = milestones.slice(0, -1).reduce((acc, m) => acc + (m.amount ?? 0), 0);
-      milestones[milestones.length - 1].amount = total - others;
+      let remaining = total;
+      milestones.forEach((m, i) => {
+        m.amount = i === milestones.length - 1 ? remaining : Math.min(m.amount ?? 0, remaining);
+        remaining -= m.amount;
+      });
     }
     return milestones;
   }

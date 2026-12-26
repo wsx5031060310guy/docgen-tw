@@ -54,6 +54,18 @@ describe("承攬合約分期", () => {
     expect(sum(decimals)).toBe(100001);
   });
 
+  it("總額很小時不會出現負數，加總仍等於總額", () => {
+    const milestones = "簽約25%、開工25%、期中25%、驗收25%";
+    expect(amounts(freelance({ amount: "2", milestones }))).toEqual([1, 1, 0, 0]);
+    for (let total = 1; total <= 50; total++) {
+      for (const text of [milestones, "簽約 10%、開工 35%、期中 35%、完成 15%、驗收 5%"]) {
+        const list = amounts(freelance({ amount: String(total), milestones: text }));
+        expect(list.every((a) => a != null && a >= 0)).toBe(true);
+        expect(sum(list)).toBe(total);
+      }
+    }
+  });
+
   it("加起來 80% 時照百分比算，不多出一筆", () => {
     expect(amounts(freelance({ milestones: "簽約 30%、驗收 50%" }))).toEqual([36000, 60000]);
   });
@@ -87,7 +99,15 @@ describe("日期寫法", () => {
     expect(rows(freelance({ sign_date: deadline, deadline: "", milestones: "簽約 100%" }))[0][2]).toBe("2027-03-31");
   });
 
-  it.each(["2 月 30 日", "2027/02/30", "2027年2月30日", "2027/13/01", "5", "", "31/3/27", "03/31/2027"])(
+  it.each([
+    ["99/01/10", "99/03/31"], ["99-01-10", "99-03-31"], ["民國99年1月10日", "民國 99 年 3 月 31 日"],
+  ])("兩位數民國年「%s」「%s」讀得到", (sign_date, deadline) => {
+    expect(rows(freelance({ sign_date, deadline, milestones: "簽約 50%、驗收 50%" }))).toEqual([
+      ["簽約款 50%", 60000, "2010-01-10"], ["尾款 50%", 60000, "2010-03-31"],
+    ]);
+  });
+
+  it.each(["99/02/30", "2 月 30 日", "2027/02/30", "2027年2月30日", "2027/13/01", "5", "", "31/3/27", "03/31/2027"])(
     "「%s」當作沒有日期",
     (deadline) => {
       const [only, ...rest] = parseMilestonesFromValues(freelance({ deadline, milestones: "" }));
