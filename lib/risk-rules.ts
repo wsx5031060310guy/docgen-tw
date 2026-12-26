@@ -155,17 +155,42 @@ export function minWageOn(date: Date): (typeof MIN_WAGES)[number] {
   return MIN_WAGES.find((w) => w.from <= day) ?? MIN_WAGES[MIN_WAGES.length - 1];
 }
 
+// 找出文字裡的日期（西元或民國，半形數字），day 為 YYYY-MM-DD。不存在的日期（2027/2/30）略過。
+const DATE = /(?<!\d)((?:19|20)\d{2}|1\d{2}|[4-9]\d)[ \t]*[/.年-][ \t]*(\d{1,2})[ \t]*[/.月-][ \t]*(\d{1,2})(?!\d)(?:[ \t]*[日號])?/g;
+export function findDates(text: string): { day: string; start: number; end: number }[] {
+  return [...text.matchAll(DATE)].flatMap((m) => {
+    const year = Number(m[1]) < 1900 ? Number(m[1]) + 1911 : Number(m[1]);
+    const date = new Date(Date.UTC(year, Number(m[2]) - 1, Number(m[3])));
+    if (date.getUTCMonth() !== Number(m[2]) - 1 || date.getUTCDate() !== Number(m[3])) return [];
+    return [{ day: date.toISOString().slice(0, 10), start: m.index, end: m.index + m[0].length }];
+  });
+}
+
+// 今天與到職日（取最早的一個）兩者較晚那天的標準。只有因為到職日才換成較新的標準時，才有 note。
+export function minWageForStart(startDays: string[]): { standard: (typeof MIN_WAGES)[number]; note?: string } {
+  const today = minWageOn(new Date());
+  if (startDays.length === 0) return { standard: today };
+  const day = startDays.reduce((a, b) => (b < a ? b : a));
+  const standard = minWageOn(new Date(`${day}T00:00:00+08:00`));
+  if (standard.from <= today.from) return { standard: today };
+  return { standard, note: `到職日 ${day.split("-").map(Number).join("/")} 適用 ${standard.from} 起的標準，` };
+}
+
 const ruleEmploySalaryFloor: Rule = ({ templateId, values }) => {
   if (templateId !== "employ") return null;
   const salary = num(values.salary);
   if (salary == null) return null;
-  const MIN_WAGE = minWageOn(new Date()).monthly;
+  const startDays = findDates(String(values.start_date ?? "").normalize("NFKC")).map((d) => d.day);
+  const { standard, note } = minWageForStart(startDays);
+  const MIN_WAGE = standard.monthly;
   if (salary < MIN_WAGE) {
     return {
       id: "employ-below-min-wage",
       level: "red",
       title: `月薪 NT$${salary.toLocaleString()} 低於基本工資`,
-      detail: `勞動部公告之基本工資為月薪 NT$${MIN_WAGE.toLocaleString()}（請以最新公告為準）。低於基本工資之約定無效。`,
+      detail: note
+        ? `${note}月薪 NT$${MIN_WAGE.toLocaleString()}。請以最新公告為準；低於基本工資之約定無效。`
+        : `勞動部公告之基本工資為月薪 NT$${MIN_WAGE.toLocaleString()}（請以最新公告為準）。低於基本工資之約定無效。`,
       legalBasis: ["勞基法 §21"],
       suggestion: `調至 NT$${MIN_WAGE.toLocaleString()} 以上；部分工時應換算最低時薪。`,
       referLawyer: true,
