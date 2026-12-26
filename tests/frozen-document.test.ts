@@ -160,11 +160,11 @@ describe("印建立當時存下的文字", () => {
     expect(html).not.toContain("壹拾萬零伍拾");
   });
 
-  it("標題與條名也印存下的；範本沒有的條號不顯示法條標籤", async () => {
+  it("標題與條名也印存下的；條號或條名跟範本不同就不顯示法條標籤", async () => {
     const c = await create("loan", { amount: "100000" });
     const { title, clauses, footer } = buildContractDocument("loan", c.values);
     const stored = [
-      ...clauses.map((clause) => ({ ...clause, title: `舊${clause.title}` })),
+      ...clauses.map((clause) => ({ ...clause, title: `舊${clause.title}`, ref: [] })),
       { n: clauses.length + 1, title: "舊條款", body: "今天的範本沒有這一條。", ref: [] },
     ];
     c.content = [`舊${title}`, ...stored.map((s) => `第 ${s.n} 條  ${s.title}\n${s.body}`), footer].join("\n\n");

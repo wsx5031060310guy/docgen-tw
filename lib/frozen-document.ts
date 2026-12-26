@@ -92,7 +92,7 @@ export function frozenDocument(
   if (!split) return { title: content.trim().split("\n")[0].trim(), clauses: [], raw: content };
   return {
     title: split.title,
-    // 存下的全文沒有法條標籤，用今天範本同條號的；沒有同條號就不顯示。
-    clauses: split.clauses.map((c) => ({ ...c, ref: today?.clauses.find((t) => t.n === c.n)?.ref ?? [] })),
+    // 存下的全文沒有法條標籤，用今天範本同條號、同標題的；範本插過條文或改過標題就不顯示，免得標到別條的法條。
+    clauses: split.clauses.map((c) => ({ ...c, ref: today?.clauses.find((t) => t.n === c.n && t.title === c.title)?.ref ?? [] })),
   };
 }
