@@ -47,12 +47,14 @@ function parseNumber(raw: string): number | null {
   return Number.isFinite(value) ? value : null;
 }
 
-// Full-width → half-width, drop spaces (except between two letters/digits) and thousands separators.
+// Full-width → half-width, drop spaces (except between two letters/digits) and thousands separators,
+// and write 「.2%」 as 「0.2%」 so the point is not lost.
 function normalize(text: string): string {
   return text
     .normalize("NFKC")
     .replace(/(?<![0-9A-Za-z])[^\S\r\n]+|[^\S\r\n]+(?![0-9A-Za-z])/g, "")
-    .replace(/(?<!\d)\d{1,3}(?:,\d{3})+(?!\d)/g, (m) => m.replace(/,/g, ""));
+    .replace(/(?<!\d)\d{1,3}(?:,\d{3})+(?!\d)/g, (m) => m.replace(/,/g, ""))
+    .replace(/(?<![\d.])\.(?=\d+%)/g, "0.");
 }
 
 interface NumberHit {
@@ -92,10 +94,16 @@ const lastClause = (s: string) => s.split(/[,()]/).pop() ?? "";
 const CAP_BEFORE = /(?:超過|逾(?!期)|高於|大於|上限|最高)[^者並且但日天月年期元款,()]{0,15}$/;
 const CAP_AFTER = /^(?:之|的|為|作為|法定|最高){0,3}(?:上限|以下|以內|為限|為度)/;
 
+// 「月息 2 分」 is 2%; 「2 分之 1」 is a fraction.
+const findFen = (s: string) => findNumbers(s).filter((h) => /^分(?!之)/.test(s.slice(h.end, h.end + 2)));
+// 「利息每月 2%」 is 「月息 2%」.
+const MONTHLY_INTEREST = new RegExp(`利息每月(?=[\\d${NUMERAL_CHARS}])`, "g");
+
 function findLoanRate(sentences: string[]): { rate: number; monthly?: number } | null {
   let best: { rate: number; monthly?: number } | null = null;
-  for (const s of sentences) {
-    for (const p of findPercents(s)) {
+  for (const sentence of sentences) {
+    const s = sentence.replace(MONTHLY_INTEREST, "月息");
+    for (const p of [...findPercents(s), ...findFen(s)]) {
       const before = textBefore(s, p.start).split(",").pop() ?? "";
       const m = before.match(/^(.*)(年利率|年息|月利率|月息)([^%]{0,20})$/);
       if (!m || /分之|違約金|罰款|費/.test(m[3])) continue;
@@ -130,7 +138,8 @@ function isPenaltyPercent(clauses: string[], after: string): boolean {
 
 function findDailyPenalty(sentences: string[]): number | null {
   let best: number | null = null;
-  for (const s of sentences) {
+  for (const sentence of sentences) {
+    const s = sentence.replace(/計罰/g, "計付違約金");
     if (!/違約金|罰款/.test(s)) continue;
     let prevEnd = 0;
     for (const p of findPercents(s, true)) {
