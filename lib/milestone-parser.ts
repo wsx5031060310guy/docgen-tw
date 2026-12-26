@@ -61,12 +61,14 @@ function safeDate(d?: Date): Date {
   return new Date();
 }
 
+// 年月日；兩位數年份的規則見 parseDateLoose。
+const DATE_REGEX =
+  /(?<!\d)(3[2-9]|[4-9]\d|1\d{2}|(?:19|20)\d{2})\s*[/.年-]\s*(\d{1,2})\s*[/.月-]\s*(\d{1,2})(?!\d)/;
+
 // 看得懂西元與民國的 Y/M/D、Y-M-D、Y年M月D日；看不懂或不存在的日期回 undefined，不猜。
 // 兩位數年份只收 32～99（當民國年）；31 以下可能是日／月開頭的寫法，不猜。
-function parseDateLoose(raw: unknown): Date | undefined {
-  const m = toHalfWidth(raw).match(
-    /(?<!\d)(3[2-9]|[4-9]\d|1\d{2}|(?:19|20)\d{2})\s*[/.年-]\s*(\d{1,2})\s*[/.月-]\s*(\d{1,2})(?!\d)/,
-  );
+export function parseDateLoose(raw: unknown): Date | undefined {
+  const m = toHalfWidth(raw).match(DATE_REGEX);
   if (!m) return undefined;
   const y = Number(m[1]) < 1900 ? Number(m[1]) + 1911 : Number(m[1]); // 民國 → 西元
   const month = Number(m[2]) - 1;
@@ -74,9 +76,19 @@ function parseDateLoose(raw: unknown): Date | undefined {
   return d.getMonth() === month && d.getDate() === Number(m[3]) ? d : undefined;
 }
 
+// 期間「起 - 迄」「起至迄」「自起至迄止」；只寫一個日期時當作起日。
+// 有不存在的日期、超過兩個日期、或結束日早於起日時當作讀不懂。
+export function parseTermDates(raw: unknown): { start: Date; end?: Date } | undefined {
+  const [start, end, ...rest] = [...toHalfWidth(raw).matchAll(new RegExp(DATE_REGEX, "g"))].map((m) =>
+    parseDateLoose(m[0]) ?? null,
+  );
+  if (!start || end === null || rest.length > 0 || (end && end < start)) return undefined;
+  return { start, end };
+}
+
 // 伺服器跑在 UTC，沒有簽約日時要用臺灣的今天。
-function todayInTaipei(): Date {
-  const taipei = new Date(Date.now() + 8 * 3600000);
+export function todayInTaipei(now: Date = new Date()): Date {
+  const taipei = new Date(now.getTime() + 8 * 3600000);
   return new Date(taipei.getUTCFullYear(), taipei.getUTCMonth(), taipei.getUTCDate());
 }
 
@@ -208,12 +220,15 @@ export function parseMilestonesFromValues(
   }
 
   if (rent != null) {
+    // 起租日晚於簽約日時，從起租日開始算第 1 期。
+    const termStart = parseTermDates(values.term)?.start;
+    const from = termStart && termStart > signDate ? termStart : signDate;
     return [
       {
         kind: "PAYMENT",
         title: "第 1 期租金",
         amount: parseAmount(rent),
-        dueDate: new Date(y, signDate.getDate() <= 5 ? m : m + 1, 5),
+        dueDate: new Date(from.getFullYear(), from.getMonth() + (from.getDate() <= 5 ? 0 : 1), 5),
         note: "合約寫每月 5 日前給付，這裡只排第 1 期",
       },
     ];
@@ -250,6 +265,23 @@ export function parseMilestonesFromValues(
         title: "第 1 期還款",
         dueDate: new Date(y, m + 1, Math.min(day, lastDay)),
         note: `每月 ${day} 日還款，${term}金額請自行填寫`,
+      },
+    ];
+  }
+
+  // 委任（只有這份範本有 task、fee）：報酬在事務處理完畢後給付，用委任期間最後一天。
+  const termEnd = (values.task ?? values.fee) != null ? parseTermDates(values.term)?.end : undefined;
+  if (termEnd && termEnd >= signDate) {
+    return [
+      {
+        kind: "PAYMENT",
+        title: "報酬款",
+        amount: parseAmount(values.fee),
+        dueDate: termEnd,
+        // 報酬留空時條文寫「報酬由雙方另行約定」，沒有寫處理完畢後給付。
+        note: String(values.fee ?? "").trim()
+          ? "合約寫事務處理完畢後給付，先排在委任期間最後一天"
+          : "合約沒有寫付款日，先排在委任期間最後一天，請自行調整",
       },
     ];
   }
