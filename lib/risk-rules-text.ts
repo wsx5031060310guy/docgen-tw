@@ -368,6 +368,24 @@ const CLOCK_RANGE = `(?:${CLOCK}|\\d{1,2})起?[至到迄~–—-](?:翌日|隔�
 const CLOCK_TOTAL = new RegExp(
   `每[日天][^,()每]{0,14}?${CLOCK_RANGE}(?:[及、與和,]${CLOCK_RANGE}){0,2}[^,()\\d]{0,4}?[,(]?(?:每[日天])?(?:共計?|合計|總計|計)[為約]?([\\d.${NUMERAL_CHARS}]{1,8})個?小時`, "g",
 );
+const CLOCK_VALUE = new RegExp(`(\\d{1,2}|[一二三四五六七八九十]{1,3})(?:[:時點](?:(半)|(\\d{1,2}|[一二三四五六七八九十]{1,3}))?)?`);
+function clockHours(text: string): number {
+  const [, hour, half, minutes] = text.match(CLOCK_VALUE) ?? [];
+  return (parseNumber(hour ?? "") ?? 0) + (half ? 0.5 : (parseNumber(minutes ?? "") ?? 0) / 60);
+}
+
+// 「9 時至 12 時及 13 時至 19 時共 9 小時」: the periods add up to the total, so the lunch between them is already out.
+// Two shifts (「9 時至 18 時、13 時至 22 時，共 9 小時」) don't add up.
+function sumsSeparatePeriods(clocks: string, total: number): boolean {
+  const lengths = [...clocks.matchAll(new RegExp(CLOCK_RANGE, "g"))].map(([range]) => {
+    const [from, to] = range.split(/[至到迄~–—-]/).map(clockHours);
+    let hours = to - from;
+    while (hours <= 0) hours += 12;
+    return hours;
+  });
+  return lengths.length > 1 && Math.abs(lengths.reduce((a, b) => a + b, 0) - total) < 0.01;
+}
+
 const REST_LENGTH = new RegExp(
   `${REST}[為共計約:]?([\\d.${NUMERAL_CHARS}]{1,8})(個?小時|分鐘)|([\\d.${NUMERAL_CHARS}]{1,8})(個?小時|分鐘)[之的]?${REST}`, "g",
 );
@@ -423,7 +441,7 @@ function findDailyHours(sentences: string[]): number | null {
         return ",";
       }
       if (/^[之的]?(?:加班|延長)|(?:[含括]|連同|計入)[^,()]{0,6}(?:加班|延長)|其中.{0,20}(?:加班|延長|正常工)/.test(after)) return ",";
-      const rest = restAfterTotal(`${after},${(sentences[i + 1] ?? "").slice(0, WINDOW)}`);
+      const rest = sumsSeparatePeriods(match, value) ? 0 : restAfterTotal(`${after},${(sentences[i + 1] ?? "").slice(0, WINDOW)}`);
       if (rest !== null && (best === null || value - rest > best)) best = round(value - rest);
       return ",";
     }).replace(REST_EXCLUDED, "");
