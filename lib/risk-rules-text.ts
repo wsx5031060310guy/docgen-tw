@@ -278,8 +278,8 @@ const LATE_DAY_FINE = new RegExp(
 
 const DAILY_RATE = new RegExp(DAILY_TERM);
 
-// 「逾期一日罰總價 1%，僅罰一次」 is not charged per day.
-const ONE_TIME = /[僅只][^,]{0,4}一次|一次性|一次為限|以一次計|[不非未](?:得|再)?(?:按日|逐日|每日)|[不未](?:得|再|予)?(?:連續|重複|累計|累積)/;
+// 「逾期一日罰總價 1%，僅罰一次」 is not charged per day; 「不得累計超過總價 20%」 only caps the sum.
+const ONE_TIME = /[僅只][^,]{0,4}一次|一次性|一次為限|以一次計|[不非未](?:得|再)?(?:按日|逐日|每日)|[不未](?:得|再|予)?(?:連續|重複|累計|累積)(?![^,]{0,6}(?:超過|逾|高於|達))/;
 
 function findDailyPenalty(sentences: string[]): number | null {
   let best: number | null = null;
@@ -384,11 +384,15 @@ function restAfterTotal(text: string): number | null {
   if (!new RegExp(REST).test(tail) || REST_ALREADY_OUT.test(tail)) return 0;
   if (/每[^,]{0,6}小時|繼續工作|至少/.test(tail)) return null; // 「每工作四小時休息 30 分鐘」
   let total: number | null = null;
+  let previous = { hours: 0, end: 0 };
   for (const m of tail.matchAll(REST_LENGTH)) {
     const amount = parseNumber(m[1] ?? m[3]);
     if (amount === null) return null;
     const hours = (m[2] ?? m[4]) === "分鐘" ? amount / 60 : amount;
-    total = (total ?? 0) + (hours > LONGEST_BREAK ? 0 : hours);
+    // 「午休 1 小時（休息時間 60 分鐘）」 states the same break twice.
+    const restated = hours === previous.hours && /^\([^()]*$/.test(tail.slice(previous.end, m.index));
+    previous = { hours, end: m.index + m[0].length };
+    if (!restated) total = (total ?? 0) + (hours > LONGEST_BREAK ? 0 : hours);
   }
   return total;
 }
@@ -442,6 +446,10 @@ const BASE_PAY = /底薪|本薪/;
 const ALLOWANCE = /津貼|加給|全勤|獎金/;
 // 「月薪 28,000 元，另有全勤獎金」: regular allowances count towards the minimum wage.
 const EXTRA_ALLOWANCE = /^[^。;\n]{0,4}(?:另|外加|加上|再加)[^。;\n]{0,12}(?:津貼|加給|全勤)/;
+// 「月薪 25,000 元，另有伙食津貼 1,000 元。」: one allowance with its amount, so the total is known.
+const KNOWN_ALLOWANCE = new RegExp(
+  `^[^。;\\n\\d]{0,4}(?:另|外加|加上|再加)[^。;,\\n\\d]{0,12}(?:津貼|加給|全勤(?:獎金)?)(?:每月|[為共計:])*${TWD}${AMOUNT}[元圓]整?(?=$|[。;\\n])`,
+);
 
 interface Wage {
   amount: number;
@@ -464,7 +472,13 @@ function findWages(s: string, pattern: RegExp, min: number): Wage[] {
     if (wage <= 0 || (!hasUnit && (wage < min || !/^(?:$|[,()。;、\/\s])/.test(after)))) continue;
     // 「底薪 25,000 元，另給全勤與加給」: the total is not known.
     if ((BASE_PAY.test(s.slice(Math.max(0, m.index - 10), end)) || /^\((?:底薪|本薪)\)/.test(after)) && ALLOWANCE.test(s.slice(Math.max(0, m.index - WINDOW), end + 2 * WINDOW))) continue;
-    if (EXTRA_ALLOWANCE.test(s.slice(end, end + 2 * WINDOW))) continue;
+    const extra = s.slice(end, end + 2 * WINDOW);
+    if (EXTRA_ALLOWANCE.test(extra)) {
+      const known = KNOWN_ALLOWANCE.exec(extra);
+      const allowance = known && parseNumber(known[1]);
+      if (allowance === null) continue;
+      wage += allowance;
+    }
     wages.push({ amount: wage, start: m.index, end });
   }
   return wages;
@@ -539,10 +553,6 @@ function hasForeignCourt(fullText: string): boolean {
     .some((f) => f.id === "foreign-jurisdiction");
 }
 
-// Current wording of 民法 §205. The shared rule in risk-rules.ts still carries the pre-2021 wording
-// (「無請求權」), which tests/i18n-contract-new-dynamic.test.ts pins character by character.
-const LOAN_OVER_CAP_DETAIL = "民法第 205 條規定，約定利率超過週年 16% 者，超過部分之約定無效。";
-
 // Feed numbers found in the text to the existing structured rules. fullText stays empty
 // so the keyword rules don't run again.
 function runExtractedRules(sentences: string[]): RiskFinding[] {
@@ -556,7 +566,7 @@ function runExtractedRules(sentences: string[]): RiskFinding[] {
     findings.push(
       ...check("loan", { rate: String(loan.rate) }).map((f) => ({
         ...f,
-        detail: (f.id === "loan-rate-over-16" ? LOAN_OVER_CAP_DETAIL : f.detail) + note,
+        detail: f.detail + note,
       })),
     );
   }

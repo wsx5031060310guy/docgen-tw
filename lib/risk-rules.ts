@@ -48,7 +48,7 @@ const ruleLoanRateCap: Rule = ({ templateId, values }) => {
       id: "loan-rate-over-16",
       level: "red",
       title: `年利率 ${rate}% 超過民法 §205 上限`,
-      detail: "民法第 205 條規定，約定利率不得超過年息 16%。超過部分債權人對於超過部分之利息，無請求權。",
+      detail: "民法第 205 條規定，約定利率超過週年 16% 者，超過部分之約定無效。",
       legalBasis: ["民法 §205"],
       suggestion: "超過 16% 部分之約定無效，請調降至 16% 以下；也不得以折扣、手續費或其他方法另外取利（民法 §206）。",
       referLawyer: true,

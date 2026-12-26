@@ -20,7 +20,7 @@ const CASES: { id: string; input: Partial<RiskCheckInput>; title: string; detail
   {
     id: "loan-rate-over-16", input: { templateId: "loan", values: { rate: "18.5" } },
     title: "年利率 18.5% 超過民法 §205 上限",
-    detail: "民法第 205 條規定，約定利率不得超過年息 16%。超過部分債權人對於超過部分之利息，無請求權。",
+    detail: "民法第 205 條規定，約定利率超過週年 16% 者，超過部分之約定無效。",
     en: ["18.5%"],
   },
   {
