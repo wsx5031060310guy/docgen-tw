@@ -71,7 +71,8 @@ export function ContractTemplatePicker({
               return (
                 <div className="dg-template-legal__item" key={code}>
                   <h3 className="dg-template-legal__item-title">{legal?.title || code}</h3>
-                  {legal && <p className="dg-template-legal__item-copy">{legal.body}</p>}
+                  {legal && <p className="dg-template-legal__item-copy" style={{ whiteSpace: "pre-line" }}>{legal.body}</p>}
+                  {legal?.note && <p className="dg-template-legal__item-copy">{legal.note[locale === "en" ? "en" : "zh"]}</p>}
                 </div>
               );
             })}
