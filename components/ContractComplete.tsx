@@ -6,6 +6,7 @@ import { AttachToCaseModal } from "./AttachToCaseModal";
 import { ContractPreview } from "./ContractPreview";
 import { Icon } from "./Icon";
 import { LegalDisclaimer } from "./LegalDisclaimer";
+import { byParty, creatorPartyOf } from "@/lib/contract-party";
 import type { Template, Values } from "@/lib/templates";
 import { DEFAULT_LOCALE, type Locale } from "@/lib/i18n/dict";
 import { pathForLocale } from "@/lib/i18n/locale-shared";
@@ -25,6 +26,7 @@ export function ContractComplete({
 }: {
   template: Template;
   values: Values;
+  /** 建立者的簽名；顯示在哪一方由 values 決定。 */
   sigA: string;
   contractId: string | null;
   recipientUrl: string | null;
@@ -33,6 +35,11 @@ export function ContractComplete({
   locale?: Locale;
 }) {
   const t = contractNewStrings[locale];
+  const creator = creatorPartyOf(values, template.singleParty);
+  const copy = creator === "b"
+    ? { recipient: t.completeRecipientB, noRecipient: t.completeNoRecipientB, link: t.completeRecipientLinkB, noLink: t.completeNoLinkB, copyLink: t.completeCopyB }
+    : { recipient: t.completeRecipient, noRecipient: t.completeNoRecipient, link: t.completeRecipientLink, noLink: t.completeNoLink, copyLink: t.completeCopy };
+  const signature = byParty(creator, sigA, "");
   const [showAttach, setShowAttach] = useState(false);
   const [copyState, setCopyState] = useState<CopyState>("idle");
   const pdfUrl = contractId && signingToken
@@ -62,19 +69,19 @@ export function ContractComplete({
             {template.singleParty
               ? template.id === "cert-mail" ? t.completeCertMail : t.completeSingle
               : recipientUrl
-              ? t.completeRecipient
-              : t.completeNoRecipient}
+              ? copy.recipient
+              : copy.noRecipient}
           </p>
         </header>
 
         {!template.singleParty && (recipientUrl ? (
           <section className="card dg-card-compact dg-complete-share" aria-labelledby="complete-share-title">
-            <h2 className="dg-complete-card-title" id="complete-share-title">{t.completeRecipientLink}</h2>
+            <h2 className="dg-complete-card-title" id="complete-share-title">{copy.link}</h2>
             <code>{recipientUrl}</code>
           </section>
         ) : (
           <div className="dg-notice dg-notice--warning" role="status">
-            {t.completeNoLink}
+            {copy.noLink}
           </div>
         ))}
 
@@ -92,7 +99,7 @@ export function ContractComplete({
 
           {!template.singleParty && (
             <button className="btn btn-ghost" type="button" onClick={copyRecipientUrl} disabled={!recipientUrl}>
-              <Icon name="copy" size={14} />{t.completeCopy}
+              <Icon name="copy" size={14} />{copy.copyLink}
             </button>
           )}
           {copyState === "success" && (
@@ -137,7 +144,8 @@ export function ContractComplete({
           locale={locale}
           template={template}
           values={values}
-          sigA={sigA}
+          sigA={signature.a}
+          sigB={signature.b}
           scale={0.92}
         />
       </section>

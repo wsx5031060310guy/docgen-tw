@@ -10,6 +10,7 @@ import { SignTopBar } from "@/components/SignTopBar";
 import { Stepper } from "@/components/Stepper";
 import { isValidEmail } from "@/lib/email";
 import type { SignFetchData } from "@/lib/sign-fetch";
+import { byParty, creatorPartyOf } from "@/lib/contract-party";
 import { contractTitle, getTemplate, TEMPLATES } from "@/lib/templates";
 import { DEFAULT_LOCALE, type Locale } from "@/lib/i18n/dict";
 import { contractSignStrings, englishSignError } from "@/lib/i18n/pages/contract-sign";
@@ -96,8 +97,14 @@ function SignInner({
 
   const [data] = useState<SignFetchData | SignFetchError>(initial);
   const initialData = "error" in initial ? null : initial;
-  const [sigB, setSigB] = useState("");
-  const [name, setName] = useState(initialData?.recipientName ?? "");
+  // 建立者是乙方時，來簽署的人是甲方。
+  const creator = creatorPartyOf(initialData?.values);
+  const [signerSignature, setSignerSignature] = useState("");
+  const [name, setName] = useState(
+    creator === "b"
+      ? initialData?.recipientName || initialData?.values.party_a_name || ""
+      : initialData?.recipientName ?? "",
+  );
   const [email, setEmail] = useState(initialData?.recipientEmail ?? "");
   const [submitting, setSubmitting] = useState(false);
   const [signed, setSigned] = useState(initialData?.fullySigned === true);
@@ -180,15 +187,17 @@ function SignInner({
   }
 
   const tpl = getTemplate(data.templateId) || TEMPLATES[0];
-  const sigA = data.senderSignatureUrl || "";
-  const senderDisplayName = data.senderName || data.values?.party_a_name || "—";
+  const signature = byParty(creator, data.senderSignatureUrl || "", signerSignature);
+  const senderDisplayName = creator === "b"
+    ? data.values?.party_b_name || "—"
+    : data.senderName || data.values?.party_a_name || "—";
   const title = contractTitle(data.templateId, data.values);
   const clauseCount = tpl.clauses(data.values).length;
   const lawCount = new Set(tpl.clauses(data.values).flatMap((c) => c.ref)).size;
   const hasRecipientEmail = Boolean(data.recipientEmail);
   const nameInvalid = Boolean(err && (err.includes("姓名") || err.includes("公司")));
   const emailInvalid = Boolean(err?.includes("電子郵件"));
-  const formStep = sigB
+  const formStep = signerSignature
     ? 2
     : name.trim() && (hasRecipientEmail || isValidEmail(email))
       ? 1
@@ -197,7 +206,7 @@ function SignInner({
   const currentStep = readDone ? Math.max(formStep, 1) : formStep;
 
   async function submit() {
-    if (!sigB) {
+    if (!signerSignature) {
       setErr("請先在簽名板簽名");
       const reduceMotion = window.matchMedia("(prefers-reduced-motion: reduce)").matches;
       signatureRef.current?.scrollIntoView({ behavior: reduceMotion ? "auto" : "smooth", block: "center" });
@@ -218,7 +227,7 @@ function SignInner({
         headers: { "content-type": "application/json" },
         body: JSON.stringify({
           token,
-          signature: sigB,
+          signature: signerSignature,
           recipientName: name || undefined,
           recipientEmail: recipientEmail || undefined,
         }),
@@ -320,7 +329,7 @@ function SignInner({
   }
 
   const signatureButtonLabel = submitting ? t.signing : t.signNow;
-  const signatureSubmitNote = sigB
+  const signatureSubmitNote = signerSignature
     ? t.irrevocable
     : t.signFirst;
   const documentLabel = tpl.id === "custom"
@@ -368,8 +377,8 @@ function SignInner({
               <ContractPreview
                 template={tpl}
                 values={data.values}
-                sigA={sigA}
-                sigB={sigB}
+                sigA={signature.a}
+                sigB={signature.b}
                 draft={!signed}
                 stamp={false}
                 scale={1}
@@ -399,7 +408,7 @@ function SignInner({
                     value={name}
                     onChange={(event) => setName(event.target.value)}
                   />
-                  <div className="field-help">{t.nameHint}</div>
+                  <div className="field-help">{creator === "b" ? t.nameHintPartyA : t.nameHint}</div>
                 </div>
 
                 <div className="field">
@@ -425,9 +434,9 @@ function SignInner({
                 <SignaturePad
                   label={t.signatureLabel}
                   locale={locale}
-                  value={sigB}
+                  value={signerSignature}
                   onChange={(value) => {
-                    setSigB(value);
+                    setSignerSignature(value);
                     if (value && err === "請先在簽名板簽名") setErr(null);
                   }}
                   height={104}
@@ -447,8 +456,8 @@ function SignInner({
                 <button
                   type="button"
                   className="btn btn-stamp btn-lg dg-sign-submit"
-                  disabled={!sigB || submitting}
-                  aria-disabled={!sigB || submitting}
+                  disabled={!signerSignature || submitting}
+                  aria-disabled={!signerSignature || submitting}
                   onClick={submit}
                 >
                   <Icon name="fileSig" size={15} />
@@ -465,14 +474,14 @@ function SignInner({
 
       <div className="dg-sign-mobile-submit-bar">
         <div className="dg-sign-mobile-submit-inner">
-          <p className={`dg-sign-mobile-status ${sigB ? "is-signed" : "is-pending"}`}>
+          <p className={`dg-sign-mobile-status ${signerSignature ? "is-signed" : "is-pending"}`}>
             {signatureSubmitNote}
           </p>
           <button
             type="button"
             className="btn btn-stamp btn-lg dg-sign-submit"
-            disabled={!sigB || submitting}
-            aria-disabled={!sigB || submitting}
+            disabled={!signerSignature || submitting}
+            aria-disabled={!signerSignature || submitting}
             onClick={submit}
           >
             <Icon name="fileSig" size={15} />

@@ -117,6 +117,8 @@ describe("single-party PDF", () => {
     const text = await pdfText("freelance", { senderSignatureUrl: SIG_A });
     expect(text).toContain("D R A F T");
     expect(text).toContain("狀態：草稿（待乙方簽署）");
+    // 乙方建立並先簽：等的是甲方
+    expect(await pdfText("freelance", { recipientSignatureUrl: SIG_B })).toContain("狀態：草稿（待甲方簽署）");
     expect(text).toContain("立契約書人　王測試（甲方）　·　李虛構（乙方）");
     expect(text).toContain(`簽約日期 ${SIGN_DATE}`);
     const signed = await pdfText("freelance", { senderSignatureUrl: SIG_A, recipientSignatureUrl: SIG_B });
@@ -202,7 +204,7 @@ describe.each<Locale>(["zh-Hant", "en"])("pages in %s", (locale) => {
 
   it.each([
     ["dunning", "甲方（債權人）　王測試", "Party A (Creditor): 王測試", "不需要對方簽名", "the other party does not need to sign"],
-    ["freelance", "甲方（定作人）　王測試", "Party A (Client): 王測試", "這裡簽的是甲方。如果你是乙方，請改由甲方建立合約，對方會收到簽署連結。", "You are signing as Party A here."],
+    ["freelance", "甲方（定作人）　王測試", "Party A (Client): 王測試", "選你是哪一方，在這裡簽名；另一方會收到簽署連結。", "Choose which party you are and sign here."],
   ])("%s needs only one signature in step 3", (id, zhLabel, enLabel, zhHelp, enHelp) => {
     const signed = step3(id, SIG_A);
     expect(signed.match(/dg-signature-field/g)).toHaveLength(1);
@@ -210,7 +212,7 @@ describe.each<Locale>(["zh-Hant", "en"])("pages in %s", (locale) => {
     expect(signed).toContain(locale === "en" ? enHelp : zhHelp);
     expect(submitButton(signed)).not.toContain("disabled");
     expect(submitButton(step3(id, ""))).toContain("disabled");
-    if (locale === "en") expect(signed.replaceAll("王測試", "")).not.toMatch(CJK);
+    if (locale === "en") expect(signed.replaceAll(/王測試|李虛構/g, "")).not.toMatch(CJK);
   });
 
   it("shows a note instead of the invite card for a single-party document", () => {

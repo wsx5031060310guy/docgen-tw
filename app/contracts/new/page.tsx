@@ -12,6 +12,7 @@ import { ContractTemplatePicker } from "@/components/ContractTemplatePicker";
 import { ContractFormFields, type ContractFieldGroups } from "@/components/ContractFormFields";
 import { ContractComplete } from "@/components/ContractComplete";
 import { AiContractBox } from "@/components/AiContractBox";
+import { byParty, creatorPartyOf, withCreatorParty } from "@/lib/contract-party";
 import { TEMPLATES, getTemplate, type Values } from "@/lib/templates";
 import { DEFAULT_LOCALE, type Locale } from "@/lib/i18n/dict";
 import { pathForLocale } from "@/lib/i18n/locale-shared";
@@ -39,7 +40,7 @@ function NewInner({ locale }: { locale: Locale }) {
   const [prefillFailed, setPrefillFailed] = useState(incompleteDraftLink);
   const [errors, setErrors] = useState<Record<string, string>>({});
   const [showLegal, setShowLegal] = useState(false);
-  const [sigA, setSigA] = useState("");
+  const [creatorSignature, setCreatorSignature] = useState("");
   const [submitting, setSubmitting] = useState(false);
   const [submitErr, setSubmitErr] = useState<string | null>(null);
   const [contractId, setContractId] = useState<string | null>(null);
@@ -172,6 +173,12 @@ function NewInner({ locale }: { locale: Locale }) {
     return g;
   }, [tpl]);
 
+  // 「我是哪一方」跟其他欄位一起放在 values，草稿存在哪裡它就跟到哪裡。
+  const creator = creatorPartyOf(values, tpl.singleParty);
+  const creatorName = creator === "b" ? values.party_b_name : values.party_a_name;
+  const recipientName = creator === "b" ? values.party_a_name : values.party_b_name;
+  const signature = byParty(creator, creatorSignature, "");
+
   async function submitToAPI() {
     setSubmitting(true);
     setSubmitErr(null);
@@ -182,8 +189,8 @@ function NewInner({ locale }: { locale: Locale }) {
         body: JSON.stringify({
           templateId: tpl.id,
           values,
-          partyASignature: sigA,
-          recipientName: values.party_b_name,
+          partyASignature: creatorSignature,
+          recipientName,
           ...(sourceDraft ? { draftId: sourceDraft.id, draftToken: sourceDraft.token } : {}),
         }),
       });
@@ -205,7 +212,7 @@ function NewInner({ locale }: { locale: Locale }) {
 
   const proceed = async () => {
     if (step === 2 && !validate()) return;
-    if (step === 3 && !sigA) return;
+    if (step === 3 && !creatorSignature) return;
     if (step === 3) {
       if (submitInFlight.current) return;
       submitInFlight.current = true;
@@ -326,17 +333,47 @@ function NewInner({ locale }: { locale: Locale }) {
                     {tpl.singleParty ? t.step3HelpSingle : t.step3Help}
                   </p>
                 </div>
+                {!tpl.singleParty && (
+                  <fieldset className="dg-newcontract-fieldset" disabled={submitting}>
+                    <legend className="field-label" style={{ marginBottom: 8 }}>{t.iAm}</legend>
+                    <div style={{ display: "grid", gap: 8 }}>
+                      {(["a", "b"] as const).map((party) => (
+                        <label
+                          key={party}
+                          style={{
+                            display: "flex", alignItems: "center", gap: 8, minHeight: 44, padding: "8px 16px",
+                            border: `1px solid var(${creator === party ? "--primary" : "--line"})`, borderRadius: 8,
+                            background: creator === party ? "var(--primary-soft)" : "var(--bg-elev)", cursor: "pointer",
+                          }}
+                        >
+                          <input
+                            type="radio"
+                            name="creator-party"
+                            value={party}
+                            checked={creator === party}
+                            onChange={() => setValues((current) => withCreatorParty(current, party))}
+                            style={{ width: 20, height: 20, flex: "0 0 auto", accentColor: "var(--primary)" }}
+                          />
+                          <span style={{ minWidth: 0, overflowWrap: "anywhere" }}>
+                            {signaturePartyLabel(tpl, party, locale)}{locale === "en" ? ": " : ""}
+                            {(party === "b" ? values.party_b_name : values.party_a_name) || t.nameMissing}
+                          </span>
+                        </label>
+                      ))}
+                    </div>
+                  </fieldset>
+                )}
                 <fieldset className="dg-newcontract-fieldset">
                   <legend className="dg-visually-hidden">{t.signatureLegend}</legend>
                   <SignaturePad
                     locale={locale}
-                    label={`${signaturePartyLabel(tpl, "a", locale)}${locale === "en" ? ": " : "　"}${values.party_a_name || t.nameMissing}`}
-                    value={sigA}
-                    onChange={setSigA}
+                    label={`${signaturePartyLabel(tpl, creator, locale)}${locale === "en" ? ": " : "　"}${creatorName || t.nameMissing}`}
+                    value={creatorSignature}
+                    onChange={setCreatorSignature}
                   />
                 </fieldset>
                 <p className="dg-newcontract-signature-status" role="status" aria-live="polite">
-                  {sigA ? t.signatureDone : t.signaturePending}
+                  {creatorSignature ? t.signatureDone : t.signaturePending}
                 </p>
                 {submitErr && (
                   <div className="dg-notice dg-notice--error dg-newcontract-submit-error" id="contract-submit-error" role="alert">
@@ -363,7 +400,7 @@ function NewInner({ locale }: { locale: Locale }) {
                 <button
                   className="btn btn-primary btn-lg"
                   onClick={proceed}
-                  disabled={(step === 3 && !sigA) || submitting}
+                  disabled={(step === 3 && !creatorSignature) || submitting}
                   aria-busy={submitting || undefined}
                   aria-describedby={step === 3 && submitErr ? "contract-submit-error" : undefined}
                 >
@@ -396,7 +433,7 @@ function NewInner({ locale }: { locale: Locale }) {
                 </span>
               </div>
             </div>
-            <ContractPreview template={tpl} values={values} sigA={sigA} locale={locale} />
+            <ContractPreview template={tpl} values={values} sigA={signature.a} sigB={signature.b} locale={locale} />
           </div>
         </div>
       ) : (
@@ -404,7 +441,7 @@ function NewInner({ locale }: { locale: Locale }) {
           locale={locale}
           template={tpl}
           values={values}
-          sigA={sigA}
+          sigA={creatorSignature}
           contractId={contractId}
           recipientUrl={recipientUrl}
           signingToken={signingToken}
