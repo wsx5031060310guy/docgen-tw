@@ -3,6 +3,7 @@
 import type { ChangeEvent } from "react";
 import { Icon } from "./Icon";
 import type { Template, Values } from "@/lib/templates";
+import { hasPastDateHint, pastDateHint } from "@/lib/past-date-hint";
 import { DEFAULT_LOCALE, type Locale } from "@/lib/i18n/dict";
 import { contractNewStrings } from "@/lib/i18n/pages/contract-new";
 import { getEnglishTemplateField, getEnglishTemplateGroup, getEnglishTemplateOption } from "@/lib/i18n/template-fields-en";
@@ -37,13 +38,15 @@ export function ContractFormFields({
               const inputId = `contract-field-${field.id}`;
               const errorId = `${inputId}-error`;
               const error = errors[field.id];
+              const hintId = `${inputId}-hint`;
+              const hint = pastDateHint(field.id, values[field.id], locale);
               const sharedProps = {
                 id: inputId,
                 value: values[field.id] || "",
                 onChange: (event: ChangeEvent<HTMLInputElement | HTMLTextAreaElement | HTMLSelectElement>) =>
                   onChange(field.id, event.target.value),
                 "aria-invalid": error ? (true as const) : undefined,
-                "aria-describedby": error ? errorId : undefined,
+                "aria-describedby": [error && errorId, hint && hintId].filter(Boolean).join(" ") || undefined,
               };
 
               return (
@@ -83,6 +86,17 @@ export function ContractFormFields({
                   {error && (
                     <span className="field-error" id={errorId}>
                       <Icon name="alert" size={11} />{error}
+                    </span>
+                  )}
+                  {/* 容器先放著，提醒出現時螢幕報讀器才會唸；沒有提醒時不佔版面。 */}
+                  {hasPastDateHint(field.id) && (
+                    <span
+                      className={hint ? "field-help" : "dg-visually-hidden"}
+                      style={hint ? { color: "var(--state-warning-ink)" } : undefined}
+                      id={hintId}
+                      role="status"
+                    >
+                      {hint}
                     </span>
                   )}
                 </div>
