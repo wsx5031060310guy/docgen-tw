@@ -10,6 +10,9 @@ const zh = {
   governingLanguage: "",
   errorHeading: "無法開啟簽署頁", missingToken: "簽署連結缺少 token。請向發送方索取完整連結。", loadFailed: "無法載入合約：", checkLink: "請確認連結是否完整或已過期。", invalidLink: "簽署連結無效，或找不到這份合約。",
   signMissing: "請先在簽名板簽名", emailInvalid: "請填寫有效的電子郵件，簽署完成通知將寄到此信箱", submitFailed: "簽署失敗", pdfFailed: "PDF 下載失敗，請改用「在瀏覽器開啟」。",
+  notSigned: "剛才網路不穩，簽名還沒有送出成功。你的簽名還在，請再按一次『正式簽署』。",
+  statusUnknown: "目前連不上網路，還不確定有沒有簽成功。連上網路後按『重新確認』。",
+  recheck: "重新確認", rechecking: "確認中…",
   successStampFirst: "簽署", successStampSecond: "完成", successHeading: "合約已雙方簽署完成", successCopy: "正式版 PDF 已附在完成通知信寄到雙方信箱；也可在此下載，或日後再開這個連結下載。", sentTo: "已寄至 ", generatingPdf: "產生 PDF 中…", downloadPdf: "下載 PDF", pdfHint: "產生 PDF 約需數秒", openBrowser: "在瀏覽器開啟", home: "回首頁", contractNumber: "合約編號 #", signedAt: "簽署時間 ",
   signing: "簽署中…", signNow: "正式簽署", irrevocable: "送出後即完成簽署，不可撤回", signFirst: "完成親筆簽名後即可送出",
   fullContract: "合約全文 · 約 ", readingMinutes: " 分鐘閱讀", preview: "合約預覽 · ", clauseCount: " 條 · ", lawCount: " 法令依據",
@@ -27,6 +30,9 @@ const en: { [K in keyof typeof zh]: string } = {
   governingLanguage: "The contract is generated in Traditional Chinese, which is the governing language. English text on this page is for reference only.",
   errorHeading: "Can't open the signing page", missingToken: "This signing link is missing a token. Ask the sender for the complete link.", loadFailed: "Unable to load the contract: ", checkLink: "Check whether the link is complete or has expired.", invalidLink: "The signing link is invalid or the contract could not be found.",
   signMissing: "Sign in the signature box first.", emailInvalid: "Enter a valid email address for the signing confirmation.", submitFailed: "Signing failed", pdfFailed: "The PDF download failed. Try opening it in your browser.",
+  notSigned: "The connection was unstable and your signature was not submitted. Your signature is still here. Please press “Sign contract” again.",
+  statusUnknown: "We can't reach the network, so we don't know yet whether your signature went through. Once you're back online, press “Check again”.",
+  recheck: "Check again", rechecking: "Checking…",
   successStampFirst: "Signing", successStampSecond: "complete", successHeading: "Both parties have signed the contract", successCopy: "The final PDF has been attached to the completion email sent to both parties. You can also download it here or use this link later.", sentTo: "Sent to ", generatingPdf: "Generating PDF…", downloadPdf: "Download PDF", pdfHint: "Generating the PDF may take a few seconds", openBrowser: "Open in browser", home: "Home", contractNumber: "Contract #", signedAt: "Signed at ",
   signing: "Signing…", signNow: "Sign contract", irrevocable: "Submission completes the signature and cannot be withdrawn", signFirst: "Add your handwritten signature to submit",
   fullContract: "Full contract · About ", readingMinutes: " min read", preview: "Contract preview · ", clauseCount: " clauses · ", lawCount: " legal references",
@@ -51,4 +57,14 @@ export function englishSignError(error: unknown, status: number): string {
   if (message && Object.prototype.hasOwnProperty.call(knownErrors, message)) return knownErrors[message];
   if (message && !CJK.test(message)) return message;
   return `Signing failed (HTTP ${status}). Please try again.`;
+}
+
+/** 伺服器拒絕簽署時給人看的原因；認不得的文字改用固定說明，不把程式訊息顯示出來。 */
+export function signRejectedText(error: unknown, status: number, locale: Locale): string {
+  const message = typeof error === "string" ? error.trim() : "";
+  if (message === "invalid token or contract") return contractSignStrings[locale].invalidLink;
+  if (locale === "en") {
+    return englishSignError(Object.prototype.hasOwnProperty.call(knownErrors, message) ? message : null, status);
+  }
+  return CJK.test(message) ? message : contractSignStrings[locale].submitFailed;
 }

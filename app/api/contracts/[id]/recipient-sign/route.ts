@@ -5,6 +5,7 @@ import { notifyFullySigned } from "@/lib/notify";
 import { fireUserWebhook } from "@/lib/webhooks";
 import { prisma } from "@/lib/prisma";
 import { isValidEmail } from "@/lib/email";
+import { ALREADY_SIGNED_CODE } from "@/lib/sign-submit";
 
 export const runtime = "nodejs";
 export const maxDuration = 60;
@@ -45,7 +46,7 @@ export async function POST(req: Request, { params }: { params: Promise<{ id: str
   const pending = await findContractByToken(id, body.token);
   if (!pending) return NextResponse.json({ error: "簽署連結無效或已過期" }, { status: 403 });
   if (pending.signingStatus === "FULLY_SIGNED") {
-    return NextResponse.json({ error: "本合約已完成簽署" }, { status: 403 });
+    return NextResponse.json({ error: "本合約已完成簽署", code: ALREADY_SIGNED_CODE }, { status: 403 });
   }
 
   const sig = await persistSignaturePng(`${id}_recipient`, body.signature);
@@ -61,7 +62,14 @@ export async function POST(req: Request, { params }: { params: Promise<{ id: str
   });
 
   if ("error" in result) {
-    return NextResponse.json({ error: result.error }, { status: 403 });
+    // 兩次送出幾乎同時到時，第二次會在這裡才被擋下；看合約狀態決定要不要附代碼。
+    const latest = await findContractByToken(id, body.token);
+    return NextResponse.json(
+      latest?.signingStatus === "FULLY_SIGNED"
+        ? { error: result.error, code: ALREADY_SIGNED_CODE }
+        : { error: result.error },
+      { status: 403 },
+    );
   }
 
   // Completion notification (TTF-backed PDF render + Mailgun) and the user webhook

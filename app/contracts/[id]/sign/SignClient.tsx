@@ -14,6 +14,7 @@ import { byParty, creatorPartyOf } from "@/lib/contract-party";
 import { contractTitle, getTemplate, TEMPLATES } from "@/lib/templates";
 import { DEFAULT_LOCALE, type Locale } from "@/lib/i18n/dict";
 import { contractSignStrings, englishSignError } from "@/lib/i18n/pages/contract-sign";
+import { checkSignStatus, signNotice, submitSignature, type SignOutcome } from "@/lib/sign-submit";
 
 type SignFetchError = { error: string; status: 404 | 400 };
 
@@ -94,6 +95,9 @@ function SignInner({
   const signatureRef = useRef<HTMLDivElement>(null);
   const documentRef = useRef<HTMLElement>(null);
   const documentBodyRef = useRef<HTMLDivElement>(null);
+  const successHeadingRef = useRef<HTMLHeadingElement>(null);
+  const noticeRef = useRef<HTMLDivElement>(null);
+  const busyRef = useRef(false);
 
   const [data] = useState<SignFetchData | SignFetchError>(initial);
   const initialData = "error" in initial ? null : initial;
@@ -106,13 +110,32 @@ function SignInner({
       : initialData?.recipientName ?? "",
   );
   const [email, setEmail] = useState(initialData?.recipientEmail ?? "");
-  const [submitting, setSubmitting] = useState(false);
+  const [busy, setBusy] = useState<"submit" | "recheck" | null>(null);
   const [signed, setSigned] = useState(initialData?.fullySigned === true);
   const [signedAt, setSignedAt] = useState<string | null>(initialData?.recipientSignedAt ?? null);
   const [err, setErr] = useState<string | null>(null);
+  const [canRecheck, setCanRecheck] = useState(false);
   const [documentExpanded, setDocumentExpanded] = useState(false);
   const [pdfDownloading, setPdfDownloading] = useState(false);
   const [pdfDownloadError, setPdfDownloadError] = useState<string | null>(null);
+
+  // 剛從簽署切到完成畫面時，把焦點帶到標題；一打開就是完成狀態時不搶焦點。
+  const openedSigned = initialData?.fullySigned === true;
+  useEffect(() => {
+    const heading = successHeadingRef.current;
+    if (!signed || openedSigned || !heading) return;
+    heading.tabIndex = -1;
+    heading.focus();
+  }, [signed, openedSigned]);
+
+  // 手機的送出按鈕固定在畫面底部，說明可能在畫面外，出現時捲到看得到的位置。
+  useEffect(() => {
+    const notice = noticeRef.current;
+    if (!err || err === t.signMissing || !notice) return;
+    notice.scrollIntoView({ block: "center" });
+    // 按下的按鈕在等待時不能按，焦點會掉；接回說明，鍵盤才能從這裡繼續。
+    if (document.activeElement === document.body) notice.focus({ preventScroll: true });
+  }, [err, t.signMissing]);
 
   useEffect(() => {
     if (signed) {
@@ -196,7 +219,7 @@ function SignInner({
   const lawCount = new Set(tpl.clauses(data.values).flatMap((c) => c.ref)).size;
   const hasRecipientEmail = Boolean(data.recipientEmail);
   const nameInvalid = Boolean(err && (err.includes("姓名") || err.includes("公司")));
-  const emailInvalid = Boolean(err?.includes("電子郵件"));
+  const emailInvalid = Boolean(err && /電子郵件|email address/i.test(err));
   const formStep = signerSignature
     ? 2
     : name.trim() && (hasRecipientEmail || isValidEmail(email))
@@ -207,7 +230,7 @@ function SignInner({
 
   async function submit() {
     if (!signerSignature) {
-      setErr("請先在簽名板簽名");
+      setErr(t.signMissing);
       const reduceMotion = window.matchMedia("(prefers-reduced-motion: reduce)").matches;
       signatureRef.current?.scrollIntoView({ behavior: reduceMotion ? "auto" : "smooth", block: "center" });
       return;
@@ -215,31 +238,42 @@ function SignInner({
 
     const recipientEmail = email.trim();
     if ((!hasRecipientEmail || recipientEmail) && !isValidEmail(recipientEmail)) {
-      setErr("請填寫有效的電子郵件，簽署完成通知將寄到此信箱");
+      setErr(t.emailInvalid);
       return;
     }
 
-    setSubmitting(true);
+    await settle("submit", () => submitSignature({
+      id,
+      token,
+      signature: signerSignature,
+      recipientName: name || undefined,
+      recipientEmail: recipientEmail || undefined,
+    }), recipientEmail);
+  }
+
+  function recheck() {
+    return settle("recheck", () => checkSignStatus({ id, token }), email.trim());
+  }
+
+  // 送出與重新確認共用：同一時間只跑一個，結束後不是切到完成畫面，就是留下說明。
+  async function settle(action: "submit" | "recheck", run: () => Promise<SignOutcome>, usedEmail: string) {
+    if (busyRef.current) return;
+    busyRef.current = true;
+    setBusy(action);
     setErr(null);
     try {
-      const res = await fetch(`/api/contracts/${id}/recipient-sign`, {
-        method: "POST",
-        headers: { "content-type": "application/json" },
-        body: JSON.stringify({
-          token,
-          signature: signerSignature,
-          recipientName: name || undefined,
-          recipientEmail: recipientEmail || undefined,
-        }),
-      });
-      const json = await res.json();
-      if (!res.ok) throw new Error(locale === "en" ? englishSignError(json.error, res.status) : json.error || "簽署失敗");
-      setSignedAt(json.recipientSignedAt ?? null);
-      setSigned(true);
-    } catch (e) {
-      setErr((e as Error).message);
+      const outcome = await run();
+      const notice = signNotice(outcome, locale);
+      if (outcome.kind === "signed") {
+        setSignedAt(outcome.signedAt);
+        setEmail(outcome.recipientEmail === undefined ? usedEmail : outcome.recipientEmail ?? "");
+        setSigned(true);
+      }
+      setErr(notice?.text ?? null);
+      setCanRecheck(notice?.canRecheck ?? false);
     } finally {
-      setSubmitting(false);
+      busyRef.current = false;
+      setBusy(null);
     }
   }
 
@@ -286,7 +320,7 @@ function SignInner({
           <div className="dg-sign-success-icon" aria-hidden="true">
             <span>{t.successStampFirst}<br />{t.successStampSecond}</span>
           </div>
-          <h1>{t.successHeading}</h1>
+          <h1 ref={successHeadingRef}>{t.successHeading}</h1>
           <p className="dg-sign-success-copy">
             {t.successCopy}
           </p>
@@ -328,7 +362,7 @@ function SignInner({
     );
   }
 
-  const signatureButtonLabel = submitting ? t.signing : t.signNow;
+  const signatureButtonLabel = busy === "submit" ? t.signing : t.signNow;
   const signatureSubmitNote = signerSignature
     ? t.irrevocable
     : t.signFirst;
@@ -437,7 +471,7 @@ function SignInner({
                   value={signerSignature}
                   onChange={(value) => {
                     setSignerSignature(value);
-                    if (value && err === "請先在簽名板簽名") setErr(null);
+                    if (value && err === t.signMissing) setErr(null);
                   }}
                   height={104}
                 />
@@ -446,18 +480,30 @@ function SignInner({
               <LegalNotice locale={locale} />
 
               {err && (
-                <div className="field-error dg-sign-error" role="alert">
+                <div ref={noticeRef} tabIndex={-1} className="field-error dg-sign-error" role="alert">
                   <Icon name="alert" size={13} />
-                  {locale === "en" ? (err === "請先在簽名板簽名" ? t.signMissing : err === "請填寫有效的電子郵件，簽署完成通知將寄到此信箱" ? t.emailInvalid : englishSignError(err, 0)) : err}
+                  <span>{err}</span>
                 </div>
+              )}
+
+              {canRecheck && (
+                <button
+                  type="button"
+                  className="btn btn-ghost btn-lg"
+                  style={{ width: "100%", marginTop: 12 }}
+                  disabled={busy !== null}
+                  onClick={recheck}
+                >
+                  {busy === "recheck" ? t.rechecking : t.recheck}
+                </button>
               )}
 
               <div className="dg-sign-cta-section dg-sign-desktop-submit">
                 <button
                   type="button"
                   className="btn btn-stamp btn-lg dg-sign-submit"
-                  disabled={!signerSignature || submitting}
-                  aria-disabled={!signerSignature || submitting}
+                  disabled={!signerSignature || busy !== null}
+                  aria-disabled={!signerSignature || busy !== null}
                   onClick={submit}
                 >
                   <Icon name="fileSig" size={15} />
@@ -480,8 +526,8 @@ function SignInner({
           <button
             type="button"
             className="btn btn-stamp btn-lg dg-sign-submit"
-            disabled={!signerSignature || submitting}
-            aria-disabled={!signerSignature || submitting}
+            disabled={!signerSignature || busy !== null}
+            aria-disabled={!signerSignature || busy !== null}
             onClick={submit}
           >
             <Icon name="fileSig" size={15} />
