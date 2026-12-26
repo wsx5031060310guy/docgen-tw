@@ -9,9 +9,10 @@ import { LegalDisclaimer } from "@/components/LegalDisclaimer";
 import { LawyerReferralCTA } from "@/components/LawyerReferralCTA";
 import { RiskFindingCard, RISK_LEVEL_CLASS, RISK_LEVEL_LABEL } from "@/components/RiskFindingCard";
 import { UIState } from "@/components/UIState";
+import { AiCheckOption, AiCheckResult, ensureAiIdentity } from "@/components/AiCheck";
+import type { LlmResult } from "@/lib/llm-risk";
 import {
   TEXT_MAX_CHARS,
-  aiNotice,
   checkFailureMessage,
   requestCheck,
   shareFailedMessage,
@@ -22,21 +23,10 @@ import type { RiskFinding, RiskLevel } from "@/lib/risk-rules";
 
 const L = "zh-Hant" as const;
 
-type LlmFinding = {
-  source: "llm";
-  level: RiskLevel;
-  title: string;
-  detail: string;
-  suggestion: string;
-  legalBasis: string[];
-  referLawyer: boolean;
-  id: string;
-};
-
 type Result = {
   summary: { level: RiskLevel; reds: number; yellows: number; needsLawyer: boolean; oneliner: string };
   findings: RiskFinding[];
-  llm?: { findings: LlmFinding[]; reason?: string; truncated?: boolean };
+  llm?: LlmResult;
   chars: number;
   shareId?: string;
   shareFailed?: boolean;
@@ -55,7 +45,7 @@ export default function CheckPage() {
   const [result, setResult] = useState<Result | null>(null);
   const [busy, setBusy] = useState(false);
   const [err, setErr] = useState<string | null>(null);
-  const [useLlm, setUseLlm] = useState(true);
+  const [useLlm, setUseLlm] = useState(false);
   const [doShare, setDoShare] = useState(false);
   const [copyState, setCopyState] = useState<"idle" | "success" | "error">("idle");
 
@@ -64,6 +54,7 @@ export default function CheckPage() {
     setCopyState("idle");
     if (!text.trim()) return setErr("請貼上合約文字");
     setBusy(true);
+    if (useLlm) await ensureAiIdentity();
     const r = await requestCheck<Result>({ text, llm: useLlm, share: doShare });
     if (r.ok) setResult(r.data);
     else setErr(checkFailureMessage(L, r.failure, { chars: text.length, usedAi: useLlm }));
@@ -84,7 +75,6 @@ export default function CheckPage() {
 
   const tooLong = text.length > TEXT_MAX_CHARS;
   const problem = tooLong ? tooLongMessage(L, text.length) : err;
-  const aiMessage = aiNotice(L, result?.llm);
   const summaryStyle = result ? RISK_LEVEL_CLASS[result.summary.level] : null;
   const shareUrl = result?.shareId && typeof window !== "undefined"
     ? `${window.location.origin}/shared/check/${result.shareId}`
@@ -131,13 +121,7 @@ export default function CheckPage() {
               </div>
               <fieldset className="dg-check-options">
                 <legend className="dg-visually-hidden">分析選項</legend>
-                <div className="w-full">
-                  <label className="dg-checkbox-row" htmlFor="check-use-llm">
-                    <input id="check-use-llm" type="checkbox" checked={useLlm} onChange={(event) => setUseLlm(event.target.checked)} aria-describedby="check-use-llm-help" />
-                    <span>AI 補充檢查（Gemini 2.5）</span>
-                  </label>
-                  <p id="check-use-llm-help" className="dg-helper">合約文字會送到外部 AI 服務分析。不想送出去，取消勾選，只用本站的規則檢查。</p>
-                </div>
+                <AiCheckOption locale={L} id="check-use-llm" checked={useLlm} onChange={setUseLlm} />
                 <div className="w-full">
                   <label className="dg-checkbox-row" htmlFor="check-create-share">
                     <input id="check-create-share" type="checkbox" checked={doShare} onChange={(event) => setDoShare(event.target.checked)} aria-describedby="check-create-share-help" />
@@ -162,7 +146,6 @@ export default function CheckPage() {
                   {busy && <div className="dg-notice dg-notice--info dg-risk-status" role="status" aria-live="polite"><Icon name="loader" size={14} className="spin" /><span>重新分析中，目前先顯示上次結果。</span></div>}
                   {!busy && problem && <div className="dg-notice dg-notice--warning dg-risk-status" role="status"><Icon name="alert" size={14} /><span>{staleResultMessage(L)}</span></div>}
                   {result.shareFailed && <div className="dg-notice dg-notice--error dg-risk-status" role="alert"><Icon name="alert" size={14} /><span>{shareFailedMessage(L)}</span></div>}
-                  {aiMessage && <div className="dg-notice dg-notice--warning dg-risk-status" role="status"><Icon name="alert" size={14} /><span>{aiMessage}</span></div>}
                   <div className={`dg-notice dg-notice--${summaryStyle.notice} dg-risk-summary`}>
                     <div className="dg-risk-summary__header">
                       <Icon name={summaryStyle.icon} size={16} />
@@ -176,12 +159,7 @@ export default function CheckPage() {
                   ) : (
                     <div className="dg-notice dg-notice--success dg-risk-status" role="status"><Icon name="checkCircle" size={14} /><span>未偵測到規則式紅旗。仍建議重要交易由律師審閱。</span></div>
                   )}
-                  {result.llm && result.llm.findings.length > 0 && (
-                    <section className="dg-stack" aria-labelledby="ai-findings-title">
-                      <h2 id="ai-findings-title" className="dg-eyebrow dg-check-ai-heading"><Icon name="sparkles" size={12} />AI 補充發現</h2>
-                      <div className="dg-risk-findings">{result.llm.findings.map((finding) => <RiskFindingCard key={finding.id} finding={finding} source="ai" />)}</div>
-                    </section>
-                  )}
+                  <AiCheckResult locale={L} llm={result.llm} chars={result.chars} />
                   {result.shareId && (
                     <section className="card dg-card-compact dg-check-share" aria-labelledby="share-result-title">
                       <h2 id="share-result-title" className="dg-subsection-title dg-check-card-heading"><Icon name="copy" size={12} />分享連結（30 天有效）</h2>
@@ -218,7 +196,7 @@ export default function CheckPage() {
           <h2 id="check-rules-title" className="dg-section-title dg-check-section-title">本工具會檢查哪些常見地雷</h2>
           <div className="dg-check-rules">
             {[
-              { t: "年利率超過民法 §205 上限 16%", d: "民間借貸常踩雷；超過部分無請求權。" },
+              { t: "年利率超過民法 §205 上限 16%", d: "民間借貸常踩雷；超過部分之約定無效。" },
               { t: "違約金 > 0.5% / 日（年化 180%）", d: "法院依 §252 酌減，徒勞無功。" },
               { t: "保密期間永久 / 無限期", d: "違反比例原則部分無效。" },
               { t: "甲方得隨時終止", d: "可能屬定型化契約顯失公平。" },

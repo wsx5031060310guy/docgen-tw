@@ -6,6 +6,10 @@ const zh = {
   loading: "載入中…",
   title: "建立新合約",
   draftStatus: "草稿僅保留於目前頁面",
+  draftStatusTab: "填寫內容只留在這個分頁，關掉就清除",
+  restored: "已帶回你剛剛在這個分頁填的內容；簽名不會保留，需要重簽。",
+  clearForm: "清空重填",
+  clearConfirm: "要清空這個分頁填過的所有內容嗎？清掉後無法復原。",
   stepTemplate: "選模板", stepDetails: "填資訊", stepSign: "簽名", stepDone: "完成",
   step1Title: "步驟 1 · 選擇合約類型",
   step1Help: "不同類型適用不同民法章節，選錯不影響，後面隨時可換。",
@@ -49,6 +53,10 @@ const zh = {
 const en: { [K in keyof typeof zh]: string } = {
   governingLanguage: "The contract is generated in Traditional Chinese, which is the governing language. English text on this page is for reference only.",
   loading: "Loading…", title: "Create a New Contract", draftStatus: "Your draft is kept only on this page",
+  draftStatusTab: "Kept in this tab only; cleared when you close it",
+  restored: "We brought back what you just entered in this tab. Signatures are not kept, so you will need to sign again.",
+  clearForm: "Clear and start over",
+  clearConfirm: "Clear everything you entered in this tab? This cannot be undone.",
   stepTemplate: "Template", stepDetails: "Details", stepSign: "Sign", stepDone: "Done",
   step1Title: "Step 1 · Choose a contract type", step1Help: "Each type follows different Civil Code provisions. You can change the type at any time.",
   step2Title: "Step 2 · Enter details", step2HelpBefore: "The preview updates as you type. Empty fields appear as dotted lines; ", step2HelpBold: "numbers are converted to formal Chinese numerals", step2HelpAfter: ".",
@@ -94,7 +102,7 @@ export function signaturePartyLabel(template: Pick<Template, "id" | "partyRoles"
 
 // Risk responses remain unchanged on the wire. Translate their display copy by stable rule id.
 export const riskFindingEnglish: Record<string, { title: string; detail: string; suggestion: string }> = {
-  "loan-rate-over-16": { title: "Annual interest rate of {rate}% exceeds the Civil Code §205 limit", detail: "Civil Code §205 limits agreed annual interest to 16%. The lender cannot claim interest above that limit.", suggestion: "Reduce the rate to 16% or less. If fees push the effective cost higher, seek legal advice on the arrangement." },
+  "loan-rate-over-16": { title: "Annual interest rate of {rate}% exceeds the Civil Code §205 limit", detail: "Under Civil Code §205, any agreed interest above 16% a year is void for the part over 16%.", suggestion: "Reduce the rate to 16% or less. If fees push the effective cost higher, seek legal advice on the arrangement." },
   "loan-rate-high": { title: "Annual interest rate of {rate}% is high (close to the §205 cap)", detail: "Although below the §205 cap, interest above 10% may be challenged as excessive; §206 also restricts prepaid interest.", suggestion: "Consider a rate below 10% and state the calculation method clearly." },
   "penalty-rate-high": { title: "Late-delivery penalty of {rate}% per day (over 180% a year)", detail: "A daily penalty above 0.5% may be reduced by a court under Civil Code §252. Common rates are 0.1%–0.3% per day.", suggestion: "Consider 0.1%–0.3% per day and cap the total penalty at 20% of the fee." },
   "nda-term-unlimited": { title: "Confidentiality term is unlimited or excessive", detail: "A decades-long or perpetual obligation may be partly unenforceable and difficult to prove in practice.", suggestion: "Consider 3–5 years, or up to 10 years for customer lists and technical know-how." },

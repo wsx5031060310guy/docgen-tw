@@ -85,7 +85,7 @@ export default async function SharedCheckPage({ params }: { params: Promise<{ id
   prisma.sharedCheck.update({ where: { id }, data: { views: { increment: 1 } } }).catch(() => undefined);
 
   const summary = row.summary as unknown as Summary;
-  const findings = row.findings as unknown as RiskFinding[];
+  const findings = row.findings as unknown as (RiskFinding & { source?: "llm" })[];
   const summaryStyle = RISK_LEVEL_CLASS[summary.level];
 
   return (
@@ -115,7 +115,10 @@ export default async function SharedCheckPage({ params }: { params: Promise<{ id
           {findings.length === 0 ? (
             <div className="dg-notice dg-notice--success dg-risk-status" role="status"><Icon name="checkCircle" size={14} /><span>未偵測到規則式紅旗。仍建議重要交易由律師審閱。</span></div>
           ) : (
-            <div className="dg-risk-findings">{findings.map((finding, index) => <RiskFindingCard key={finding.id || index} finding={finding} />)}</div>
+            <div className="dg-risk-findings">{findings.map((finding, index) => <RiskFindingCard key={finding.id || index} finding={finding} source={finding.source === "llm" ? "ai" : undefined} />)}</div>
+          )}
+          {findings.some((finding) => finding.source === "llm") && (
+            <p className="dg-helper">標示「AI」的項目由 AI 產生，可能有誤；引用的條文請自行查證。</p>
           )}
         </section>
 

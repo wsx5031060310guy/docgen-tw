@@ -2,7 +2,6 @@
 import { renderToStaticMarkup } from "react-dom/server";
 import { afterEach, beforeEach, describe, expect, it, vi } from "vitest";
 import {
-  aiNotice,
   checkFailureMessage,
   formatTaipeiDate,
   formatTaipeiDateTime,
@@ -43,10 +42,6 @@ const post = (body: unknown, from = `10.0.0.${++ip}`) =>
     headers: { "content-type": "application/json", "x-forwarded-for": from },
     body: JSON.stringify(body),
   }));
-
-const aiReply = (content: string) =>
-  vi.fn(async () => Response.json({ choices: [{ message: { content } }] }));
-const FINDING = JSON.stringify([{ title: "付款期限不明", detail: "沒有寫付款日。", level: "yellow" }]);
 
 let logged: ReturnType<typeof vi.spyOn>;
 beforeEach(() => {
@@ -145,7 +140,6 @@ describe("檢查失敗的說明", () => {
 
   it("英文提醒沒有中文字", () => {
     const en = [
-      aiNotice("en", { findings: [], reason: "x" }), aiNotice("en", { findings: [], truncated: true }),
       shareFailedMessage("en"), staleResultMessage("en"),
     ];
     for (const message of en) expect(message).toMatch(/^[\x20-\x7e]+$/);
@@ -153,21 +147,6 @@ describe("檢查失敗的說明", () => {
 });
 
 describe("接口新增的欄位", () => {
-  it.each([[20_001, true], [20_000, undefined]])("貼 %d 字，AI 截短標示是 %s", async (length, truncated) => {
-    vi.stubEnv("OPENROUTER_API_KEY", "fake-key");
-    const ai = aiReply(FINDING);
-    vi.stubGlobal("fetch", ai);
-    const res = await post({ text: "虛".repeat(length), llm: true });
-    const body = await res.json();
-    expect(res.status).toBe(200);
-    expect(body.llm.findings).toHaveLength(1);
-    expect(body.llm.truncated).toBe(truncated);
-    const sent = JSON.stringify((ai.mock.calls as unknown[][])[0]);
-    expect(sent.match(/虛/g)).toHaveLength(20_000);
-    expect(aiNotice("zh-Hant", body.llm)).toBe(
-      truncated ? "AI 只看了前 20,000 字，後面的內容只做了規則檢查" : null);
-  });
-
   it("勾分享但沒有資料庫：標明沒有成功，原本的欄位都在", async () => {
     const text = "虛構合約，總價 5,000,000 元";
     const res = await post({ text, share: true });
@@ -219,43 +198,6 @@ describe("接口新增的欄位", () => {
     expect(limited.status).toBe(429);
     expect(body.error).toBe("rate limited (5/min per IP)");
     expect(limited.headers.get("retry-after")).toBe(String(body.retryAfter));
-  });
-});
-
-describe("AI 沒有完成", () => {
-  const NOT_DONE = "AI 補充檢查這次沒有完成，下面只有本站規則檢查的結果";
-
-  it.each([
-    ["沒有設定", "", vi.fn(), "OPENROUTER_API_KEY not configured"],
-    ["服務回錯誤，內容夾帶合約", "fake-key", vi.fn(async () => new Response(SECRET, { status: 429 })), "openrouter 429"],
-    ["逾時", "fake-key", vi.fn(async () => { throw new DOMException(SECRET, "AbortError"); }), "timeout"],
-    ["回一般文字", "fake-key", aiReply(`${SECRET}沒有問題`), "could not parse"],
-    ["回壞掉的陣列", "fake-key", aiReply(`[${SECRET}]`), "parse failed"],
-    ["回物件", "fake-key", aiReply(`{"a":"${SECRET}"}`), "not a JSON array"],
-    ["每一筆都缺欄位", "fake-key", aiReply(`[{"title":"${SECRET}"}]`), "missing title or detail"],
-  ])("%s：只說沒有完成，原因只進伺服器紀錄", async (_name, key, ai, cause) => {
-    vi.stubEnv("OPENROUTER_API_KEY", key);
-    vi.stubGlobal("fetch", ai);
-    const res = await post({ text: SECRET, llm: true });
-    const body = await res.json();
-    expect(res.status).toBe(200);
-    expect(body.llm.findings).toEqual([]);
-    expect(body.llm.reason).toBeTypeOf("string");
-    expect(body.llm.reason).not.toMatch(INTERNAL);
-    expect(aiNotice("zh-Hant", body.llm)).toBe(NOT_DONE);
-    expect(aiNotice("zh-Hant", body.llm)).not.toMatch(/OPENROUTER|JSON|HTTP/);
-    const log = JSON.stringify(logged.mock.calls);
-    expect(log).toContain(cause);
-    expect(log).not.toContain(SECRET);
-  });
-
-  it("AI 看完沒有新發現，不算沒完成", async () => {
-    vi.stubEnv("OPENROUTER_API_KEY", "fake-key");
-    vi.stubGlobal("fetch", aiReply("[]"));
-    const body = await (await post({ text: SECRET, llm: true })).json();
-    expect(body.llm).toEqual({ findings: [] });
-    expect(aiNotice("zh-Hant", body.llm)).toBeNull();
-    expect(logged).not.toHaveBeenCalled();
   });
 });
 

@@ -5,8 +5,6 @@ import type { Locale } from "./i18n/dict";
 
 /** 一次最多可以檢查的字數（接口與畫面共用）。 */
 export const TEXT_MAX_CHARS = 50_000;
-/** AI 補充檢查一次最多讀的字數，超過的部分只做規則檢查。 */
-export const AI_MAX_CHARS = 20_000;
 
 export type CheckFailure =
   | { kind: "network" }
@@ -104,25 +102,6 @@ export async function requestCheck<T>(
       retryAfter: retrySeconds(data?.retryAfter, response.headers.get("retry-after")),
     },
   };
-}
-
-/** AI 補充檢查沒有完成，或只讀了前面一段時的提醒；正常完成回 null。 */
-export function aiNotice(
-  locale: Locale,
-  llm: { findings: unknown[]; reason?: string; truncated?: boolean } | undefined,
-): string | null {
-  const en = locale === "en";
-  if (llm?.reason && llm.findings.length === 0) {
-    return en
-      ? "The AI check didn't finish this time. The results below come from our rule-based check only."
-      : "AI 補充檢查這次沒有完成，下面只有本站規則檢查的結果";
-  }
-  if (llm?.truncated) {
-    return en
-      ? `The AI only read the first ${num(AI_MAX_CHARS)} characters. The rest was covered by the rule-based check only.`
-      : `AI 只看了前 ${num(AI_MAX_CHARS)} 字，後面的內容只做了規則檢查`;
-  }
-  return null;
 }
 
 export function shareFailedMessage(locale: Locale): string {

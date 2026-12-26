@@ -1,10 +1,10 @@
 // Risk rules that work on raw contract text (no template id, no structured values).
 // Used by /check (paste-your-contract) tool. Re-uses the rules from risk-rules.ts:
-// keyword rules run on the text as-is, and the loan-rate / penalty / work-hours rules
+// keyword rules run on the text as-is, and the loan-rate / penalty / work-hours / wage rules
 // run on numbers extracted from the text. Adds a few text-only heuristics
 // (amount >= 1M, lacking 管轄法院, etc.).
 
-import { runRiskCheck, type RiskFinding, summarizeRisk } from "./risk-rules";
+import { minWageOn, runRiskCheck, type RiskFinding, summarizeRisk } from "./risk-rules";
 
 const DIGITS: Record<string, number> = {
   零: 0, 〇: 0, "○": 0, 一: 1, 壹: 1, 二: 2, 貳: 2, 兩: 2, 三: 3, 參: 3, 叁: 3, 四: 4, 肆: 4,
@@ -73,13 +73,17 @@ function findNumbers(s: string): NumberHit[] {
 }
 
 const round = (n: number) => Number(n.toFixed(4)); // 1.1 * 12 → 13.2
+const denoise = (n: number) => Number(n.toFixed(10)); // a daily rate is multiplied by 365 later, so keep its digits
 
-// 36%、百分之36、百分之三十六; `permille` also accepts 千分之五 (= 0.5%).
-function findPercents(s: string, permille = false): NumberHit[] {
+// 36%、百分之36、百分之三十六、千分之五 (= 0.5%)、萬分之五 (= 0.05%)、十萬分之五十 (= 0.05%); 「三分之一」 is no percentage.
+const DENOMINATOR = new RegExp(`([\\d${NUMERAL_CHARS}]+)分之$`);
+function findPercents(s: string): NumberHit[] {
   return findNumbers(s).flatMap((h) => {
-    const prefix = s.slice(Math.max(0, h.start - 3), h.start);
-    if (prefix === "百分之") return [{ ...h, start: h.start - 3 }];
-    if (permille && prefix === "千分之") return [{ ...h, value: round(h.value / 10), start: h.start - 3 }];
+    const over = s.slice(Math.max(0, h.start - 10), h.start).match(DENOMINATOR);
+    if (over) {
+      const denominator = parseNumber(over[1]) ?? parseNumber(`一${over[1]}`) ?? 0;
+      return denominator >= 100 ? [{ ...h, value: denoise((h.value * 100) / denominator), start: h.start - over[0].length }] : [];
+    }
     return s[h.end] === "%" ? [{ ...h, end: h.end + 1 }] : [];
   });
 }
@@ -97,8 +101,6 @@ const CAP_AFTER = /^(?:之|的|為|作為|法定|最高){0,3}(?:上限|以下|�
 
 // 「月息 2 分」 is 2%; 「2 分之 1」 is a fraction and 「30 分鐘」「30 分內」 a deadline.
 const findFen = (s: string) => findNumbers(s).filter((h) => /^分(?![之鐘內前])/.test(s.slice(h.end, h.end + 2)));
-// 「利息每月 2%」 is 「月息 2%」.
-const MONTHLY_INTEREST = new RegExp(`利息每月(?=[\\d${NUMERAL_CHARS}])`, "g");
 
 // Does the text between 「年利率」 and a percentage lead up to the rate itself (「約定為」「按本金」),
 // or to something else (「另議（首期應償還本金 20%」)?
@@ -112,18 +114,138 @@ function leadsToRate(between: string): boolean {
   return !OTHER_THAN_RATE.test(s) && LEADS_TO_RATE.test(s);
 }
 
-function findLoanRate(sentences: string[]): { rate: number; monthly?: number } | null {
-  let best: { rate: number; monthly?: number } | null = null;
+// 「撥款日利率 2%」「1 月 5 日利率」 is the rate on a date, not a daily rate.
+const DATE_BEFORE = "\\d一二三四五六七八九十當今本該同次前期";
+const DAILY_TERM = `(?<![${DATE_BEFORE}])日息|(?<![${DATE_BEFORE}準約起訖算到交屋效立訂放撥還付])日利[率息]|每天利[率息]`;
+const RATE_TERM = new RegExp(
+  `^(.*)(年利率|年息|月利率|月息|每個?月(?:應付|應繳|應支付)?[之的]?利息|(?<![${DATE_BEFORE}上])月利息|${DAILY_TERM})([^%]{0,20})$`,
+);
+const ORIGINAL_TERM = /^[年月](?:利率|息)$/;
+
+// 「每月（支付）（本金）3%」: what may stand between the period and the percentage.
+const PRINCIPAL = "(?:原|未償還?|未還|剩餘|尚欠)?[之的]?(?:借款|貸款)?(?:本金|總?金額|總額)";
+const PERIOD_TO_RATE = `(?:[\\d一二三四五六七八九十]{1,3}日)?(?:以?前)?[應須需]?(支付|給付|繳付|繳納|計付|計收|收取|付|收)?[按依以為]?(${PRINCIPAL})?[之的]?`;
+// 「利率：月 3%」「利息每月 2%」
+const INTEREST_THEN_PERIOD = new RegExp(`^(.*)(?<!年)(?:利率|利息)(?:約定|應)?[為是以依:(]{0,3}(按?每個?|按)?([月日天])\\)?${PERIOD_TO_RATE}$`);
+// 「每月支付本金 3% 之利息」
+const PERIOD_THEN_RATE = new RegExp(`^(.*)(每個?|按)([月日天])${PERIOD_TO_RATE}$`);
+const INTEREST_AFTER = /^(?:之|的|計[算付收]|作為|為)?(?:借款)?利息|^計息/;
+
+// 「每萬元日息 20 元」「每萬元每日 20 元」「每百元日息 5 分」, and 「日息每萬元 20 元」.
+const AMOUNT = `([\\d.${NUMERAL_CHARS}]{1,12})`;
+const TWD = "(?:新[臺台]幣|NT\\$)?";
+const PER_PRINCIPAL = new RegExp(
+  `每${AMOUNT}元(?:之?(?:借款|本金))?[之的]?,?[每按]?([日天月])(?:[應計支給]?付?[之的]?利?息)?[為是計按以收付:]?${TWD}${AMOUNT}([元角分])`, "g",
+);
+const PERIOD_PER_PRINCIPAL = new RegExp(
+  `(?:([日月])息|[每按]([日天月])(?:[之的]?利息)?)[為是以按依:]?每${AMOUNT}元(?:利息)?[為是計按以收付:]?${TWD}${AMOUNT}([元角分])`, "g",
+);
+const YUAN: Record<string, number> = { 元: 1, 角: 0.1, 分: 0.01 };
+
+// Late-fee words that mean 違約金, so the rules below only have to know that one.
+const unifyPenalty = (s: string) => s.replace(/計罰/g, "計付違約金").replace(/滯納金/g, "違約金");
+
+// 「按日息萬分之五計付違約金」: the percentage is a penalty, left to findDailyPenalty().
+function isPenaltyTalk(s: string, start: number, end: number): boolean {
+  const clauses = textBefore(s, start).split(/[%,()且]/);
+  const own = clauses.pop() ?? "";
+  const previous = clauses.pop() ?? "";
+  const [rest, next = ""] = s.slice(end, end + WINDOW).split(/[,()且]/);
+  if (/違約金|罰款/.test(own) || PENALTY_AFTER.test(rest) || AS_PENALTY.test(next)) return true;
+  return /違約金|罰款/.test(previous) && !/[另免無不]|元整?$/.test(previous) && !/利息/.test(own + rest);
+}
+
+interface LoanRate {
+  rate: number;
+  converted?: boolean; // written as the conversion of another rate: 「（日息約 0.044%）」「即月息 1.33%」
+  from?: string; // the stated figure a yearly rate was converted from
+}
+const PERIODS_PER_YEAR: Record<string, number> = { 年: 1, 月: 12, 日: 365, 天: 365 };
+const yearly = (value: number, period: string, stated = ""): LoanRate => ({
+  rate: round(value * PERIODS_PER_YEAR[period]),
+  from: period === "年" ? undefined : `${stated}${period === "月" ? "月息" : "日息"} ${Number(value.toFixed(6))}%`,
+});
+
+// The yearly rate stated by the percentage (or 分) at `p`, if it is an interest rate.
+function interestAt(s: string, p: NumberHit, isFen: boolean): LoanRate | null {
+  const before = textBefore(s, p.start).split(",").pop() ?? "";
+  const after = s.slice(p.end, p.end + 12);
+  if (CAP_AFTER.test(after)) return null;
+  const m = before.match(RATE_TERM);
+  if (m) {
+    const [, prefix, term, between] = m;
+    if (!leadsToRate(between) || CAP_BEFORE.test(prefix.replace(/週$/, "")) || CAP_BEFORE.test(between)) return null;
+    if (ORIGINAL_TERM.test(term)) return yearly(p.value, term[0]);
+    // 「每月利息之 10%」「每月利息 5% 手續費」 is a share of the interest.
+    if (/利息$/.test(term) && (/^[之的]$/.test(between) || /^[^,()息]{0,4}[費稅折]/.test(after))) return null;
+    if (isPenaltyTalk(s, p.start, p.end)) return null;
+    // 「每月利息依週年 5% 計算」
+    if (/[週每按以依照]年$/.test(between)) return yearly(p.value, "年");
+    const period = term.includes("月") ? "月" : "日";
+    if (period === "日" && (isFen || (p.value >= 1 && /[撥放還付匯繳]款$/.test(prefix) && term === "日利率"))) return null;
+    return yearly(p.value, period);
+  }
+  const periodic = before.match(INTEREST_THEN_PERIOD) ?? (INTEREST_AFTER.test(after) ? before.match(PERIOD_THEN_RATE) : null);
+  if (!periodic) return null;
+  const [, prefix, every, period, verb, principal] = periodic;
+  // 「按月支付 5% 之利息」 may well be a yearly rate paid monthly.
+  if (every === "按" && verb && !principal) return null;
+  if ((isFen && period !== "月") || CAP_BEFORE.test(prefix) || isPenaltyTalk(s, p.start, p.end)) return null;
+  return yearly(p.value, period);
+}
+
+// The 「5 角」 of 「4 元 5 角」.
+const SMALL_CHANGE = new RegExp(`^([\\d${NUMERAL_CHARS}]{1,3})([角分])`);
+
+function interestPerPrincipal(s: string): LoanRate[] {
+  const found: LoanRate[] = [];
+  const add = (m: RegExpMatchArray, base: string, period: string, amount: string, unit: string) => {
+    const start = m.index ?? 0;
+    const first = parseNumber(amount);
+    const principal = parseNumber(base) ?? parseNumber(`一${base}`); // 「每萬元」
+    if (!principal || first === null) return;
+    let end = start + m[0].length;
+    let value = first * YUAN[unit];
+    let stated = `${amount} ${unit}`;
+    for (let rest = s.slice(end).match(SMALL_CHANGE); rest; rest = s.slice(end).match(SMALL_CHANGE)) {
+      value += (parseNumber(rest[1]) ?? 0) * YUAN[rest[2]];
+      stated += ` ${rest[1]} ${rest[2]}`;
+      end += rest[0].length;
+    }
+    const before = textBefore(s, start);
+    const after = s.slice(end, end + 12);
+    if (period === "月" && unit !== "元") return;
+    if (!m[0].includes("息") && !/利[息率][^,]{0,10}$/.test(before) && !INTEREST_AFTER.test(after) && !/^,?按[日月]計息/.test(after)) return;
+    if (CAP_BEFORE.test(before) || CAP_AFTER.test(after) || isPenaltyTalk(s, start, end)) return;
+    const percent = denoise((value * 100) / principal);
+    found.push(yearly(percent, period, `每${base}元${period === "月" ? "月息" : "日息"} ${stated}，即`));
+  };
+  for (const m of s.matchAll(PER_PRINCIPAL)) add(m, m[1], m[2], m[3], m[4]);
+  for (const m of s.matchAll(PERIOD_PER_PRINCIPAL)) add(m, m[3], m[1] ?? m[2], m[4], m[5]);
+  return found;
+}
+
+// Between the stated rate and its conversion: 「年利率 16%（日息約」「年利率 16%，即每月利息」. An overdue rate is a second rate.
+const CONVERSION = /(?:\((?![^()]*(?:逾期|遲延))[^()]*|(?:即|相當於|等於|折合|換算|約合|約為|約當)[^,()]{0,10})$/;
+
+function findLoanRate(sentences: string[]): LoanRate | null {
+  let best: LoanRate | null = null;
   for (const sentence of sentences) {
-    const s = sentence.replace(MONTHLY_INTEREST, "月息");
-    for (const p of [...findPercents(s), ...findFen(s)]) {
-      const before = textBefore(s, p.start).split(",").pop() ?? "";
-      const m = before.match(/^(.*)(年利率|年息|月利率|月息)([^%]{0,20})$/);
-      if (!m || !leadsToRate(m[3])) continue;
-      if (CAP_BEFORE.test(m[1].replace(/週$/, "")) || CAP_BEFORE.test(m[3]) || CAP_AFTER.test(s.slice(p.end, p.end + 12))) continue;
-      const monthly = m[2].startsWith("月") ? p.value : undefined;
-      const rate = monthly === undefined ? p.value : round(monthly * 12);
-      if (!best || rate > best.rate) best = { rate, monthly };
+    const s = unifyPenalty(sentence);
+    const at = (p: NumberHit, isFen: boolean) => {
+      const hit = interestAt(s, p, isFen);
+      return hit && { ...hit, converted: CONVERSION.test(textBefore(s, p.start)) };
+    };
+    const hits: LoanRate[] = [
+      ...findPercents(s).map((p) => at(p, false)),
+      ...findFen(s).map((p) => at(p, true)),
+      ...interestPerPrincipal(s),
+    ].filter((h) => h !== null);
+    const stated = hits.filter((h) => !h.from).map((h) => h.rate);
+    for (const hit of hits) {
+      // 「年利率 16%（日息約 0.044%）」: the converted figure is only the stated one, rounded.
+      if (hit.from && hit.converted && stated.some((r) => Math.abs(hit.rate - r) <= r * 0.03)) continue;
+      if (!best || hit.rate > best.rate) best = hit;
     }
   }
   return best;
@@ -136,6 +258,7 @@ const DAILY_PAY = new RegExp(
 );
 // 「1% 計付違約金」 names what the percentage is for; 「1%、違約金為 10%」 starts a new term.
 const PENALTY_AFTER = /^[^%]*?(?:違約金|罰款)(?![總之的]|應?[為是按依以則另:\d百千每])/;
+const AS_PENALTY = /^(?:並|以)?(?:作為|充作|視為|即為|為)[^,]{0,6}(?:違約金|罰款)/;
 
 // Is the percentage itself the penalty, rather than a neighbour of one?
 // `clauses` run from the previous percentage up to this one; `after` is what follows it.
@@ -144,18 +267,42 @@ function isPenaltyPercent(clauses: string[], after: string): boolean {
   const [rest, next = ""] = after.split(/[,()且]/);
   if (DAILY_PAY.test(own)) return false;
   if (/違約金|罰款/.test(own) || PENALTY_AFTER.test(rest)) return true;
-  if (/^(?:並|以)?(?:作為|充作|視為|即為|為)[^,]{0,6}(?:違約金|罰款)/.test(next)) return true;
+  if (AS_PENALTY.test(next)) return true;
   if (/利息/.test(own + rest)) return false;
   return clauses.some((c) => /[逾遲]|延(?!長)/.test(c) || (/違約金|罰款/.test(c) && !/另[計定行]|元整?$/.test(c)));
+}
+
+// 「逾期一日罰總價 1%」「遲延一天扣款 1%」 is per day even without 「每」 or 「違約金」, as long as the percentage
+// follows directly. 「逾期一日以上者，應付違約金 10%」 and 「逾期一日罰 5,000 元」 are not.
+const LATE_DAY_FINE = new RegExp(
+  `每?(?:逾期?|遲延?|延[遲誤]|遲交)[一壹1]個?(?:工作)?[日天]者?,?[加另再計處課即應須則得需要就]{0,3}(?:罰(?!則)|扣)[款罰除減]?(?=[^,()%元並且而]{0,12}(?:[百千萬]分之|%))`,
+  "g",
+);
+
+const DAILY_RATE = new RegExp(DAILY_TERM);
+
+// 「逾期一日罰總價 1%，僅罰一次」 is not charged per day; 「不得累計超過總價 20%」 only caps the sum.
+const ONE_TIME = /[僅只][^,]{0,4}一次|一次性|一次為限|以一次計|[不非未](?:得|再)?(?:按日|逐日|每日)|[不未](?:得|再|予)?(?:連續|重複|累計|累積)(?![^,]{0,6}(?:超過|逾|高於|達))/;
+
+// The clauses about the fine at `start`..`end`; a clause with a percentage of its own is another fine:
+// 「逾期一日罰總價 1%，提前解約則一次性收取總價 10% 之違約金」.
+function sameFine(s: string, start: number, end: number): string {
+  const until = (clauses: string[]) => {
+    const other = clauses.findIndex((c, i) => i > 0 && /%|[百千萬]分之/.test(c));
+    return other < 0 ? clauses : clauses.slice(0, other);
+  };
+  const before = textBefore(s, start).split(/[,()]/).reverse();
+  return [...until(before), ...until(s.slice(end, end + WINDOW).split(/[,()]/))].join(",");
 }
 
 function findDailyPenalty(sentences: string[]): number | null {
   let best: number | null = null;
   for (const sentence of sentences) {
-    const s = sentence.replace(/計罰/g, "計付違約金");
+    const s = unifyPenalty(sentence.replace(LATE_DAY_FINE, (match: string, start: number) =>
+      ONE_TIME.test(sameFine(sentence, start, start + match.length)) ? match : "每逾一日計付違約金按"));
     if (!/違約金|罰款/.test(s)) continue;
     let prevEnd = 0;
-    for (const p of findPercents(s, true)) {
+    for (const p of findPercents(s)) {
       const clauses = textBefore(s, p.start, prevEnd).split(/[,()且]/);
       prevEnd = p.end;
       const own = clauses[clauses.length - 1];
@@ -168,6 +315,7 @@ function findDailyPenalty(sentences: string[]): number | null {
       const i = clauses.findLastIndex((c) => PER_DAY.test(c));
       const isDaily =
         i === clauses.length - 1 ||
+        DAILY_RATE.test(own) ||
         (i >= 0 && /[逾遲延]|違約金|罰款/.test(clauses[i]) && !clauses.slice(i).join("").includes("元")) ||
         /^\/[日天]/.test(after) ||
         // 「1%，按日計付」
@@ -229,10 +377,92 @@ function ownWorkHours(value: number, clause: string, after: string): number | nu
   return round(value - total);
 }
 
+// 「每日工作時間 9 時至 21 時，共 12 小時」: a clock range, then its total in the next clause.
+const CLOCK = "(?:上午|下午|早上|晚上|晚間|中午|凌晨|早|晚)?(?:\\d{1,2}(?::\\d{2}|[時點])|[一二三四五六七八九十]{1,3}[時點])(?:半|整|[\\d一二三四五六七八九十]{1,3}分)?";
+const CLOCK_RANGE = `(?:${CLOCK}|\\d{1,2})起?[至到迄~–—-](?:翌日|隔日|次日|隔天|當日)?${CLOCK}止?`;
+const CLOCK_TOTAL = new RegExp(
+  `每[日天][^,()每]{0,14}?${CLOCK_RANGE}(?:[及、與和,]${CLOCK_RANGE}){0,2}[^,()\\d]{0,4}?[,(]?(?:每[日天])?(?:共計?|合計|總計|計)[為約]?([\\d.${NUMERAL_CHARS}]{1,8})個?小時`, "g",
+);
+const CLOCK_VALUE = new RegExp(`(\\d{1,2}|[一二三四五六七八九十]{1,3})(?:[:時點](?:(半)|(\\d{1,2}|[一二三四五六七八九十]{1,3}))?)?`);
+function clockHours(text: string): number {
+  const [, hour, half, minutes] = text.match(CLOCK_VALUE) ?? [];
+  return (parseNumber(hour ?? "") ?? 0) + (half ? 0.5 : (parseNumber(minutes ?? "") ?? 0) / 60);
+}
+
+// 「9 時至 12 時及 13 時至 19 時共 9 小時」: the periods add up to the total, so the lunch between them is already out.
+// Two shifts (「9 時至 18 時、13 時至 22 時，共 9 小時」) don't add up.
+function sumsSeparatePeriods(clocks: string, total: number): boolean {
+  const lengths = [...clocks.matchAll(new RegExp(CLOCK_RANGE, "g"))].map(([range]) => {
+    const [from, to] = range.split(/[至到迄~–—-]/).map(clockHours);
+    let hours = to - from;
+    while (hours <= 0) hours += 12;
+    return hours;
+  });
+  return lengths.length > 1 && Math.abs(lengths.reduce((a, b) => a + b, 0) - total) < 0.01;
+}
+
+const REST_LENGTH = new RegExp(
+  `${REST}[為共計約:]?([\\d.${NUMERAL_CHARS}]{1,8})(個?小時|分鐘)|([\\d.${NUMERAL_CHARS}]{1,8})(個?小時|分鐘)[之的]?${REST}`, "g",
+);
+const REST_WITHIN = new RegExp(`(?:[含括]|其中)[^,()]{0,6}${REST}`);
+const REST_ALREADY_OUT = new RegExp(
+  `(?:[不未]包?[含括計]入?|已扣除|(?<!扣)除)[^,()]{0,4}${REST}|${REST}[^,()\\d]{0,6}(?:已(?:經)?(?:扣除|扣掉|排除)|[不未](?:包含|包括|計入|算入|含))`,
+);
+// 「…共 10 小時，午休 1 小時。週六每日工作時間 9 時至 18 時…」: from there on the breaks belong to another schedule.
+const NEXT_SCHEDULE = new RegExp(`${CLOCK_TOTAL.source}|(?:工作|上班|出勤)時間[^,()\\d]{0,4}${CLOCK_RANGE}`);
+
+// 「共 12 小時，其中休息 1 小時，正常工時 11 小時」: the breakdown states the hours itself.
+const NORMAL_HOURS = new RegExp(`其中.{0,20}?正常(?:工時|工作時[間數])[為共計約是:]{0,2}([\\d.${NUMERAL_CHARS}]{1,8})個?小時`);
+
+// 「下班後應連續休息 11 小時」「更換班次時應有 11 小時休息」: rest between shifts, not a break inside the clock range.
+// So is what the contract says about overtime: 「加班時間不含休息時間」.
+const REST_OFF_SHIFT = /加班|延長工|下班|班次|換班|輪班|兩班|隔日|翌日|次日/;
+const LONGEST_BREAK = 4; // hours; 「連續休息 11 小時」 is between shifts
+
+// Hours of rest described after a clock total: 0 if none, null if the length can't be told.
+// The total of 「9 時至 18 時」 covers the lunch break however the break is worded.
+function restAfterTotal(text: string): number | null {
+  const tail = text.split(NEXT_SCHEDULE)[0].replace(/休息日/g, "").split(",").filter((clause) => !REST_OFF_SHIFT.test(clause)).join(",");
+  if (!new RegExp(REST).test(tail) || REST_ALREADY_OUT.test(tail)) return 0;
+  // 「每工作四小時休息 30 分鐘」; 「每日午休 1 小時」 is one break a day.
+  if (/每(?![日天])[^,]{0,6}小時|每[日天]工作[^,]{0,4}小時|繼續工作|至少/.test(tail)) return null;
+  let total: number | null = null;
+  let previous = { hours: 0, end: 0 };
+  for (const m of tail.matchAll(REST_LENGTH)) {
+    const amount = parseNumber(m[1] ?? m[3]);
+    if (amount === null) return null;
+    const hours = (m[2] ?? m[4]) === "分鐘" ? amount / 60 : amount;
+    // 「午休 1 小時（休息時間 60 分鐘）」 states the same break twice.
+    const restated = hours === previous.hours && /^\([^()]*$/.test(tail.slice(previous.end, m.index));
+    previous = { hours, end: m.index + m[0].length };
+    if (!restated) total = (total ?? 0) + (hours > LONGEST_BREAK ? 0 : hours);
+  }
+  return total;
+}
+
 function findDailyHours(sentences: string[]): number | null {
   let best: number | null = null;
-  for (const sentence of sentences) {
-    const s = sentence.replace(OVERTIME_EXCLUDED, "").replace(REST_EXCLUDED, "");
+  for (const [i, sentence] of sentences.entries()) {
+    const withoutOvertime = sentence.replace(OVERTIME_EXCLUDED, "");
+    const s = withoutOvertime.replace(CLOCK_TOTAL, (match: string, total: string, start: number) => {
+      const end = start + match.length;
+      const after = withoutOvertime.slice(end, end + WINDOW).split(NEXT_SCHEDULE)[0];
+      const about = withoutOvertime.slice(Math.max(0, start - 8), end);
+      const value = parseNumber(total);
+      // 「加班須經同意，每日工作時間 9 時至 19 時共 10 小時」: overtime in the clause before says nothing about this one.
+      if (value === null || !WORK.test(about) || /加班|延長/.test(lastClause(about.slice(0, -match.length)) + match)) return ",";
+      if (CAP_AFTER.test(after)) return ",";
+      const normal = parseNumber(after.match(NORMAL_HOURS)?.[1] ?? "");
+      if (normal) {
+        best = Math.max(best ?? 0, normal);
+        return ",";
+      }
+      if (/^[之的]?(?:加班|延長)|(?:[含括]|連同|計入)[^,()]{0,6}(?:加班|延長)|其中.{0,20}(?:加班|延長|正常工)/.test(after)) return ",";
+      const breaksOut = sumsSeparatePeriods(match, value) && !REST_WITHIN.test(after);
+      const rest = breaksOut ? 0 : restAfterTotal(`${after},${(sentences[i + 1] ?? "").slice(0, WINDOW)}`);
+      if (rest !== null && (best === null || value - rest > best)) best = round(value - rest);
+      return ",";
+    }).replace(REST_EXCLUDED, "");
     for (const h of findNumbers(s)) {
       const after = s.slice(h.end, h.end + 12);
       if (!/^個?小時/.test(after)) continue;
@@ -248,6 +478,111 @@ function findDailyHours(sentences: string[]): number | null {
     }
   }
   return best;
+}
+
+// 「月薪」「每月薪資」「每月 5 日給付乙方薪資」, 「時薪」「每小時工資」, then only words that lead up to the amount.
+const PAY = "(?:薪資|工資|薪水)";
+const PAYS = "(?:給付|支付|發給|發放)(?:甲方|乙方|丙方|勞工|員工|勞方|受[僱雇]人)?[之的]?";
+const TO_AMOUNT = "(?:總額|金額|合計|共計|約定|稅前|底薪|本薪|\\([^()\\n]{0,20}\\)|新[臺台]幣|NT\\$|NTD|\\$|[為是計共:]){0,6}";
+const wageRegExp = (label: string) =>
+  new RegExp(`(?:${label})${TO_AMOUNT}${AMOUNT}(元|圓)?(?:整)?(?:[至到~–—-]${TWD}${AMOUNT}(元|圓)?)?`, "gi");
+const MONTHLY_WAGE = wageRegExp(
+  `月薪|[每按]個?月(?:[\\d一二三四五六七八九十]{1,3}日)?(?:以?前)?應?(?:${PAYS})?[之的]?${PAY}|${PAY}[為是:]?每個?月`,
+);
+const HOURLY_WAGE = wageRegExp(`時薪|每小時(?:${PAYS})?[之的]?${PAY}`);
+// 「原月薪」「預支月薪」「不得低於每月工資」 is not the agreed wage; 「平日每小時工資」 is the overtime base (月薪 ÷ 240).
+const NOT_WAGE_BEFORE = /(?:原|調整前|調薪前|預支|借支|預借|扣款?|扣除|補足|違約金|差額|低於|高於|超過|平日)[為之的:]?$/;
+const NOT_WAGE_AFTER = /^[之的]?(?:扣款|違約金|罰款|預支|借支|差額|調薪|以下|以內)|^,?(?:調整|調升|調高|調|改|提高)(?:薪資|工資|後)?(?:[為至到]|(?=[\d新N]))/;
+// 「實領月薪」「月薪（扣除勞健保後）」 is take-home pay; the minimum wage is about the gross.
+const NET_PAY = /(?<![未不])扣(?:除|掉|繳)|實[領發]|淨[額領]|稅後/;
+// 「月薪 25,000 元（人民幣）」 can't be compared with the minimum wage.
+const FOREIGN_CURRENCY = /人民幣|港[幣元]|美[元金]|日[圓幣元]|歐元|RMB|CNY|USD|HKD|JPY|EUR/i;
+const BASE_PAY = /底薪|本薪/;
+const ALLOWANCE = /津貼|加給|全勤|獎金/;
+// 「月薪 28,000 元，另有全勤獎金」: regular allowances count towards the minimum wage.
+const EXTRA_ALLOWANCE = /^[^。;\n]{0,4}(?:另|外加|加上|再加)[^。;\n]{0,12}(?:津貼|加給|全勤)/;
+// 「月薪 25,000 元，另有伙食津貼 1,000 元。」: one allowance with its amount, so the total is known.
+const KNOWN_ALLOWANCE = new RegExp(
+  `^[^。;\\n\\d]{0,4}(?:另|外加|加上|再加)[^。;,\\n\\d]{0,12}(?:津貼|加給|全勤(?:獎金)?)(?:每月|[為共計:])*${TWD}${AMOUNT}[元圓]整?(?=$|[。;\\n])`,
+);
+
+interface Wage {
+  amount: number;
+  start: number;
+  end: number;
+}
+
+// Agreed wages (the lower end of a range), in the order they appear.
+function findWages(s: string, pattern: RegExp, min: number): Wage[] {
+  const wages: Wage[] = [];
+  for (const m of s.matchAll(pattern)) {
+    const end = m.index + m[0].length;
+    const after = s.slice(end, end + 12);
+    let wage = parseNumber(m[1]);
+    if (wage === null || NOT_WAGE_BEFORE.test(s.slice(Math.max(0, m.index - 6), m.index)) || NOT_WAGE_AFTER.test(after)) continue;
+    if (NET_PAY.test(lastClause(s.slice(Math.max(0, m.index - 10), m.index)) + m[0] + (after.match(/^\([^()]*/)?.[0] ?? ""))) continue;
+    if (FOREIGN_CURRENCY.test(m[0]) || FOREIGN_CURRENCY.test(after.match(/^\([^()]*\)?/)?.[0] ?? "")) continue;
+    // 「2 至 3 萬元」
+    if (m[3]?.endsWith("萬") && !m[1].includes("萬") && wage < 100) wage *= 1e4;
+    const hasUnit = m[2] || m[4] || /新[臺台]幣|NT/i.test(m[0]);
+    // Without 元 it has to look like the whole amount: not 「月薪 2 個月」「時薪 1.34 倍」「月薪 2,000 美元」.
+    if (wage <= 0 || (!hasUnit && (wage < min || !/^(?:$|[,()。;、\/\s])/.test(after)))) continue;
+    // 「底薪 25,000 元，另給全勤與加給」: the total is not known.
+    if ((BASE_PAY.test(s.slice(Math.max(0, m.index - 10), end)) || /^\((?:底薪|本薪)\)/.test(after)) && ALLOWANCE.test(s.slice(Math.max(0, m.index - WINDOW), end + 2 * WINDOW))) continue;
+    const extra = s.slice(end, end + 2 * WINDOW);
+    if (EXTRA_ALLOWANCE.test(extra)) {
+      const known = KNOWN_ALLOWANCE.exec(extra);
+      const allowance = known && parseNumber(known[1]);
+      // An allowance is paid by the month, so it can't be added to an hourly wage.
+      if (allowance === null || pattern !== MONTHLY_WAGE) continue;
+      wage += allowance;
+    }
+    wages.push({ amount: wage, start: m.index, end });
+  }
+  return wages;
+}
+
+const PART_TIME = /部分工時|部分時間|兼職(?:人員|員工|工作者|身分|身份|性質|勞工|契約|僱傭|雇傭|僱用|雇用|聘[僱雇用]|薪|時薪|月薪|[,。;)\n]|$)|工讀|按時計[薪酬]|計時人員/;
+// 「在職期間不得兼職」 is in ordinary full-time contracts.
+const NO_PART_TIME = /(?:不得|不可|禁止|未經|非|不適用|不屬)[^。;,\n]{0,15}(?:兼職|部分工時)/g;
+
+function checkWages(s: string): RiskFinding[] {
+  const findings: RiskFinding[] = [];
+  const monthly = findWages(s, MONTHLY_WAGE, 1000);
+  if (monthly.length > 0 && !PART_TIME.test(s.replace(NO_PART_TIME, ""))) {
+    findings.push(
+      ...runRiskCheck({ templateId: "employ", values: { salary: String(Math.min(...monthly.map((m) => m.amount))) }, fullText: "" })
+        .filter((f) => f.id === "employ-below-min-wage"),
+    );
+  }
+  const minimum = minWageOn(new Date());
+  // 「月薪 30,000 元（時薪 125 元）」: the hourly figure is just the monthly wage ÷ 240. In another sentence, or for
+  // the probation period, it is a wage of its own.
+  const breaks = [...s.matchAll(/[。;\n]|試用|期間/g)].map((b) => b.index);
+  let passed = 0;
+  // Called in text order, so the last break before each hourly wage is found in one pass over the text.
+  const isConversion = (h: Wage) => {
+    while (passed < breaks.length && breaks[passed] < h.start) passed++;
+    const lastBreak = breaks[passed - 1] ?? -1;
+    return monthly.some((m) =>
+      m.end > lastBreak && m.end <= h.start && m.amount >= minimum.monthly &&
+      Math.abs(h.amount * 240 - m.amount) <= m.amount * 0.02);
+  };
+  const hourly = findWages(s, HOURLY_WAGE, 50).filter((h) => !isConversion(h)).map((h) => h.amount);
+  const lowest = Math.min(...hourly);
+  if (hourly.length > 0 && lowest < minimum.hourly) {
+    findings.push({
+      id: "employ-hourly-below-min-wage",
+      level: "red",
+      title: `時薪 NT$${lowest.toLocaleString()} 低於每小時最低工資 NT$${minimum.hourly}`,
+      detail: `勞動部公告自 ${minimum.from} 起每小時最低工資為 NT$${minimum.hourly}（請以最新公告為準）。工資不得低於此標準。`,
+      legalBasis: ["勞基法 §21"],
+      suggestion: `時薪調至 NT$${minimum.hourly} 以上。`,
+      referLawyer: true,
+      params: { hourly: lowest, minWage: minimum.hourly },
+    });
+  }
+  return findings;
 }
 
 const MONEY_BEFORE = /(?:新[臺台]幣|NT\$|總價|報酬|價金|金額)[總額計合共為是約定之的:()價金款]{0,8}$/i;
@@ -292,8 +627,13 @@ function runExtractedRules(sentences: string[]): RiskFinding[] {
 
   const loan = findLoanRate(sentences);
   if (loan) {
-    const note = loan.monthly === undefined ? "" : `（由月息 ${loan.monthly}% 換算）`;
-    findings.push(...check("loan", { rate: String(loan.rate) }).map((f) => ({ ...f, detail: f.detail + note })));
+    const note = loan.from ? `（由${loan.from} 換算）` : "";
+    findings.push(
+      ...check("loan", { rate: String(loan.rate) }).map((f) => ({
+        ...f,
+        detail: f.detail + note,
+      })),
+    );
   }
   const penalty = findDailyPenalty(sentences);
   if (penalty !== null) findings.push(...check("freelance", { penalty_rate: String(penalty) }));
@@ -309,7 +649,7 @@ export function runTextOnlyRiskCheck(fullText: string): RiskFinding[] {
   // rules silently no-op, only keyword rules fire on fullText.
   const base = runRiskCheck({ templateId: "__text__", values: {}, fullText })
     .filter((f) => f.id !== "foreign-jurisdiction" || hasForeignCourt(fullText));
-  base.push(...runExtractedRules(normalized.split(/[。;!?\r\n]+/)));
+  base.push(...runExtractedRules(normalized.split(/[。;!?\r\n]+/)), ...checkWages(normalized));
 
   const extra: RiskFinding[] = [];
 
