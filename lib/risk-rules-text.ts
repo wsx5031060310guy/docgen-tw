@@ -102,8 +102,8 @@ const MONTHLY_INTEREST = new RegExp(`利息每月(?=[\\d${NUMERAL_CHARS}])`, "g"
 // Does the text between 「年利率」 and a percentage lead up to the rate itself (「約定為」「按本金」),
 // or to something else (「另議（首期應償還本金 20%」)?
 const OTHER_THAN_RATE =
-  /分之|違約金|罰款|費|另議|另行|另[定訂計](?!為)|(?:償還|還本|返還)(?![時後前日期])|頭期|首期|頭款|尾款|[訂定押]金|保證金|[、且](?!.*[率息])/;
-const LEADS_TO_RATE = /(?:^[之的]?|[為是:(按依以約達定訂計收付於少低律至到年月率起]|[按依以][^按依以]{0,12}[金額][之的]?)$/;
+  /分之|違約金|罰款|費|另議|另行|另[定訂計](?!為)|(?:(?<!未)償還|(?<!償)還本|(?<!未)返還)(?![時後前日期])|頭期|首期|頭款|尾款|[訂定押]金|保證金|[、且](?!.*[率息])/;
+const LEADS_TO_RATE = /(?:^[之的]?|[為是:(按依以約達定訂計收付於少低律至到年月率起]|[按依以][^按依以]{0,12}[金額][之的]?|^(?:約定)?[為是:]?(?:每月)?(?:借款|貸款|未償還?|未還|剩餘|尚欠)?(?:本金|總?金?額)[之的]?)$/;
 function leadsToRate(between: string): boolean {
   const s = between.replace(/\([^()]*\)/g, "");
   const inParen = s.split("(")[1];
@@ -158,7 +158,7 @@ function findDailyPenalty(sentences: string[]): number | null {
       const clauses = textBefore(s, p.start, prevEnd).split(/[,()且]/);
       prevEnd = p.end;
       const own = clauses[clauses.length - 1];
-      const after = s.slice(p.end, p.end + 12);
+      const after = s.slice(p.end, p.end + 14);
       if (CAP_BEFORE.test(own) || CAP_AFTER.test(after)) continue;
       if (!isPenaltyPercent(clauses, s.slice(p.end, p.end + WINDOW))) continue;
       // A total, or a yearly / monthly percentage, is not a per-day rate.
@@ -169,6 +169,8 @@ function findDailyPenalty(sentences: string[]): number | null {
         i === clauses.length - 1 ||
         (i >= 0 && /[逾遲延]|違約金|罰款/.test(clauses[i]) && !clauses.slice(i).join("").includes("元")) ||
         /^\/[日天]/.test(after) ||
+        // 「1%，按日計付」
+        /^[^,()且、]{0,6},並?[按逐每][日天]計[付算收罰]/.test(after) ||
         PER_DAY.test(after.split(/[,()且、]/)[0]);
       if (isDaily && (best === null || p.value > best)) best = p.value;
     }
@@ -193,6 +195,10 @@ const REST_AFTER = new RegExp(
 const REST_INCLUDED = new RegExp(
   `^個?小時[,(]?(?:其中|已|內)?(?:包?[含括])(?:中間|中午|午間)?(?:${REST})?[為共計]?([\\d.${NUMERAL_CHARS}]*)(個?小時|分鐘)?(?:之|的)?(?:${REST})?`,
 );
+// 「…及休息 1 小時」 after the first one.
+const REST_MORE = new RegExp(
+  `^[及、,和與跟][^\\d${NUMERAL_CHARS}(),]{0,4}?(?:${REST})?[為共計]?([\\d.${NUMERAL_CHARS}]+)(個?小時|分鐘)[之的]?(?:${REST})?`,
+);
 const WORK = /工作(?!日)|工時|上班/;
 
 // Working hours stated by the duration at `clause` + value + `after`; null if it measures something else.
@@ -205,9 +211,15 @@ function ownWorkHours(value: number, clause: string, after: string): number | nu
   if (sinceLast.length > 1 && !/^(?:[至到或~、-]|.*(?:改|調整|增加|提高)[為至到]?)$/.test(sinceLast.pop() ?? "")) return null;
   const rest = after.match(REST_INCLUDED);
   if (!rest || !new RegExp(REST).test(rest[0])) return value;
-  const amount = rest[2] ? parseNumber(rest[1]) : null;
-  if (amount === null) return null; // includes rest of unknown length
-  return round(value - (rest[2] === "分鐘" ? amount / 60 : amount));
+  let total = 0;
+  let tail = after;
+  for (let m: RegExpMatchArray | null = rest; m && new RegExp(REST).test(m[0]); m = tail.match(REST_MORE)) {
+    const amount = m[2] ? parseNumber(m[1]) : null;
+    if (amount === null) return null; // includes rest of unknown length
+    total += m[2] === "分鐘" ? amount / 60 : amount;
+    tail = tail.slice(m[0].length);
+  }
+  return round(value - total);
 }
 
 function findDailyHours(sentences: string[]): number | null {
@@ -224,7 +236,7 @@ function findDailyHours(sentences: string[]): number | null {
       if (!WORK.test(context)) continue;
       if (/加班|延長/.test(clause.split("且").pop() ?? "") || OVERTIME_AFTER.test(after.split(/[,()]/)[0])) continue;
       if (CAP_BEFORE.test(clause) || CAP_AFTER.test(after.replace(/^個?小時/, ""))) continue;
-      const hours = ownWorkHours(h.value, clause, s.slice(h.end, h.end + 24));
+      const hours = ownWorkHours(h.value, clause, s.slice(h.end, h.end + WINDOW));
       if (hours !== null && (best === null || hours > best)) best = hours;
     }
   }
@@ -239,7 +251,8 @@ function findMaxAmount(s: string): number {
   let max = 0;
   for (const h of findNumbers(s)) {
     if (h.value <= max) continue;
-    const before = s.slice(Math.max(0, h.start - 20), h.start);
+    // 「契約總價（含稅）：5,000,000」: a note in between does not separate the label from the amount.
+    const before = s.slice(Math.max(0, h.start - 20), h.start).replace(/\([^()]*\)/g, "");
     if (NOT_MONEY_BEFORE.test(before)) continue;
     // 「元大…」 after an account number is a bank name; 「元大寫」 is still money.
     const hasUnit = /^(?:元(?!大(?!寫))|圓)/.test(s.slice(h.end, h.end + 3));
