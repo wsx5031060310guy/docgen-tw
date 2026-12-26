@@ -377,6 +377,9 @@ const REST_ALREADY_OUT = new RegExp(
 // 「…共 10 小時，午休 1 小時。週六每日工作時間 9 時至 18 時…」: from there on the breaks belong to another schedule.
 const NEXT_SCHEDULE = new RegExp(`${CLOCK_TOTAL.source}|(?:工作|上班|出勤)時間[^,()\\d]{0,4}${CLOCK_RANGE}`);
 
+// 「共 12 小時，其中休息 1 小時，正常工時 11 小時」: the breakdown states the hours itself.
+const NORMAL_HOURS = new RegExp(`其中.{0,20}?正常(?:工時|工作時[間數])[為共計約是:]{0,2}([\\d.${NUMERAL_CHARS}]{1,8})個?小時`);
+
 // 「下班後應連續休息 11 小時」「更換班次時應有 11 小時休息」: rest between shifts, not a break inside the clock range.
 const REST_OFF_SHIFT = /下班|班次|換班|輪班|兩班|隔日|翌日|次日/;
 const LONGEST_BREAK = 4; // hours; 「連續休息 11 小時」 is between shifts
@@ -413,7 +416,13 @@ function findDailyHours(sentences: string[]): number | null {
       const value = parseNumber(total);
       // 「加班須經同意，每日工作時間 9 時至 19 時共 10 小時」: overtime in the clause before says nothing about this one.
       if (value === null || !WORK.test(about) || /加班|延長/.test(lastClause(about.slice(0, -match.length)) + match)) return ",";
-      if (CAP_AFTER.test(after) || /^[之的]?(?:加班|延長)|(?:[含括]|連同|計入)[^,()]{0,6}(?:加班|延長)|其中.{0,20}(?:加班|延長|正常工)/.test(after)) return ",";
+      if (CAP_AFTER.test(after)) return ",";
+      const normal = parseNumber(after.match(NORMAL_HOURS)?.[1] ?? "");
+      if (normal) {
+        best = Math.max(best ?? 0, normal);
+        return ",";
+      }
+      if (/^[之的]?(?:加班|延長)|(?:[含括]|連同|計入)[^,()]{0,6}(?:加班|延長)|其中.{0,20}(?:加班|延長|正常工)/.test(after)) return ",";
       const rest = restAfterTotal(`${after},${(sentences[i + 1] ?? "").slice(0, WINDOW)}`);
       if (rest !== null && (best === null || value - rest > best)) best = round(value - rest);
       return ",";
