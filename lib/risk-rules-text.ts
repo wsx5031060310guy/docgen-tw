@@ -73,14 +73,17 @@ function findNumbers(s: string): NumberHit[] {
 }
 
 const round = (n: number) => Number(n.toFixed(4)); // 1.1 * 12 → 13.2
+const denoise = (n: number) => Number(n.toFixed(10)); // a daily rate is multiplied by 365 later, so keep its digits
 
-// 36%、百分之36、百分之三十六、千分之五 (= 0.5%)、萬分之五 (= 0.05%).
+// 36%、百分之36、百分之三十六、千分之五 (= 0.5%)、萬分之五 (= 0.05%)、十萬分之五十 (= 0.05%); 「三分之一」 is no percentage.
+const DENOMINATOR = new RegExp(`([\\d${NUMERAL_CHARS}]+)分之$`);
 function findPercents(s: string): NumberHit[] {
   return findNumbers(s).flatMap((h) => {
-    const prefix = s.slice(Math.max(0, h.start - 3), h.start);
-    if (prefix === "百分之") return [{ ...h, start: h.start - 3 }];
-    if (prefix === "千分之") return [{ ...h, value: round(h.value / 10), start: h.start - 3 }];
-    if (prefix === "萬分之" && s[h.start - 4] !== "百") return [{ ...h, value: round(h.value / 100), start: h.start - 3 }];
+    const over = s.slice(Math.max(0, h.start - 10), h.start).match(DENOMINATOR);
+    if (over) {
+      const denominator = parseNumber(over[1]) ?? parseNumber(`一${over[1]}`) ?? 0;
+      return denominator >= 100 ? [{ ...h, value: denoise((h.value * 100) / denominator), start: h.start - over[0].length }] : [];
+    }
     return s[h.end] === "%" ? [{ ...h, end: h.end + 1 }] : [];
   });
 }
@@ -160,7 +163,7 @@ interface LoanRate {
 const PERIODS_PER_YEAR: Record<string, number> = { 年: 1, 月: 12, 日: 365, 天: 365 };
 const yearly = (value: number, period: string, stated = ""): LoanRate => ({
   rate: round(value * PERIODS_PER_YEAR[period]),
-  from: period === "年" ? undefined : `${stated}${period === "月" ? "月息" : "日息"} ${value}%`,
+  from: period === "年" ? undefined : `${stated}${period === "月" ? "月息" : "日息"} ${Number(value.toFixed(6))}%`,
 });
 
 // The yearly rate stated by the percentage (or 分) at `p`, if it is an interest rate.
@@ -214,7 +217,7 @@ function interestPerPrincipal(s: string): LoanRate[] {
     if (period === "月" && unit !== "元") return;
     if (!m[0].includes("息") && !/利[息率][^,]{0,10}$/.test(before) && !INTEREST_AFTER.test(after) && !/^,?按[日月]計息/.test(after)) return;
     if (CAP_BEFORE.test(before) || CAP_AFTER.test(after) || isPenaltyTalk(s, start, end)) return;
-    const percent = round((value * 100) / principal);
+    const percent = denoise((value * 100) / principal);
     found.push(yearly(percent, period, `每${base}元${period === "月" ? "月息" : "日息"} ${stated}，即`));
   };
   for (const m of s.matchAll(PER_PRINCIPAL)) add(m, m[1], m[2], m[3], m[4]);
@@ -389,6 +392,7 @@ function sumsSeparatePeriods(clocks: string, total: number): boolean {
 const REST_LENGTH = new RegExp(
   `${REST}[為共計約:]?([\\d.${NUMERAL_CHARS}]{1,8})(個?小時|分鐘)|([\\d.${NUMERAL_CHARS}]{1,8})(個?小時|分鐘)[之的]?${REST}`, "g",
 );
+const REST_WITHIN = new RegExp(`(?:[含括]|其中)[^,()]{0,6}${REST}`);
 const REST_ALREADY_OUT = new RegExp(
   `(?:[不未]包?[含括計]入?|已扣除|(?<!扣)除)[^,()]{0,4}${REST}|${REST}[^,()\\d]{0,6}(?:已(?:經)?(?:扣除|扣掉|排除)|[不未](?:包含|包括|計入|算入|含))`,
 );
@@ -441,7 +445,8 @@ function findDailyHours(sentences: string[]): number | null {
         return ",";
       }
       if (/^[之的]?(?:加班|延長)|(?:[含括]|連同|計入)[^,()]{0,6}(?:加班|延長)|其中.{0,20}(?:加班|延長|正常工)/.test(after)) return ",";
-      const rest = sumsSeparatePeriods(match, value) ? 0 : restAfterTotal(`${after},${(sentences[i + 1] ?? "").slice(0, WINDOW)}`);
+      const breaksOut = sumsSeparatePeriods(match, value) && !REST_WITHIN.test(after);
+      const rest = breaksOut ? 0 : restAfterTotal(`${after},${(sentences[i + 1] ?? "").slice(0, WINDOW)}`);
       if (rest !== null && (best === null || value - rest > best)) best = round(value - rest);
       return ",";
     }).replace(REST_EXCLUDED, "");
