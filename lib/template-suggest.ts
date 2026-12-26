@@ -16,9 +16,13 @@ const RULES: { templateId: string; groups: KeywordGroup[] }[] = [
   {
     templateId: "loan",
     groups: [
-      { re: /借款|(?<!使用)借貸|貸與|借用人|借到|借得|借給/g, cap: 3 },
+      { re: /借款|(?<!使用)借貸/g, cap: 3 },
+      // 借的是錢：「借得新臺幣拾伍萬元」「貸與乙方 100,000 元」；價值、押金、賠償的金額不算。
+      { re: /(?:貸與|借(?!款|貸))(?:(?!價值|市價|每|押|費|賠|罰|應|逾期)(?:[^,。;:\n]|,(?=\d))){0,16}?(?:新[臺台]幣|NT\$|現金|款項|[\d萬千仟百佰拾十億]\s*元)/g, cap: 3 },
       { re: /還款|攤還|本息|年利率|月息/g, cap: 3 },
       { re: /利率|年息|本金|清償|貸款/g, cap: 1, weak: true },
+      // 借車、借相機也這樣寫，不能單獨當成借錢。
+      { re: /貸與|借用人|借到|借得|借給/g, cap: 1, weak: true },
     ],
   },
   {
@@ -120,8 +124,8 @@ const TITLES: { templateId: string | null; re: RegExp }[] = [
 /** 只寫工作內容、沒寫法律名稱的標題，例如「網站設計委託契約」「活動攝影合約」。 */
 const WORK_TITLE = titled("設計(?!師)|開發|維護|施工|工程(?!師|顧問)|裝修|裝潢|拍攝|攝影(?!師)|製作|修圖");
 
-// 提到別份合約，不是這份的標題：「因 3 月 1 日簽訂之承攬契約第三條」「另以存證信函」「非勞動契約」。
-const REFERS_BEFORE = /(?:簽訂|簽署|簽立|訂立|締結)(?!日)[^\n,。;:]{0,12}$|(?:因|依|依據|按|以|非|寄發|收到)(?:本|該|系爭|前開|原)?$/;
+// 提到別份合約，不是這份的標題：「因 3 月 1 日簽訂之承攬契約第三條」「另以存證信函」「非勞動契約」「依先前合作備忘錄」。
+const REFERS_BEFORE = /(?:簽訂|簽署|簽立|訂立|締結)(?!日)[^\n,。;:]{0,12}$|(?:因|依|依據|按|以|非|寄發|收到)(?:本|該|系爭|前開|原)?$|(?:依|根據|按照|參照|延續|取代|先前|之前)(?:(?!規定|條件|原則|民法)[^\n,。;:]){0,16}(?<!\s)$/;
 const REFERS_AFTER = /^書?(?:第|所|之|項下|約定|關係|報酬)/;
 
 function normalize(text: string): string {
@@ -139,26 +143,31 @@ function headOf(text: string): string {
   return clause >= 0 ? head.slice(0, clause) : head;
 }
 
-function firstTitle(head: string, re: RegExp): { index: number; text: string } | null {
+function firstTitle(head: string, re: RegExp): { index: number; end: number; text: string } | null {
   for (const m of head.matchAll(re)) {
     const before = head.slice(0, m.index);
     const after = head.slice(m.index + m[0].length);
     if (!REFERS_BEFORE.test(before) && !REFERS_AFTER.test(after)) {
-      return { index: m.index, text: m[0].replace(/\s+/g, "") };
+      return { index: m.index, end: m.index + m[0].length, text: m[0].replace(/\s+/g, "") };
     }
   }
   return null;
 }
 
-/** 開頭同時有兩種名稱時，用排在前面的（「承攬暨保密契約」是承攬）。 */
+/**
+ * 開頭同時有兩種名稱時，用排在前面的（「承攬暨保密契約」是承攬）。
+ * 工作內容的標題只在同一個名稱裡讓給法律名稱（「工程材料買賣契約書」），不會被後文提到的別份文件蓋掉。
+ */
 function detectTitle(head: string): { templateId: string | null; text: string; score: number } | null {
   let best: { templateId: string | null; text: string; index: number } | null = null;
   for (const { templateId, re } of TITLES) {
     const hit = firstTitle(head, re);
     if (hit && (!best || hit.index < best.index)) best = { templateId, ...hit };
   }
-  if (best) return { templateId: best.templateId, text: best.text, score: TITLE_SCORE };
   const work = firstTitle(head, WORK_TITLE);
+  if (best && (!work || best.index <= work.end)) {
+    return { templateId: best.templateId, text: best.text, score: TITLE_SCORE };
+  }
   return work && { templateId: "freelance", text: work.text, score: WORK_TITLE_SCORE };
 }
 
