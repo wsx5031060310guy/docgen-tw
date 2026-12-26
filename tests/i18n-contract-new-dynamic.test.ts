@@ -1,8 +1,12 @@
-import { describe, expect, it } from "vitest";
+import { afterAll, beforeAll, describe, expect, it, vi } from "vitest";
 import { runRiskCheck, type RiskCheckInput, type RiskFinding } from "@/lib/risk-rules";
 import { englishRiskFinding, englishSubmitError, riskFindingEnglish } from "@/lib/i18n/pages/contract-new";
 
 const cjk = /[㐀-鿿぀-ヿ가-힯]/u;
+
+// 基本工資依日期換新，固定在 2026 年
+beforeAll(() => { vi.useFakeTimers(); vi.setSystemTime(new Date("2026-12-26T12:00:00+08:00")); });
+afterAll(() => { vi.useRealTimers(); });
 
 const find = (input: Partial<RiskCheckInput>, id: string): RiskFinding => {
   const findings = runRiskCheck({ templateId: "", values: {}, fullText: "", ...input });
@@ -51,7 +55,7 @@ const CASES: { id: string; input: Partial<RiskCheckInput>; title: string; detail
   {
     id: "employ-below-min-wage", input: { templateId: "employ", values: { salary: "25000" } },
     title: "月薪 NT$25,000 低於基本工資",
-    detail: "勞動部公告之基本工資為月薪 NT$28,590（請以最新公告為準）。低於基本工資之約定無效。",
+    detail: "勞動部公告之基本工資為月薪 NT$29,500（請以最新公告為準）。低於基本工資之約定無效。",
     en: ["NT$25,000"],
   },
   {
@@ -103,7 +107,7 @@ describe("risk findings keep Traditional Chinese copy unchanged", () => {
 
   it("keeps the minimum wage suggestion text", () => {
     const f = find({ templateId: "employ", values: { salary: "25000" } }, "employ-below-min-wage");
-    expect(f.suggestion).toBe("調至 NT$28,590 以上；部分工時應換算最低時薪。");
+    expect(f.suggestion).toBe("調至 NT$29,500 以上；部分工時應換算最低時薪。");
   });
 });
 
@@ -119,8 +123,8 @@ describe("English risk findings include the triggering values", () => {
   it("uses English thousands separators for money", () => {
     const en = englishRiskFinding(find({ templateId: "employ", values: { salary: "25000" } }, "employ-below-min-wage"));
     expect(en.title).toBe("Monthly salary of NT$25,000 is below the minimum wage");
-    expect(en.detail).toContain("NT$28,590");
-    expect(en.suggestion).toContain("NT$28,590");
+    expect(en.detail).toContain("NT$29,500");
+    expect(en.suggestion).toContain("NT$29,500");
     const big = englishRiskFinding(find({ templateId: "loan", values: { amount: "45000000" } }, "high-value"));
     expect(big.title).toBe("Contract amount of NT$45,000,000 is a significant sum");
   });
