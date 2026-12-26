@@ -275,7 +275,10 @@ export default function ContractViewPage({ params }: { params: Promise<{ id: str
               )}
             </article>
           </div>
-          {data.contract.signingStatus === "AWAITING_RECIPIENT" && (
+          {data.contract.signingStatus === "AWAITING_RECIPIENT" && tpl?.singleParty && (
+            <p className="dg-text-secondary">{copy.singlePartyNote}</p>
+          )}
+          {data.contract.signingStatus === "AWAITING_RECIPIENT" && !tpl?.singleParty && (
             <article className="card dg-card-body dg-invite-card" aria-labelledby="invite-signature-title">
               <div className="dg-invite-card__header">
                 <h3 id="invite-signature-title" className="dg-subsection-title dg-invite-card__title">

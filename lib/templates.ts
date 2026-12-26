@@ -23,6 +23,10 @@ export type Template = {
   icon: string;
   description: string;
   legal: string[];
+  /** 甲方（a）與乙方（b）在這種文件裡的稱呼；沒有特別稱呼就寫甲方、乙方。 */
+  partyRoles: { a: string; b: string };
+  /** 單方文件：甲方自己簽名就完成，不需要乙方簽署。 */
+  singleParty?: boolean;
   defaults: Values;
   fields: TemplateField[];
   groups: Record<string, string>;
@@ -33,6 +37,7 @@ const FREELANCE: Template = {
   id: "freelance", name: "接案 / 承攬合約", category: "專業服務", icon: "briefcase",
   description: "適用於設計、開發、文案等一次性專案承攬。明定交付物、里程碑付款、驗收、保固與智慧財產權歸屬。",
   legal: ["民法 §490", "民法 §505", "民法 §507", "著作權法 §12", "著作權法 §21", "著作權法 §37", "民法 §250", "電子簽章法 §5", "電子簽章法 §6"],
+  partyRoles: { a: "定作人", b: "承攬人" },
   defaults: {
     party_a_name: "", party_a_id: "", party_a_email: "",
     party_b_name: "", party_b_id: "", party_b_email: "",
@@ -141,6 +146,7 @@ const NDA: Template = {
   id: "nda", name: "保密協議 NDA", category: "商業合作", icon: "shield",
   description: "雙方在合作或洽談前互負保密義務，防止營業秘密、客戶資料外流。",
   legal: ["民法 §227", "營業秘密法 §2", "個資法 §27"],
+  partyRoles: { a: "甲方", b: "乙方" },
   defaults: { party_a_name: "", party_a_id: "", party_b_name: "", party_b_id: "", purpose: "", term_years: "3", penalty: "500000", sign_date: todayMinguo() },
   fields: [
     { id: "party_a_name", label: "甲方姓名 / 公司", required: true, group: "parties" },
@@ -167,6 +173,7 @@ const LOAN: Template = {
   id: "loan", name: "消費借貸契約", category: "金錢往來", icon: "banknote",
   description: "個人或公司間借款，明定金額、利率、還款期限。利率自動套用 §205 上限檢核。",
   legal: ["民法 §474", "民法 §205"],
+  partyRoles: { a: "貸與人", b: "借用人" },
   defaults: { party_a_name: "", party_b_name: "", amount: "", rate: "5", term_months: "12", repay_day: "5", sign_date: todayMinguo() },
   fields: [
     { id: "party_a_name", label: "貸與人（出借人）", required: true, group: "parties" },
@@ -191,6 +198,7 @@ const CONSIGN: Template = {
   id: "consign", name: "委任契約", category: "事務代辦", icon: "sign",
   description: "委由他人處理特定事務，例如代辦、代理、財產管理。受任人負善良管理人注意義務。",
   legal: ["民法 §528", "民法 §535"],
+  partyRoles: { a: "委任人", b: "受任人" },
   defaults: { party_a_name: "", party_b_name: "", task: "", fee: "", term: "", sign_date: todayMinguo() },
   fields: [
     { id: "party_a_name", label: "委任人", required: true, group: "parties" },
@@ -213,6 +221,7 @@ const EMPLOY: Template = {
   id: "employ", name: "勞動契約", category: "聘僱關係", icon: "building",
   description: "雇主與勞工之勞動契約，含工資、工時、休假等勞動基準法強制規定。",
   legal: ["勞基法 §9", "勞基法 §21", "勞基法 §22"],
+  partyRoles: { a: "雇主", b: "勞工" },
   defaults: { party_a_name: "", party_b_name: "", position: "", start_date: "", salary: "", work_hours: "8", sign_date: todayMinguo() },
   fields: [
     { id: "party_a_name", label: "雇主 / 公司", required: true, group: "parties" },
@@ -237,6 +246,7 @@ const LEASE: Template = {
   id: "lease", name: "租賃契約", category: "不動產", icon: "home",
   description: "房屋或土地租賃，含租金、押金、修繕、提前終止等條款。",
   legal: ["民法 §421", "民法 §439"],
+  partyRoles: { a: "出租人", b: "承租人" },
   defaults: { party_a_name: "", party_b_name: "", address: "", rent: "", deposit: "", term: "", sign_date: todayMinguo() },
   fields: [
     { id: "party_a_name", label: "出租人", required: true, group: "parties" },
@@ -261,6 +271,7 @@ const SALE: Template = {
   id: "sale", name: "買賣契約", category: "商品交易", icon: "file",
   description: "買賣動產或不動產，含標的物、價金、交付、瑕疵擔保。",
   legal: ["民法 §345", "民法 §354"],
+  partyRoles: { a: "出賣人", b: "買受人" },
   defaults: { party_a_name: "", party_b_name: "", item: "", price: "", delivery: "", sign_date: todayMinguo() },
   fields: [
     { id: "party_a_name", label: "出賣人", required: true, group: "parties" },
@@ -283,6 +294,7 @@ const CUSTOM: Template = {
   id: "custom", name: "自訂模板", category: "空白契約", icon: "document",
   description: "從零開始撰寫，AI 將協助你逐條檢核法律依據。適合特殊或非標準合作。",
   legal: ["民法 §153"],
+  partyRoles: { a: "甲方", b: "乙方" },
   defaults: { party_a_name: "", party_b_name: "", title: "", body: "", sign_date: todayMinguo() },
   fields: [
     { id: "party_a_name", label: "甲方", required: true, group: "parties" },
@@ -301,6 +313,7 @@ const DUNNING: Template = {
   id: "dunning", name: "催款通知書", category: "債權催告", icon: "alert",
   description: "對逾期付款相對人發出之催告函（民法 §229 給付遲延）。可作為日後存證信函或起訴前之證據。",
   legal: ["民法 §229", "民法 §233", "民法 §250"],
+  partyRoles: { a: "債權人", b: "債務人" }, singleParty: true,
   defaults: {
     party_a_name: "", party_a_address: "",
     party_b_name: "", party_b_address: "",
@@ -344,6 +357,7 @@ const CERT_MAIL: Template = {
   id: "cert-mail", name: "存證信函草稿", category: "債權催告", icon: "mail",
   description: "依郵政存證信函格式產出之草稿 PDF。本平台僅產 PDF，使用者需親至郵局以掛號方式寄出。",
   legal: ["郵政法 §10", "民法 §94", "民法 §95"],
+  partyRoles: { a: "寄件人", b: "收件人" }, singleParty: true,
   defaults: {
     party_a_name: "", party_a_address: "",
     party_b_name: "", party_b_address: "",
