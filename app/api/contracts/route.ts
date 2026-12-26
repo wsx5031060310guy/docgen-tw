@@ -3,6 +3,7 @@ import crypto from "node:crypto";
 import { buildContractDocument } from "@/lib/templates";
 import { persistSignaturePng } from "@/lib/services/signing_service";
 import { createContract } from "@/lib/contract-store";
+import { creatorNameOf, normalizeCreatorParty } from "@/lib/contract-party";
 import { parseMilestonesFromValues } from "@/lib/milestone-parser";
 import { prisma } from "@/lib/prisma";
 import {
@@ -84,7 +85,7 @@ export async function POST(req: Request) {
 
   const {
     templateId,
-    values,
+    values: rawValues,
     partyASignature,
     recipientName,
     recipientEmail,
@@ -99,8 +100,13 @@ export async function POST(req: Request) {
   ) {
     return NextResponse.json({ error: "草稿編號與授權 token 必須一起提供" }, { status: 400 });
   }
-  if (!templateId || !values || !partyASignature) {
+  // partyASignature 是建立者的簽名；建立者是乙方時由 values.creator_party 標示。
+  if (!templateId || !rawValues || !partyASignature) {
     return NextResponse.json({ error: "缺少必要欄位（範本/欄位/甲方簽名）" }, { status: 400 });
+  }
+  const values = normalizeCreatorParty(templateId, rawValues);
+  if (!values) {
+    return NextResponse.json({ error: "建立者身分只能是甲方或乙方" }, { status: 400 });
   }
 
   // Identity + monthly quota gate (FREE = 3 / month).
@@ -147,7 +153,7 @@ export async function POST(req: Request) {
     stored = await createContract({
       templateId,
       values,
-      client: values.party_a_name || values.party_b_name || "",
+      client: creatorNameOf(values),
       content: [
         document.title,
         ...document.clauses.map((c) => `第 ${c.n} 條  ${c.title}\n${c.body}`),

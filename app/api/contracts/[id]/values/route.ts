@@ -1,5 +1,6 @@
 import { NextResponse } from "next/server";
 import { prisma } from "@/lib/prisma";
+import { creatorPartyOf, withCreatorParty } from "@/lib/contract-party";
 import { readUidFromRequest } from "@/lib/billing";
 import { buildContractDocument, type Values } from "@/lib/templates";
 
@@ -42,10 +43,16 @@ export async function PATCH(req: Request, { params }: { params: Promise<{ id: st
   const existingVersions = await prisma.contractVersion.count({ where: { contractId: id } });
   const nextVersion = existingVersions + 1;
 
+  // The creator's side is fixed at creation: switching it would move signatures already made to the other party.
+  const values = withCreatorParty(
+    body.values,
+    creatorPartyOf(existing.values as Record<string, unknown> | null),
+  );
+
   // Rebuild content from new values
   let rebuilt;
   try {
-    rebuilt = buildContractDocument(existing.templateId, body.values);
+    rebuilt = buildContractDocument(existing.templateId, values);
   } catch (err) {
     return NextResponse.json({ error: (err as Error).message }, { status: 400 });
   }
@@ -68,7 +75,7 @@ export async function PATCH(req: Request, { params }: { params: Promise<{ id: st
     prisma.contract.update({
       where: { id },
       data: {
-        values: body.values as object,
+        values: values as object,
         content,
         // Reset recipient signature since contract changed
         recipientSignatureUrl: null,

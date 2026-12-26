@@ -303,7 +303,7 @@ function AdminDashboard({ keyParam }: { keyParam: string | null }) {
                     </div>
                     <div style={{ fontSize: 12, color: "var(--ink-muted)" }}>
                       原訂 {due.toLocaleDateString("zh-Hant")} · 已逾 {overdueDays} 日 ·
-                      乙方 {m.contract?.recipientName || "—"}
+                      對方 {m.contract?.recipientName || "—"}
                       {m.contract?.case && <> · 案件 <Link href={`/cases/${m.contract.case.id}`} style={{ textDecoration: "underline" }}>{m.contract.case.title}</Link></>}
                     </div>
                   </div>
@@ -496,9 +496,9 @@ function AdminDashboard({ keyParam }: { keyParam: string | null }) {
           <input className="input" placeholder="搜尋 id / 甲方 / 乙方 / Email / uid" value={contractQ} onChange={(e) => setContractQ(e.target.value)} style={{ minWidth: 240 }} />
           <select className="input" value={contractStatus} onChange={(e) => setContractStatus(e.target.value)}>
             <option value="">所有狀態</option>
-            <option value="AWAITING_RECIPIENT">待乙方簽</option>
+            <option value="AWAITING_RECIPIENT">待對方簽</option>
             <option value="FULLY_SIGNED">已雙簽</option>
-            <option value="SENDER_SIGNED">僅甲方簽</option>
+            <option value="SENDER_SIGNED">僅建立者簽</option>
             <option value="UNSIGNED">未簽</option>
           </select>
         </div>

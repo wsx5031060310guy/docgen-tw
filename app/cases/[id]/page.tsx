@@ -61,7 +61,7 @@ const CASE_STATUS_LABEL: Record<string, string> = {
   OPEN: "進行中", CLOSED: "已結案", ARCHIVED: "已封存",
 };
 const SIGNING_STATUS_LABEL: Record<string, string> = {
-  UNSIGNED: "未簽", SENDER_SIGNED: "僅甲方簽", AWAITING_RECIPIENT: "待乙方簽", FULLY_SIGNED: "已雙簽",
+  UNSIGNED: "未簽", SENDER_SIGNED: "僅我方簽", AWAITING_RECIPIENT: "待對方簽", FULLY_SIGNED: "已雙簽",
 };
 
 export default function CaseDetailPage({ params }: { params: Promise<{ id: string }> }) {

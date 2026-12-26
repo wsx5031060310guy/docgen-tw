@@ -1,3 +1,4 @@
+import { creatorNameOf } from "@/lib/contract-party";
 import type { StoredContract } from "@/lib/contract-store";
 
 type SignFetchBase = {
@@ -45,7 +46,7 @@ export function buildSignFetchPayload(c: StoredContract): SignFetchData {
     id: c.id,
     templateId: c.templateId,
     signingStatus: c.signingStatus,
-    senderName: c.values.party_a_name || c.client,
+    senderName: creatorNameOf(c.values) || c.client,
     recipientName: c.recipientName,
     recipientEmail: c.recipientEmail,
     values: c.values,
