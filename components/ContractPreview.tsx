@@ -5,7 +5,7 @@ import { parseContractBody } from "@/lib/contract-body";
 import { contractTitle, fillTemplate, type Template, type Values } from "@/lib/templates";
 import { todayMinguo } from "@/lib/numberToChinese";
 import { DEFAULT_LOCALE, type Locale } from "@/lib/i18n/dict";
-import { contractNewStrings } from "@/lib/i18n/pages/contract-new";
+import { contractNewStrings, signaturePartyLabel } from "@/lib/i18n/pages/contract-new";
 
 const ZH_NUM = ["零", "一", "二", "三", "四", "五", "六", "七", "八", "九", "十", "十一", "十二", "十三", "十四", "十五", "十六", "十七", "十八", "十九", "二十"];
 const numberToZh = (n: number) => ZH_NUM[n] || String(n);
@@ -95,6 +95,14 @@ export function ContractPreview({
   const partyB = values.party_b_name || "___________";
   const title = contractTitle(template.id, values);
   const hasLongTitle = title.length > 12;
+  // 單方文件自己簽過名就完成；規則與 lib/pdf/render.tsx 相同。
+  const singlePartySigned = Boolean(template.singleParty && sigA);
+  // 對方簽署頁（唯一傳 draft 的地方）的自訂合約標籤由 tests/i18n-contract-sign.test.ts 逐字鎖定，先維持原樣。
+  const lockedSignPageLabels = draft && template.id === "custom";
+  const signatureParties = [
+    { label: lockedSignPageLabels ? "甲方（委任 / 出資方）" : signaturePartyLabel(template, "a"), name: partyA, sig: sigA, signed: signedA },
+    { label: lockedSignPageLabels ? "乙方（受任 / 受聘方）" : signaturePartyLabel(template, "b"), name: partyB, sig: sigB, signed: signedB },
+  ].slice(0, singlePartySigned && !sigB ? 1 : 2);
 
   return (
     <div className="dg-contract-wrap" style={{ display: "flex", justifyContent: "center", padding: 24, ...(locale === "en" ? { flexDirection: "column", alignItems: "center" } as const : {}) }}>
@@ -118,7 +126,7 @@ export function ContractPreview({
           fontFamily: paper ? "var(--font-serif)" : "var(--font-sans)",
         }}
       >
-        {paper && draft && (
+        {paper && draft && !singlePartySigned && (
           <div className="dg-contract-draft-watermark" aria-hidden="true">
             DRAFT
           </div>
@@ -131,7 +139,9 @@ export function ContractPreview({
             {title}
           </h1>
           <div style={{ marginTop: 14, fontSize: 13, color: "#6b5c45" }}>
-            立契約書人 　 {partyA}　（甲方） 　·　 {partyB}　（乙方）
+            {singlePartySigned
+              ? `${template.partyRoles.a}　${partyA}　·　${template.partyRoles.b}　${partyB}`
+              : <>立契約書人 　 {partyA}　（甲方） 　·　 {partyB}　（乙方）</>}
           </div>
         </div>
 
@@ -159,10 +169,7 @@ export function ContractPreview({
         </div>
 
         <div className="dg-contract-sigs" style={{ marginTop: 60, paddingTop: 30, borderTop: "1px solid rgba(0,0,0,0.12)", display: "grid", gridTemplateColumns: "1fr 1fr", gap: 50 }}>
-          {[
-            { label: "甲方（委任 / 出資方）", name: partyA, sig: sigA, signed: signedA },
-            { label: "乙方（受任 / 受聘方）", name: partyB, sig: sigB, signed: signedB },
-          ].map((s, i) => (
+          {signatureParties.map((s, i) => (
             <div key={i}>
               <div style={{ fontSize: 12, color: "#9a8868", marginBottom: 8, letterSpacing: "0.05em" }}>{s.label}</div>
               <div style={{ height: 70, borderBottom: "1px solid rgba(0,0,0,0.4)", position: "relative", marginBottom: 6 }}>
@@ -194,7 +201,7 @@ export function ContractPreview({
         </div>
 
         <div style={{ marginTop: 36, fontSize: 13, color: "#6b5c45", textAlign: "center" }}>
-          立契約書日期： {values.sign_date || todayMinguo()}
+          {singlePartySigned ? "日期" : "立契約書日期"}： {values.sign_date || todayMinguo()}
         </div>
 
         {stamp && (signedA || signedB) && (

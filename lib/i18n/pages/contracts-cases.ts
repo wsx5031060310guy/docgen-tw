@@ -32,6 +32,7 @@ export const CONTRACTS_CASES_COPY = {
       updating: "正在更新結果…",
       overdue: "逾期 ",
       unknownTemplate: "電子合約",
+      singlePartyDone: "已完成（單方文件）",
       status: {
         all: "全部",
         AWAITING_RECIPIENT: "待乙方簽",
@@ -116,6 +117,7 @@ export const CONTRACTS_CASES_COPY = {
       updating: "Updating results…",
       overdue: "Overdue: ",
       unknownTemplate: "Electronic Contract",
+      singlePartyDone: "Completed (single-party document)",
       status: {
         all: "All statuses",
         AWAITING_RECIPIENT: "Awaiting recipient signature",

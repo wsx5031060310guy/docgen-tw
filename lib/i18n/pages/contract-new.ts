@@ -1,4 +1,5 @@
 import type { Locale } from "@/lib/i18n/dict";
+import type { Template } from "@/lib/templates";
 
 const zh = {
   governingLanguage: "",
@@ -14,11 +15,11 @@ const zh = {
   step2HelpAfter: "。",
   riskHeading: "風險檢查 · Risk Check",
   step3Title: "步驟 3 · 簽署與送出",
-  step3Help: "示範：你可以同時為甲乙雙方簽名。實際情境，乙方會收到簽署連結。",
-  signatureLegend: "甲乙雙方簽名",
-  partyA: "甲方　", partyB: "乙方　", nameMissing: "請先填姓名",
-  signatureDoneBefore: "已完成 ", signatureDoneAfter: " / 2 份畫面簽名",
-  signatureNote: "按下正式簽署後，僅甲方簽名會隨既有建立請求送出；乙方仍須透過收件方連結完成簽署。本頁乙方簽名、時間、遮罩 IP 與短雜湊僅供示範預覽，不代表伺服器已完成雙簽或法律存證。",
+  step3Help: "這裡簽的是甲方。如果你是乙方，請改由甲方建立合約，對方會收到簽署連結。",
+  step3HelpSingle: "這份文件由你單方寄出，簽名後就完成，不需要對方簽名。",
+  signatureLegend: "你的簽名",
+  nameMissing: "請先填姓名",
+  signaturePending: "尚未簽名", signatureDone: "已簽名，可以按「正式簽署」送出。",
   actions: "建立合約步驟操作", home: "回首頁", previous: "上一步", requiredFields: "請完成必填欄位",
   submitting: "送出中…", nextDetails: "下一步：填寫資訊", nextSign: "下一步：簽署", submit: "正式簽署",
   preview: "即時預覽 · 滾動查看完整合約", clauseCount: " 條", lawCount: " 法令",
@@ -39,7 +40,7 @@ const zh = {
   aiUnauthorized: "請重新整理頁面後再試", aiRateLimited: "請求太頻繁，請稍後再試", aiInvalid: "請輸入合約內容", aiUnavailable: "AI 暫時無法解析，請稍後再試或改手動填寫",
   aiMicDenied: "麥克風權限被拒絕，請在瀏覽器設定允許麥克風，或直接打字。", aiParseFailed: "AI 解析失敗", aiTypeMissing: "看不出要哪一種合約，請說清楚類型（例如接案、保密、租賃、借款）。", aiReady: "AI 已完成欄位擷取，請逐項覆核。", aiNetworkError: "連線失敗，請再試一次",
   aiTitle: "AI 一句話產生合約", aiHelp: "打字或按麥克風說話", aiPlaceholder: "例：幫我跟陳設計簽接案合約：品牌識別設計，報酬 12 萬，12/31 交件，簽約付 30%、驗收付 70%", aiShortcut: "按 Cmd/Ctrl + Enter 也可送出。", aiStop: "停止錄音", aiVoice: "語音輸入", aiBusy: "AI 填寫中…", aiFill: "AI 自動填寫", aiExample: "填入範例",
-  completeTitle: "合約已建立", completeNumber: "編號 #", completeRequest: "建立請求已完成。", completeRecipient: "甲方資料已送出，乙方仍需透過下方連結完成簽署。", completeNoRecipient: "目前未取得乙方簽署連結，請至合約頁確認後續狀態。", completeEvidence: "本頁示範標記", completeEvidenceHelp: "以下時間、遮罩 IP 與短雜湊由瀏覽器產生，只供畫面預覽，不是伺服器雙簽或存證證明。", completePartyA: "甲方：", completePartyB: "乙方：", completeRecipientLink: "乙方待簽連結", completeNoLink: "未取得乙方簽署連結。這不代表乙方已完成簽署。", completeActions: "合約完成後操作", completeDownload: "下載 PDF", completeNoPdf: "未取得 PDF 所需 token，暫不可下載。", completeCopy: "複製乙方待簽連結", completeCopied: "分享連結已複製。", completeCopyError: "無法複製連結，請手動選取上方網址。", completeOpen: "開啟合約頁（管理 milestone）", completeAttach: "指派到案件", completePreview: "已建立合約預覽",
+  completeTitle: "合約已建立", completeNumber: "編號 #", completeRequest: "建立請求已完成。", completeRecipient: "甲方資料已送出，乙方仍需透過下方連結完成簽署。", completeNoRecipient: "目前未取得乙方簽署連結，請至合約頁確認後續狀態。", completeTitleSingle: "文件已建立", completeSingle: "文件已完成，請下載 PDF 寄給對方。", completeCertMail: "請下載 PDF，照第五條的步驟到郵局寄出。", completeRecipientLink: "乙方待簽連結", completeNoLink: "未取得乙方簽署連結。這不代表乙方已完成簽署。", completeActions: "合約完成後操作", completeDownload: "下載 PDF", completeNoPdf: "未取得 PDF 所需 token，暫不可下載。", completeCopy: "複製乙方待簽連結", completeCopied: "分享連結已複製。", completeCopyError: "無法複製連結，請手動選取上方網址。", completeOpen: "開啟合約頁（管理 milestone）", completeAttach: "指派到案件", completePreview: "已建立合約預覽",
   signDefault: "在此簽名", signDescription: "滑鼠或觸控均可簽署 · IP 與時間戳將自動留存", signRequired: "必填", signClear: "清除", signImageAlt: "你的簽名", signAgain: "重新簽名", signStart: "點此開始簽名",
 } as const;
 
@@ -49,7 +50,7 @@ const en: { [K in keyof typeof zh]: string } = {
   stepTemplate: "Template", stepDetails: "Details", stepSign: "Sign", stepDone: "Done",
   step1Title: "Step 1 · Choose a contract type", step1Help: "Each type follows different Civil Code provisions. You can change the type at any time.",
   step2Title: "Step 2 · Enter details", step2HelpBefore: "The preview updates as you type. Empty fields appear as dotted lines; ", step2HelpBold: "numbers are converted to formal Chinese numerals", step2HelpAfter: ".",
-  riskHeading: "Risk Check", step3Title: "Step 3 · Sign and submit", step3Help: "Demo: You can sign for both parties here. In practice, the other party receives a signing link.", signatureLegend: "Signatures of both parties", partyA: "Party A  ", partyB: "Party B  ", nameMissing: "Enter a name first", signatureDoneBefore: "Completed ", signatureDoneAfter: " / 2 on-screen signatures", signatureNote: "When you submit, only Party A's signature is sent with the contract creation request. Party B must sign through the recipient link. Party B's on-screen signature, time, masked IP address, and short hash on this page are for preview only; they do not prove that both parties signed or that the server recorded legal evidence.",
+  riskHeading: "Risk Check", step3Title: "Step 3 · Sign and submit", step3Help: "You are signing as Party A here. If you are Party B, ask Party A to create the contract instead. The other party will receive a signing link.", step3HelpSingle: "You are sending this document on your own. It is complete once you sign, and the other party does not need to sign.", signatureLegend: "Your signature", nameMissing: "Enter a name first", signaturePending: "Not signed yet", signatureDone: "Signed. You can now select \"Sign and submit\".",
   actions: "Contract creation steps", home: "Home", previous: "Previous", requiredFields: "Complete the required fields", submitting: "Submitting…", nextDetails: "Next: Enter details", nextSign: "Next: Sign", submit: "Sign and submit", preview: "Live preview · Scroll to read the full contract", clauseCount: " clauses", lawCount: " legal references",
   draftInvalid: "The draft link is invalid or expired. You can still fill out the form manually.", milestonePrefill: "Recipient, amount, and original due date were filled from the overdue item. Review them before submitting.", milestoneError: "Could not load details from the overdue item. You can still complete the contract manually.", draftUsed: "A contract has already been created from this draft. You can view it under My Contracts.", draftPrefill: "The draft from the LINE bot has been filled in. Review it before signing.", fieldRequired: "This field is required", rateLimit: "Under Civil Code §205, the annual interest rate cannot exceed 16%.", quotaExceeded: "You have used all 3 free contracts this month. Upgrade to Pro for unlimited contracts.", submitFailed: "Submission failed", aiPrefillBefore: "AI filled in ", aiPrefillAfter: " fields. Review each one before signing.", aiMissing: " Still missing: ", aiMissingEnd: ".",
   progress: "Progress", chooseTemplate: "Choose a contract template", legalBasis: "Legal basis for this template", required: "Required",
@@ -57,12 +58,36 @@ const en: { [K in keyof typeof zh]: string } = {
   riskLoading: "Analyzing contract risks…", riskUnavailable: "Risk check unavailable: ", riskReloading: "Reanalyzing… Showing the previous result for now.", riskReloadFailed: "Reanalysis failed: ", riskReloadFailedEnd: ". Showing the previous result for now.", riskRed: "High risk", riskYellow: "Caution", riskGreen: "Low risk", riskTitle: "Risk check · ", riskCountRed: "High ", riskCountYellow: " · Caution ", riskDisclaimer: "This automated rules check highlights potential risks only and is not legal advice.", riskSuggestion: "Suggestion: ", riskNone: "No risks matched the rules.",
   aiUnauthorized: "Refresh the page and try again.", aiRateLimited: "AI request limit reached. Try again later or fill out the form manually.", aiInvalid: "Enter contract details to continue.", aiUnavailable: "AI is temporarily unavailable. Try again later or fill out the form manually.",
   aiMicDenied: "Microphone access was denied. Allow access in your browser settings or type instead.", aiParseFailed: "AI could not parse your request", aiTypeMissing: "Please specify the contract type, such as freelance, NDA, lease, or loan.", aiReady: "AI extracted the fields. Review each one.", aiNetworkError: "Connection failed. Please try again.", aiTitle: "Create a contract with AI", aiHelp: "Type or use your microphone", aiPlaceholder: "Example: Draft a freelance agreement with Alex for brand identity design, fee NT$120,000, due Dec 31; 30% on signing and 70% on acceptance.", aiShortcut: "Press Cmd/Ctrl + Enter to submit.", aiStop: "Stop recording", aiVoice: "Voice input", aiBusy: "AI is filling the form…", aiFill: "Fill with AI", aiExample: "Use example",
-  completeTitle: "Contract Created", completeNumber: "Contract #", completeRequest: "The creation request is complete.", completeRecipient: "Party A's details were submitted. Party B still needs to sign using the link below.", completeNoRecipient: "No signing link for Party B was returned. Check the contract page for its status.", completeEvidence: "Preview markers on this page", completeEvidenceHelp: "The browser generated the time, masked IP address, and short hash below for preview only. They are not proof of two signatures or server-held evidence.", completePartyA: "Party A: ", completePartyB: "Party B: ", completeRecipientLink: "Party B signing link", completeNoLink: "No signing link for Party B was returned. This does not mean Party B has signed.", completeActions: "Actions after creating a contract", completeDownload: "Download PDF", completeNoPdf: "A PDF token was not returned, so the download is unavailable.", completeCopy: "Copy Party B signing link", completeCopied: "Signing link copied.", completeCopyError: "Could not copy the link. Select the URL above manually.", completeOpen: "Open contract page (manage milestones)", completeAttach: "Assign to a case", completePreview: "Created contract preview",
+  completeTitle: "Contract Created", completeNumber: "Contract #", completeRequest: "The creation request is complete.", completeRecipient: "Party A's details were submitted. Party B still needs to sign using the link below.", completeNoRecipient: "No signing link for Party B was returned. Check the contract page for its status.", completeTitleSingle: "Document Created", completeSingle: "Your document is complete. Download the PDF and send it to the other party.", completeCertMail: "Download the PDF, then follow the steps in Article 5 to mail it at the post office.", completeRecipientLink: "Party B signing link", completeNoLink: "No signing link for Party B was returned. This does not mean Party B has signed.", completeActions: "Actions after creating a contract", completeDownload: "Download PDF", completeNoPdf: "A PDF token was not returned, so the download is unavailable.", completeCopy: "Copy Party B signing link", completeCopied: "Signing link copied.", completeCopyError: "Could not copy the link. Select the URL above manually.", completeOpen: "Open contract page (manage milestones)", completeAttach: "Assign to a case", completePreview: "Created contract preview",
   signDefault: "Sign here", signDescription: "Sign with a mouse or touch · IP address and timestamp are recorded automatically", signRequired: "Required", signClear: "Clear", signImageAlt: "Your signature", signAgain: "Sign again", signStart: "Tap to sign",
 };
 
 export const contractNewStrings: Record<Locale, { [K in keyof typeof zh]: string }> = { "zh-Hant": zh, en };
 export type ContractNewStringKey = keyof typeof zh;
+
+// English names for Template.partyRoles. Templates without an entry use only "Party A" / "Party B".
+const partyRolesEnglish: Record<string, { a: string; b: string }> = {
+  freelance: { a: "Client", b: "Contractor" },
+  loan: { a: "Lender", b: "Borrower" },
+  consign: { a: "Principal", b: "Agent" },
+  employ: { a: "Employer", b: "Employee" },
+  lease: { a: "Landlord", b: "Tenant" },
+  sale: { a: "Seller", b: "Buyer" },
+  dunning: { a: "Creditor", b: "Debtor" },
+  "cert-mail": { a: "Sender", b: "Recipient" },
+};
+
+// Signature label shared by the PDF, the preview and the signing step, e.g. 「甲方（出租人）」.
+export function signaturePartyLabel(template: Pick<Template, "id" | "partyRoles">, party: "a" | "b", locale: Locale = "zh-Hant"): string {
+  if (locale === "en") {
+    const role = partyRolesEnglish[template.id]?.[party];
+    const name = party === "a" ? "Party A" : "Party B";
+    return role ? `${name} (${role})` : name;
+  }
+  const name = party === "a" ? "甲方" : "乙方";
+  const role = template.partyRoles[party];
+  return role === name ? name : `${name}（${role}）`;
+}
 
 // Risk responses remain unchanged on the wire. Translate their display copy by stable rule id.
 export const riskFindingEnglish: Record<string, { title: string; detail: string; suggestion: string }> = {

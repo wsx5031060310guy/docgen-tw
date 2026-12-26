@@ -7,6 +7,7 @@ import path from "node:path";
 import React from "react";
 import { parseContractBody } from "@/lib/contract-body";
 import { contractTitle, fillTemplate, getTemplate, type Values } from "@/lib/templates";
+import { signaturePartyLabel } from "@/lib/i18n/pages/contract-new";
 import { todayMinguo } from "@/lib/numberToChinese";
 import { wrapLines } from "@/lib/pdf/wrap";
 
@@ -412,6 +413,8 @@ function ContractDoc({ input }: { input: PdfInput }) {
   const partyB = v.party_b_name || "___________";
   const clauses = tpl.clauses(v);
   const fullySigned = Boolean(input.senderSignatureUrl && input.recipientSignatureUrl);
+  // 單方文件（催款通知書、存證信函）自己簽過名就完成；規則與 components/ContractPreview.tsx 相同。
+  const singlePartySigned = Boolean(tpl.singleParty && input.senderSignatureUrl);
   const title = contractTitle(input.templateId, input.values);
   const titleStyle = title.length > 20 ? s.titleVeryLong : title.length > 12 ? s.titleLong : undefined;
   const headerTitle = truncateTitle(title);
@@ -421,29 +424,33 @@ function ContractDoc({ input }: { input: PdfInput }) {
   const partyAId = v.party_a_id?.trim() || customPartyId(customBody, "甲方");
   const partyBId = v.party_b_id?.trim() || customPartyId(customBody, "乙方");
   const signedDate = v.sign_date || todayMinguo();
-  const status = fullySigned ? "已雙方簽署" : "草稿（待乙方簽署）";
+  const status = fullySigned
+    ? "已雙方簽署"
+    : singlePartySigned
+      ? "已簽名（單方文件，不需對方簽署）"
+      : "草稿（待乙方簽署）";
   const createdAt = generatedAt();
   const signatureParties = [
     {
-      label: input.templateId === "custom" ? "甲方" : "甲方（委任 / 出資方）",
+      label: signaturePartyLabel(tpl, "a"),
       name: partyA,
       id: partyAId,
       sig: input.senderSignatureUrl,
       audit: senderAudit,
     },
     {
-      label: input.templateId === "custom" ? "乙方" : "乙方（受任 / 受聘方）",
+      label: signaturePartyLabel(tpl, "b"),
       name: partyB,
       id: partyBId,
       sig: input.recipientSignatureUrl,
       audit: recipientAudit,
     },
-  ];
+  ].slice(0, singlePartySigned && !fullySigned ? 1 : 2);
 
   return (
     <Document title={title} author="DocGen TW" subject={`合約編號 #${input.contractId}`}>
       <Page size="A4" style={s.page}>
-        {!fullySigned && <Text style={s.watermark} fixed>D R A F T</Text>}
+        {!fullySigned && !singlePartySigned && <Text style={s.watermark} fixed>D R A F T</Text>}
 
         <View
           style={s.runningHeader}
@@ -461,9 +468,13 @@ function ContractDoc({ input }: { input: PdfInput }) {
 
         <Text style={s.eyebrow}>DOCGEN TW · 電子契約</Text>
         <Text style={titleStyle ? [s.title, titleStyle] : s.title}>{title}</Text>
-        <Text style={s.parties}>立契約書人　{partyA}（甲方）　·　{partyB}（乙方）</Text>
+        <Text style={s.parties}>
+          {singlePartySigned
+            ? `${tpl.partyRoles.a}　${partyA}　·　${tpl.partyRoles.b}　${partyB}`
+            : `立契約書人　${partyA}（甲方）　·　${partyB}（乙方）`}
+        </Text>
         <Text style={s.contractMeta}>
-          合約編號 #{input.contractId}　·　簽約日期 {signedDate}　·　狀態：{status}
+          合約編號 #{input.contractId}　·　{singlePartySigned ? "日期" : "簽約日期"} {signedDate}　·　狀態：{status}
         </Text>
         <View style={s.titleRule} />
 
@@ -504,15 +515,16 @@ function ContractDoc({ input }: { input: PdfInput }) {
                 {party.audit && <Text style={s.signatureAudit}>{formatAudit(party.audit)}</Text>}
               </View>
             ))}
+            {signatureParties.length === 1 && <View style={s.signatureCell} />}
           </View>
 
-          <Text style={s.contractDate}>立契約書日期： {signedDate}</Text>
+          <Text style={s.contractDate}>{singlePartySigned ? "日期" : "立契約書日期"}： {signedDate}</Text>
 
           <View style={s.evidenceBox}>
             <Text style={s.evidenceTitle}>電子簽署存證</Text>
             <Text>合約編號　#{input.contractId}</Text>
             <Text>甲方簽署　{evidenceAudit(senderAudit)}</Text>
-            <Text>乙方簽署　{evidenceAudit(recipientAudit)}</Text>
+            {signatureParties.length > 1 && <Text>乙方簽署　{evidenceAudit(recipientAudit)}</Text>}
             <Text>產生時間　{createdAt}</Text>
           </View>
         </View>

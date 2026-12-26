@@ -190,6 +190,8 @@ export default function ContractViewPage({ params }: { params: Promise<{ id: str
   }
 
   const displayedSignUrl = localizeSignUrl(locale, signUrl, typeof window === "undefined" ? "" : window.location.origin);
+  // The signing link carries the token the PDF route needs, already URL-encoded.
+  const pdfToken = signUrl.split("?token=")[1] ?? "";
   const tpl = data?.contract.templateId ? getTemplate(data.contract.templateId) : null;
   const originalTitle = data ? contractTitle(data.contract.templateId || "", data.contract.values) : copy.detailTitle;
   const title = data && locale === "en" && data.contract.templateId &&
@@ -275,7 +277,30 @@ export default function ContractViewPage({ params }: { params: Promise<{ id: str
               )}
             </article>
           </div>
-          {data.contract.signingStatus === "AWAITING_RECIPIENT" && (
+          {data.contract.signingStatus === "AWAITING_RECIPIENT" && tpl?.singleParty && (
+            <>
+              <p className="dg-text-secondary">{copy.singlePartyNote}</p>
+              {signUrlError ? (
+                <div className="dg-notice dg-notice--error dg-contract-detail-notice" role="alert">
+                  <span>{copy.pdfUnavailable}</span>
+                  <button type="button" className="btn btn-ghost btn-sm" onClick={loadSignUrl}>{copy.reloadShort}</button>
+                </div>
+              ) : (
+                <div className="dg-actions">
+                  {pdfToken ? (
+                    <a className="btn btn-primary" href={`/api/contracts/${id}/pdf?token=${pdfToken}`} target="_blank" rel="noopener noreferrer">
+                      <Icon name="download" size={14} />{copy.downloadPdf}
+                    </a>
+                  ) : (
+                    <button type="button" className="btn btn-primary" disabled>
+                      <Icon name="download" size={14} />{copy.loading}
+                    </button>
+                  )}
+                </div>
+              )}
+            </>
+          )}
+          {data.contract.signingStatus === "AWAITING_RECIPIENT" && !tpl?.singleParty && (
             <article className="card dg-card-body dg-invite-card" aria-labelledby="invite-signature-title">
               <div className="dg-invite-card__header">
                 <h3 id="invite-signature-title" className="dg-subsection-title dg-invite-card__title">

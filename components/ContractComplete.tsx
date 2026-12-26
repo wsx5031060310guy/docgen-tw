@@ -17,9 +17,6 @@ export function ContractComplete({
   template,
   values,
   sigA,
-  sigB,
-  signedA,
-  signedB,
   contractId,
   recipientUrl,
   signingToken,
@@ -29,9 +26,6 @@ export function ContractComplete({
   template: Template;
   values: Values;
   sigA: string;
-  sigB: string;
-  signedA: string;
-  signedB: string;
   contractId: string | null;
   recipientUrl: string | null;
   signingToken: string | null;
@@ -62,29 +56,18 @@ export function ContractComplete({
           <Icon name="checkCircle" size={26} />
         </div>
         <header className="dg-complete-header">
-          <h1 className="dg-page-title">{t.completeTitle}</h1>
+          <h1 className="dg-page-title">{template.singleParty ? t.completeTitleSingle : t.completeTitle}</h1>
           <p className="dg-text-secondary">
-            {contractId ? `${t.completeNumber}${contractId}${locale === "en" ? "." : "。"}` : t.completeRequest}
-            {recipientUrl
+            {contractId ? `${t.completeNumber}${contractId}${locale === "en" ? ". " : "。"}` : t.completeRequest}
+            {template.singleParty
+              ? template.id === "cert-mail" ? t.completeCertMail : t.completeSingle
+              : recipientUrl
               ? t.completeRecipient
               : t.completeNoRecipient}
           </p>
         </header>
 
-        <section className="card dg-card-compact dg-complete-evidence" aria-labelledby="complete-evidence-title">
-          <h2 className="dg-complete-card-title" id="complete-evidence-title">
-            <Icon name="hash" size={12} />{t.completeEvidence}
-          </h2>
-          <p className="dg-helper">
-            {t.completeEvidenceHelp}
-          </p>
-          <div className="dg-complete-evidence__values">
-            <div>{t.completePartyA}{signedA || "—"}</div>
-            <div>{t.completePartyB}{signedB || "—"}</div>
-          </div>
-        </section>
-
-        {recipientUrl ? (
+        {!template.singleParty && (recipientUrl ? (
           <section className="card dg-card-compact dg-complete-share" aria-labelledby="complete-share-title">
             <h2 className="dg-complete-card-title" id="complete-share-title">{t.completeRecipientLink}</h2>
             <code>{recipientUrl}</code>
@@ -93,7 +76,7 @@ export function ContractComplete({
           <div className="dg-notice dg-notice--warning" role="status">
             {t.completeNoLink}
           </div>
-        )}
+        ))}
 
         <div className="dg-complete-actions" role="group" aria-label={t.completeActions}>
           {pdfUrl ? (
@@ -107,9 +90,11 @@ export function ContractComplete({
           )}
           {!pdfUrl && <p className="field-help">{t.completeNoPdf}</p>}
 
-          <button className="btn btn-ghost" type="button" onClick={copyRecipientUrl} disabled={!recipientUrl}>
-            <Icon name="copy" size={14} />{t.completeCopy}
-          </button>
+          {!template.singleParty && (
+            <button className="btn btn-ghost" type="button" onClick={copyRecipientUrl} disabled={!recipientUrl}>
+              <Icon name="copy" size={14} />{t.completeCopy}
+            </button>
+          )}
           {copyState === "success" && (
             <p className="dg-notice dg-notice--success dg-complete-copy-state" role="status" aria-live="polite">
               {t.completeCopied}
@@ -153,7 +138,6 @@ export function ContractComplete({
           template={template}
           values={values}
           sigA={sigA}
-          sigB={sigB}
           scale={0.92}
         />
       </section>
