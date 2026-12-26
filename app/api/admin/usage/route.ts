@@ -11,11 +11,9 @@ export async function GET(req: Request) {
     return NextResponse.json({ error: "database not configured" }, { status: 503 });
   }
 
-  const month = thisMonth();
   const now = new Date();
-  const startOfMonth = new Date(now);
-  startOfMonth.setDate(1);
-  startOfMonth.setHours(0, 0, 0, 0);
+  const month = thisMonth(now);
+  const startOfMonth = new Date(`${month}-01T00:00:00+08:00`); // 台灣時間每月 1 日 00:00
 
   const [billingRows, topUsage, paidOrdersThisMonth, paidLast30, totalContracts] = await Promise.all([
     prisma.billingProfile.findMany({ orderBy: { updatedAt: "desc" }, take: 50 }),
