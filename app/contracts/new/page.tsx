@@ -105,6 +105,10 @@ function NewInner({ locale, onRestart }: { locale: Locale; onRestart: () => void
 
   // 使用者動過之後，同一個網址重新整理就照存檔，不再重新帶入連結內容。
   const markEdited = (templateId: string, typed: Values) => {
+    // 填了任何一項（含「我是乙方」）就不再只是帶過來的資料，換範本時要留著。
+    if (Object.keys(typed).length > 0) {
+      setStash((current) => (current.carried ? { ...current, carried: false } : current));
+    }
     if (prefillPending.current) {
       typedWhilePending.current[templateId] = { ...typedWhilePending.current[templateId], ...typed };
     } else {
@@ -227,7 +231,6 @@ function NewInner({ locale, onRestart }: { locale: Locale; onRestart: () => void
 
   const setVal = (k: string, v: string) => {
     setValues((s) => ({ ...s, [k]: v }));
-    setStash((current) => (current.carried ? { ...current, carried: false } : current));
     markEdited(tpl.id, { [k]: v });
     if (errors[k]) {
       setErrors((e) => {
