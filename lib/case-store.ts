@@ -1,5 +1,6 @@
 // Case + Milestone helpers. Thin wrapper around Prisma so route handlers stay slim.
 import { prisma } from "@/lib/prisma";
+import { getTemplate } from "@/lib/templates";
 
 export type MilestoneKind = "PAYMENT" | "DELIVERY" | "RENEWAL" | "CUSTOM";
 export type MilestoneStatus = "PENDING" | "DONE" | "OVERDUE" | "CANCELLED";
@@ -81,6 +82,12 @@ export async function updateMilestoneStatus(id: string, status: MilestoneStatus)
   });
 }
 
+/** 合約是否已成立。單方文件自己簽完，資料庫狀態仍停在 AWAITING_RECIPIENT，所以要看範本；找不到範本就當雙方合約。 */
+export function isContractConcluded(c: { signingStatus: string; templateId: string | null }): boolean {
+  if (c.signingStatus === "FULLY_SIGNED") return true;
+  return Boolean(c.templateId && getTemplate(c.templateId)?.singleParty) && c.signingStatus !== "UNSIGNED";
+}
+
 export async function listMilestonesNeedingReminder(now = new Date()) {
   // Pull anything within D-7 .. D+1 window and let the cron handler decide which bucket.
   const start = new Date(now);
@@ -99,6 +106,7 @@ export async function listMilestonesNeedingReminder(now = new Date()) {
           recipientEmail: true,
           recipientName: true,
           signingToken: true,
+          signingStatus: true,
           values: true,
           templateId: true,
           uid: true,

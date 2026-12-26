@@ -1,6 +1,6 @@
 import { NextResponse } from "next/server";
 import { prisma } from "@/lib/prisma";
-import { listMilestonesNeedingReminder, markOverdue } from "@/lib/case-store";
+import { isContractConcluded, listMilestonesNeedingReminder, markOverdue } from "@/lib/case-store";
 import { sendEmail } from "@/lib/mailgun";
 import { fireUserWebhook, retryPendingWebhooks } from "@/lib/webhooks";
 
@@ -38,6 +38,7 @@ export async function GET(req: Request) {
   let sent = 0;
   let skipped = 0;
   const log: string[] = [];
+  const ownerWebhooks: Promise<void>[] = [];
 
   try {
     // 0. Purge expired SharedCheck rows
@@ -113,7 +114,7 @@ export async function GET(req: Request) {
 
       // Fire user webhook in parallel with email — fail-silent.
       if (m.contract?.uid) {
-        fireUserWebhook(m.contract.uid, {
+        ownerWebhooks.push(fireUserWebhook(m.contract.uid, {
           type: bucket === "D1p" ? "milestone.overdue" : "milestone.due",
           milestoneId: m.id,
           contractId: m.contractId,
@@ -122,7 +123,14 @@ export async function GET(req: Request) {
           ...(bucket === "D1p"
             ? { amount: m.amount }
             : { bucket: bucket as "D7" | "D1" | "D0" }),
-        } as Parameters<typeof fireUserWebhook>[1]).catch(() => undefined);
+        } as Parameters<typeof fireUserWebhook>[1]).catch(() => undefined));
+      }
+
+      // 還沒成立的合約不寄給對方，也不打勾：簽完後還沒到的提醒才會照常寄。
+      if (!isContractConcluded(m.contract)) {
+        skipped++;
+        log.push(`m=${m.id} skipped: not signed yet`);
+        continue;
       }
 
       const r = await sendEmail({ to: email, subject, text });
@@ -143,6 +151,8 @@ export async function GET(req: Request) {
       });
       sent++;
     }
+    // 跳過寄信時後面沒有別的等待，回應前要等事件通知送完，否則函式結束就送不出去。
+    await Promise.all(ownerWebhooks);
   } catch (err) {
     return NextResponse.json(
       { ok: false, error: (err as Error).message, log },
