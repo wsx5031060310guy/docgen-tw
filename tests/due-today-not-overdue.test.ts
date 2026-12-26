@@ -135,7 +135,7 @@ describe("案件頁", () => {
     ]);
     expect(signed).toContain("|已完成（單方文件）|");
     expect(unsigned).toContain("|未簽|");
-    expect(two).toContain("|待乙方簽|");
+    expect(two).toContain("|待對方簽|");
   });
 
   it.each(["UTC", "Asia/Taipei", "America/Los_Angeles"])("昨天、今天、明天到期的顯示（瀏覽器時區 %s）", (tz) => {
