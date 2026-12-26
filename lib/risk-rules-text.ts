@@ -546,13 +546,24 @@ const PART_TIME = /部分工時|部分時間|兼職(?:人員|員工|工作者|�
 // 「在職期間不得兼職」 is in ordinary full-time contracts.
 const NO_PART_TIME = /(?:不得|不可|禁止|未經|非|不適用|不屬)[^。;,\n]{0,15}(?:兼職|部分工時)/g;
 
+// The employment contract itself: 「本契約」「勞動契約」, or a bare 「契約」 that nothing qualifies. 「保密契約」「租賃合約」 are other contracts.
+const JOB = "(?:勞動|勞[僱雇]|[僱雇]傭|聘[僱雇用任]|[僱雇]用|受[僱雇]|工作|任職|全職|不?定期)";
+const CONTRACT = `(?:(?:本${JOB}?|${JOB}|(?<![\\u4e00-\\u9fff])|(?<=條))(?:契約|合約|合同)書?|本約)`;
 // Dates that say when the job starts: 「2027 年 1 月 4 日到職」「116/1/1 起僱用」「到職日：2027/1/4」「契約期間自 2027/1/1」.
 // Signing dates, pay days and any other date are ignored.
-const START_BEFORE = /(?:(?:到職|起聘)日期?(?:\([^()\n]{0,10}\))?[為是於:定訂暫預]{0,4}|(?:[僱雇]用|契約)期間[為是:]?自)(?:(?:中華)?民國|西元)?$/;
+const START_BEFORE = new RegExp(
+  `(?:(?:到職|起聘)日期?(?:\\([^()\\n]{0,10}\\))?[為是於:定訂暫預]{0,4}|(?:[僱雇]用|${CONTRACT})期間[為是:]?自)(?:(?:中華)?民國|西元)?$`,
+);
 const START_AFTER = /^(?:\([^()\n]{0,10}\))?(?:起?(?:正式)?(?:到職|報到)|起(?:正式)?(?:[僱雇]用|受[僱雇]|任職))/;
-// 「保密條款自 2027/1/1 起生效」 is not the start of the job, so 起生效 needs the contract itself, or no subject, before the date.
+// 「保密期間自 2027/1/1 起生效」 is not the start of the job, so 起生效 needs the employment contract as its subject:
+// right before the date (「本契約自」「聘僱期間自」), or opening the sentence (「本契約一式兩份，雙方各執一份，自」).
 const EFFECTIVE_AFTER = /^(?:\([^()\n]{0,10}\))?起(?:正式)?生效/;
-const EFFECTIVE_BEFORE = /(?:^|[,。;()\n]|約書?|期間)[應將]?[自於從由]?(?:(?:中華)?民國|西元)?$/;
+const CLAUSE = "(?:(?!期間|條款|義務|保密|競業)[^,。;\\n])";
+const EFFECTIVE_BEFORE = new RegExp(
+  `(?:${CONTRACT}(?:之|的)?(?:有效)?(?:期間|期限)?|${JOB}期間)(?:\\([^()\\n]{0,20}\\))?` +
+  `(?:(?<![依據照按]${CONTRACT})[經由於一]${CLAUSE}{0,30})?(?:,(?:雙方|甲乙|經|由|各)${CLAUSE}{0,20}){0,3}` +
+  `[,(:]?[應將]?[自於從由]?(?:(?:中華)?民國|西元)?$`,
+);
 
 function findStartDays(s: string): string[] {
   return findDates(s)
