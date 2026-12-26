@@ -207,7 +207,7 @@ export default function CheckPage() {
           <h2 id="check-rules-title" className="dg-section-title dg-check-section-title">本工具會檢查哪些常見地雷</h2>
           <div className="dg-check-rules">
             {[
-              { t: "年利率超過民法 §205 上限 16%", d: "民間借貸常踩雷；超過部分無請求權。" },
+              { t: "年利率超過民法 §205 上限 16%", d: "民間借貸常踩雷；超過部分之約定無效。" },
               { t: "違約金 > 0.5% / 日（年化 180%）", d: "法院依 §252 酌減，徒勞無功。" },
               { t: "保密期間永久 / 無限期", d: "違反比例原則部分無效。" },
               { t: "甲方得隨時終止", d: "可能屬定型化契約顯失公平。" },
