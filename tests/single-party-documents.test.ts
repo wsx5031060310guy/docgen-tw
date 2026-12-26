@@ -230,6 +230,30 @@ describe.each<Locale>(["zh-Hant", "en"])("pages in %s", (locale) => {
     expect(detail("freelance")).not.toContain(note);
   });
 
+  it("offers the PDF of a saved single-party document", () => {
+    const params = Object.assign(Promise.resolve({ id: "demo" }), { status: "fulfilled", value: { id: "demo" } });
+    const detail = (templateId: string, signUrl: string, signUrlError?: string) => {
+      route.pathname = `${prefix}/contracts/demo`;
+      // data, error, loading, actionError, busy, showMs, showAttach, signUrl, signUrlLoading, signUrlError
+      states.queue = [{
+        contract: { id: "demo", templateId, values: NAMES, signingStatus: "AWAITING_RECIPIENT", senderName: "王測試", recipientName: "李虛構", createdAt: "2026-12-26T00:00:00Z" },
+        milestones: [], case: null,
+      }, undefined, false, undefined, undefined, undefined, undefined, signUrl, false, signUrlError];
+      return renderToStaticMarkup(createElement(ContractViewPage, { params }));
+    };
+    const link = "https://docgen.example/contracts/demo/sign?token=fake%2B1";
+    const href = 'href="/api/contracts/demo/pdf?token=fake%2B1"';
+    for (const id of ["dunning", "cert-mail"]) {
+      const page = detail(id, link);
+      expect(page).toContain(href);
+      expect(page).toContain(locale === "en" ? "Download PDF" : "下載 PDF");
+      expect(page).not.toContain("/sign?token=");
+      expect(detail(id, "")).not.toContain("/pdf?token=");
+      expect(detail(id, "", "HTTP 500")).toContain(locale === "en" ? "The PDF is not available right now" : "暫時無法取得 PDF");
+    }
+    expect(detail("freelance", link)).not.toContain(href);
+  });
+
   it("lists single-party documents as completed and leaves them out of the awaiting count", () => {
     route.pathname = `${prefix}/contracts`;
     const row = (id: string, templateId: string, signingStatus = "AWAITING_RECIPIENT") =>
