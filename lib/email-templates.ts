@@ -1,3 +1,5 @@
+import { formatTaipeiTime } from "@/lib/numberToChinese";
+
 export type RenderedEmail = {
   subject: string;
   text: string;
@@ -110,7 +112,13 @@ export function renderCompletionEmail(input: {
   pdfAttached?: boolean;
 }): RenderedEmail {
   const subject = `[DocGen TW] ${input.title} 已雙方簽署完成`;
-  const signedAt = input.signedAt instanceof Date ? input.signedAt.toISOString() : input.signedAt;
+  // 字串要有日期、時間與時區才轉；其他寫法 new Date() 會猜錯或隨主機時區變動，照原字串顯示。
+  const isTimestamp = input.signedAt instanceof Date ||
+    /^\d{4}-\d{2}-\d{2}[T ]\d{2}:\d{2}.*(?:Z|[+-]\d{2}:?\d{2})$/i.test(input.signedAt);
+  const signedDate = new Date(isTimestamp ? input.signedAt : NaN);
+  const signedAt = Number.isNaN(signedDate.getTime())
+    ? String(input.signedAt)
+    : formatTaipeiTime(signedDate);
   const pdfNote = input.pdfAttached === false
     ? "完整契約 PDF 可至 DocGen TW 合約頁面下載，依電子簽章法 §5 與紙本具同等效力。"
     : "完整契約 PDF 如附件，依電子簽章法 §5 與紙本具同等效力。";
@@ -119,7 +127,7 @@ export function renderCompletionEmail(input: {
     `合約編號：${input.contractId}\n` +
     `甲方：${input.partyA}\n` +
     `乙方：${input.partyB}\n` +
-    `簽署狀態：FULLY_SIGNED\n` +
+    `簽署狀態：FULLY_SIGNED（雙方已簽署）\n` +
     `完成時間：${signedAt}\n\n` +
     `${pdfNote}\n` +
     `本郵件由 DocGen TW 系統自動發送。`;
@@ -132,7 +140,7 @@ export function renderCompletionEmail(input: {
                   <tr><td style="padding:16px 16px 4px;font-weight:600;">合約編號</td><td style="padding:16px 16px 4px;word-break:break-all;">${escapeHtml(input.contractId)}</td></tr>
                   <tr><td style="padding:4px 16px;font-weight:600;">甲方</td><td style="padding:4px 16px;">${escapeHtml(input.partyA)}</td></tr>
                   <tr><td style="padding:4px 16px;font-weight:600;">乙方</td><td style="padding:4px 16px;">${escapeHtml(input.partyB)}</td></tr>
-                  <tr><td style="padding:4px 16px;font-weight:600;">簽署狀態</td><td style="padding:4px 16px;">FULLY_SIGNED</td></tr>
+                  <tr><td style="padding:4px 16px;font-weight:600;">簽署狀態</td><td style="padding:4px 16px;">FULLY_SIGNED（雙方已簽署）</td></tr>
                   <tr><td style="padding:4px 16px 16px;font-weight:600;">完成時間</td><td style="padding:4px 16px 16px;">${escapeHtml(signedAt)}</td></tr>
                 </table>
                 <p style="margin:0;font-size:14px;line-height:1.7;">${escapeHtml(pdfNote)}</p>`,
