@@ -382,7 +382,8 @@ const LONGEST_BREAK = 4; // hours; 「連續休息 11 小時」 is between shift
 function restAfterTotal(text: string): number | null {
   const tail = text.replace(/休息日/g, "").split(",").filter((clause) => !REST_OFF_SHIFT.test(clause)).join(",");
   if (!new RegExp(REST).test(tail) || REST_ALREADY_OUT.test(tail)) return 0;
-  if (/每[^,]{0,6}小時|繼續工作|至少/.test(tail)) return null; // 「每工作四小時休息 30 分鐘」
+  // 「每工作四小時休息 30 分鐘」; 「每日午休 1 小時」 is one break a day.
+  if (/每(?![日天])[^,]{0,6}小時|每[日天]工作[^,]{0,4}小時|繼續工作|至少/.test(tail)) return null;
   let total: number | null = null;
   let previous = { hours: 0, end: 0 };
   for (const m of tail.matchAll(REST_LENGTH)) {
@@ -442,6 +443,8 @@ const HOURLY_WAGE = wageRegExp(`時薪|每小時(?:${PAYS})?[之的]?${PAY}`);
 // 「原月薪」「預支月薪」「不得低於每月工資」 is not the agreed wage; 「平日每小時工資」 is the overtime base (月薪 ÷ 240).
 const NOT_WAGE_BEFORE = /(?:原|調整前|調薪前|預支|借支|預借|扣款?|扣除|補足|違約金|差額|低於|高於|超過|平日)[為之的:]?$/;
 const NOT_WAGE_AFTER = /^[之的]?(?:扣款|違約金|罰款|預支|借支|差額|調薪|以下|以內)|^,?(?:調整|調升|調高|調|改|提高)(?:薪資|工資|後)?(?:[為至到]|(?=[\d新N]))/;
+// 「月薪 25,000 元（人民幣）」 can't be compared with the minimum wage.
+const FOREIGN_CURRENCY = /人民幣|港[幣元]|美[元金]|日[圓幣元]|歐元|RMB|CNY|USD|HKD|JPY|EUR/i;
 const BASE_PAY = /底薪|本薪/;
 const ALLOWANCE = /津貼|加給|全勤|獎金/;
 // 「月薪 28,000 元，另有全勤獎金」: regular allowances count towards the minimum wage.
@@ -465,6 +468,7 @@ function findWages(s: string, pattern: RegExp, min: number): Wage[] {
     const after = s.slice(end, end + 12);
     let wage = parseNumber(m[1]);
     if (wage === null || NOT_WAGE_BEFORE.test(s.slice(Math.max(0, m.index - 6), m.index)) || NOT_WAGE_AFTER.test(after)) continue;
+    if (FOREIGN_CURRENCY.test(m[0]) || FOREIGN_CURRENCY.test(after.match(/^\([^()]*\)?/)?.[0] ?? "")) continue;
     // 「2 至 3 萬元」
     if (m[3]?.endsWith("萬") && !m[1].includes("萬") && wage < 100) wage *= 1e4;
     const hasUnit = m[2] || m[4] || /新[臺台]幣|NT/i.test(m[0]);
@@ -476,7 +480,8 @@ function findWages(s: string, pattern: RegExp, min: number): Wage[] {
     if (EXTRA_ALLOWANCE.test(extra)) {
       const known = KNOWN_ALLOWANCE.exec(extra);
       const allowance = known && parseNumber(known[1]);
-      if (allowance === null) continue;
+      // An allowance is paid by the month, so it can't be added to an hourly wage.
+      if (allowance === null || pattern !== MONTHLY_WAGE) continue;
       wage += allowance;
     }
     wages.push({ amount: wage, start: m.index, end });
