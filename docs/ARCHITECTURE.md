@@ -15,7 +15,7 @@ DocGen TW 是以 Next.js App Router 為基礎的台灣法律文件自動化服�
 | PDF | `@react-pdf/renderer` | `lib/pdf/render.tsx` |
 | 金流 | 自研 NewebPay 串接 | `lib/payment/newebpay.ts` |
 | Mail | Mailgun HTTP | `lib/mailgun.ts` |
-| AI/風險檢查（選用） | OpenRouter、Smart Router、`llm-risk.ts` | `lib/openrouter.ts`、`lib/router-client.ts` |
+| AI/風險檢查（選用） | Vercel AI Gateway（`ai` 套件）、Smart Router | `lib/llm-risk.ts`、`lib/ai-contract.ts`、`lib/router-client.ts` |
 | 部署 | Vercel（含 Cron） | `vercel.json`、`README`、`DEPLOY.md` |
 | 測試 | Vitest | `package.json` scripts、`tests/` |
 
@@ -31,7 +31,7 @@ flowchart TB
   API -->|PDF 渲染| PDF["@react-pdf/renderer<br/>lib/pdf/render.tsx"]
   API -->|Email 寄送| Mailgun[Mailgun API]
   API -->|付款建立與回呼| NewebPay["NewebPay<br/>交易 API"]
-  API -->|AI 建議/風險| OpenRouter["OpenRouter / Smart Router"]
+  API -->|AI 建議/風險| AIGateway["Vercel AI Gateway / Smart Router"]
   API -->|Webhook 呼叫| Webhook[使用者自訂 Webhook URL]
   API -->|Webhook 重試與排程| Cron["Vercel Cron<br/>/api/cron/reminders"]
   Cron --> API

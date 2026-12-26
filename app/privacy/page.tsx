@@ -60,6 +60,7 @@ const SECTIONS: { title: string; body: React.ReactNode }[] = [
           <li>金流服務商（藍新金流 NewebPay）：處理付款與交易驗證。</li>
           <li>雲端基礎設施與資料庫服務商：網站運行、資料儲存與備援。</li>
           <li>Email 寄送服務商：寄送簽署連結、收據與服務通知。</li>
+          <li>AI 服務商（經 Vercel AI Gateway 呼叫之語言模型服務）：您使用 AI 填寫、LINE 合約機器人或勾選 AI 補充檢查時，處理您送出的文字或語音，以產生合約欄位或風險提示。</li>
           <li>依法令、主管機關或法院要求提供者。</li>
         </ul>
         <p>除上述情形外，本公司不會將您的個人資料或合約內容出售或提供予第三人。</p>
@@ -147,7 +148,7 @@ export default function PrivacyPage() {
             </article>
           ))}
           <div className="dg-reading-meta">
-            最後更新：2026 年 6 月。
+            最後更新：2026 年 12 月。
             <br />
             聯絡方式：{COMPANY.name}｜{COMPANY.email}｜{COMPANY.address}
           </div>
