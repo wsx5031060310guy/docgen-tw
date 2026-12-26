@@ -213,6 +213,8 @@ function ownWorkHours(value: number, clause: string, after: string): number | nu
   // A second duration needs its own 「工作」, unless it is a range or a change (「8 小時至 10 小時」).
   const sinceLast = between.split("小時");
   if (sinceLast.length > 1 && !/^(?:[至到或~、-]|.*(?:改|調整|增加|提高)[為至到]?)$/.test(sinceLast.pop() ?? "")) return null;
+  // 「共 10 小時（含午休 1 小時及加班 1 小時）」 is a combined total, not normal hours.
+  if (/^個?小時[,(][^)]*?[含括][^)]*?(?:加班|延長工時)/.test(after)) return null;
   const rest = after.match(REST_INCLUDED);
   if (!rest || !new RegExp(REST).test(rest[0])) return value;
   let total = 0;
@@ -260,7 +262,9 @@ function findMaxAmount(s: string): number {
     if (NOT_MONEY_BEFORE.test(before)) continue;
     // 「元大…」 after an account number is a bank name; 「元大寫」 is still money.
     const hasUnit = /^(?:元(?!大(?!寫))|圓)/.test(s.slice(h.end, h.end + 3));
-    if (hasUnit || (MONEY_BEFORE.test(before) && !COMPACT_DATE.test(s.slice(h.start, h.end)))) {
+    // 「報酬 20260630 前付清」 is a date; 「NT$20260630」 is not.
+    const isDate = COMPACT_DATE.test(s.slice(h.start, h.end)) && !/(?:新[臺台]幣|NT\$)[^\d]{0,3}$/i.test(before);
+    if (hasUnit || (MONEY_BEFORE.test(before) && !isDate)) {
       max = Math.round(h.value);
     }
   }
