@@ -401,6 +401,8 @@ function isBan(s: string, m: RegExpMatchArray, landlordOnly: RegExp, tenant: Reg
   if (ABUSE_ONLY.test(m[0]) || (/^(?:不得|不可|不能|不准)(?:因|藉|以)/.test(m[0]) && RETALIATE.test(after))) return false;
   // 「不得將未實際居住者之戶籍遷入」「不得以他人名義申請」限制的是別人，不是承租人自己。
   if (THIRD_PARTY.test(m[0].replace(/非(?:承租人|承租方|乙方|房客|本人)/g, "他人")) && !/(?:自己|本人|承租人|承租方|乙方|房客)[^,]{0,3}(?:或|及|與|和|、)/.test(m[0])) return false;
+  // 「不得申請租金補貼以外之政府補助」：不准的是別的補助
+  if (/^[之的]?(?:以外|之外|外[之的])/.test(after)) return false;
   // 「禁止遷入戶籍之約定無效」「不得以未申請租金補貼為由」
   return !/^[^,]{0,8}(?:[之的](?:約定|條款|記載|規定)[^,]{0,6},?[^,]{0,4}(?:無效|不生效力)|為由)/.test(after);
 }
@@ -439,6 +441,8 @@ const NOT_URGENT = new RegExp(`(?:沒有?|並?無|並?非|不是|未|是否|不�
 // 「除緊急情況外應事先通知」：緊急是例外，平常仍要先通知。
 const EXCEPT_URGENT = new RegExp(`除(?!外)[^,除]{0,12}?(?:${EMERGENCY.source})[^,除]{0,10}?外`, "g");
 const isUrgent = (clause: string) => EMERGENCY.test(clause.replace(ROUTINE, "").replace(NOT_URGENT, "").replace(EXCEPT_URGENT, ""));
+// 前一句是「發生火災時」「如遇緊急情況」才是進屋的條件；「乙方應投保火災保險」只是提到火災。
+const WHEN_URGENT = /如|若|倘|遇|於|因|為|發生|情[況形]|狀況|之虞|必要|[時者際故]$/;
 // 租約結束、房子還了以後才進去，不是租期中。「屆滿前」還在租期內。
 // 「房屋點交後」多半是剛交屋；乙方點交（把房子還回去）才是租約結束。
 const AFTER_LEASE = /(?:終止|屆滿|期滿|到期|解除|結束|消滅|返還|歸還|遷出|遷離|搬離|搬遷|退租|交還|(?:乙方|承租人|房客)[^,前甲出]{0,8}點交)[^,前]{0,10}?(?:後|時|之日起|日起)/;
@@ -496,7 +500,7 @@ function checkEntry(sentences: string[], { landlord, tenant }: Parties): RiskFin
       const near = clauses.slice(Math.max(0, i - 1), i + 2);
       if (AFTER_LEASE.test(clause.slice(0, enter.index)) || (i > 0 && AFTER_LEASE.test(near[0]))) continue;
       if (COMMON_AREA.test(clause.slice((enter.index ?? 0) + enter[0].length))) continue;
-      if (isUrgent(clause) || (i > 0 && isUrgent(near[0]) && !/除/.test(near[0]))) continue;
+      if (isUrgent(clause) || (i > 0 && isUrgent(near[0]) && WHEN_URGENT.test(near[0]) && !/除/.test(near[0]))) continue;
       const calm = near.filter((c) => !isUrgent(c) && (c === clause || !(tenantNeedNot.test(c) || tellsLandlord.test(c)))).join(",");
       const ownNotice = asksFirst(clause);
       // 「…隨時進入屋內查看,乙方應配合,但甲方應於三日前通知乙方」：通知寫在更後面。承租人通知房東的不算
