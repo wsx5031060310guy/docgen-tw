@@ -242,15 +242,15 @@ const INSTEAD = /或|擇一|改(?:收|付|以|為)|代替|取代|抵充|不(?:�
 function checkDeposit(sentences: string[], subject: Subject, find: FindNumbers): RiskFinding | null {
   let months = 0;
   let amount = 0;
-  const more = { months: 0, amount: 0 };
+  const more = new Map<string, { months: number; amount: number }>(); // 另收的各筆，同名再提到算同一筆
   for (const s of sentences) {
     const terms = [...s.matchAll(DEPOSIT)];
     terms.forEach((m, i) => {
       const d = depositAt(s, m.index, m.index + m[0].length, terms[i + 1]?.index ?? s.length, find);
       const lead = s.slice(Math.max(0, m.index - 20), m.index).split(",").pop() ?? "";
       if (d && (months || amount) && ONE_MORE.test(lead) && !INSTEAD.test(lead)) {
-        more.months = Math.max(more.months, d.months ?? 0);
-        more.amount = Math.max(more.amount, d.amount ?? 0);
+        const was = more.get(m[0]) ?? { months: 0, amount: 0 };
+        more.set(m[0], { months: Math.max(was.months, d.months ?? 0), amount: Math.max(was.amount, d.amount ?? 0) });
         return;
       }
       months = Math.max(months, d?.months ?? 0);
@@ -259,13 +259,16 @@ function checkDeposit(sentences: string[], subject: Subject, find: FindNumbers):
     for (const m of s.matchAll(PLEDGE_AND_PAY)) months = Math.max(months, find(s.slice(m.index + 1, m.index + 3))[0]?.value ?? 0);
   }
   // 一筆寫幾個月、另一筆寫金額（另收擔保金）：兩筆都要看，不能因為其中一筆沒超過就算了。
-  const byMonths = months + more.months > 0 ? depositFinding(subject, months + more.months) : null;
-  if (byMonths || amount + more.amount === 0) return byMonths;
+  const extras = [...more.values()];
+  const extraMonths = extras.reduce((n, e) => n + e.months, 0);
+  const extraAmount = extras.reduce((n, e) => n + e.amount, 0);
+  const byMonths = months + extraMonths > 0 ? depositFinding(subject, months + extraMonths) : null;
+  if (byMonths || amount + extraAmount === 0) return byMonths;
   const rent = findMonthlyRent(sentences, find);
   if (rent === null) return null;
   // 一筆寫幾個月、另收的寫金額：換成同一種再加
-  const total = months + more.months > 0 ? Math.max(months, amount / rent) + Math.max(more.months, more.amount / rent) : (amount + more.amount) / rent;
-  return depositFinding(subject, total, months + more.months > 0 && more.months + more.amount > 0 ? undefined : { deposit: amount + more.amount, rent });
+  const total = Math.max(months, amount / rent) + extras.reduce((n, e) => n + Math.max(e.months, e.amount / rent), 0);
+  return depositFinding(subject, total, months + extraMonths > 0 && extras.length > 0 ? undefined : { deposit: amount + extraAmount, rent });
 }
 
 // ----- 禁止承租人報稅、遷戶籍、申請租金補貼 -----
@@ -357,6 +360,8 @@ const THIRD_PARTY =
 const ENDED = /(?:終止|屆滿|期滿|到期|解除|結束|消滅|搬離|搬遷|遷出|遷離|退租)[^,前]{0,10}?(?:後|時|之日起|日起)/;
 const DURING = /期[間內]|租期|存續|自始/;
 function onlyAfterLease(s: string, start: number, ban: string): boolean {
+  // 「不得於租約期滿後繼續設籍」：期滿寫在禁止詞後面；「不得於租賃期間及期滿後」則租期內也禁止
+  if (ENDED.test(ban) && !/期[間內中]|存續|自始|[不無]論/.test(ban)) return true;
   const said = s.slice(Math.max(0, start - 60), start).split(",");
   const own = said.pop() ?? "";
   if (DURING.test(own)) return false;
