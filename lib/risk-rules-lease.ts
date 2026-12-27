@@ -147,12 +147,14 @@ interface StatedDeposit {
   amount?: number;
 }
 
+// 「雙方同意免收押金 60000 元」：沒有收這筆押金。
+const WAIVED = /(?:免(?:除|收|付|繳|予|再|另)*(?:收取|支付|繳[付納]|交付|給付)?|(?:不|未)(?:另|再|需|須|予)*(?:收取?|支付|繳[付納]|交付|給付)|無(?:須|需)(?:收取|支付|繳[付納]|交付|給付)?)(?:乙方|承租人|房客)?[之的]?(?:任何|原|全部|全額)?$/;
 // 「押金以三個月租金為上限」「不超過…三個月以內」說的是上限，不是這次收多少。
 const CEILING_AFTER = /^(?:個半?月|倍)[^,\d]{0,8}?(?:上限|為限|以下|以內|之內|內)/;
 
 function depositAt(s: string, start: number, end: number, next: number, find: FindNumbers): StatedDeposit | null {
   const before = s.slice(Math.max(0, start - 30), start);
-  if (NOT_THE_DEPOSIT.test(before)) return null;
+  if (NOT_THE_DEPOSIT.test(before) || WAIVED.test(before)) return null;
   const slice = s.slice(end, Math.min(next, end + REACH + 20));
   let amount: number | undefined;
   let ceilingEnd = 0;
@@ -299,6 +301,7 @@ function partiesOf(text: string): Parties {
   return { landlord: `出租人|出租方|房東|${a}`, tenant: `承租人|承租方|房客|${b}` };
 }
 
+const ABUSE_ONLY = /虛設|偽造|變造|虛偽|虛假|不實|造假|重複|重覆|冒名|冒用|詐|浮報|虛報|溢報|超額|逾越/;
 const THIRD_PARTY =
   /(?:他人|第三人|第三者|別人|其他人|親友|外人|[非未][^,]{1,8}?[人者])(?:[之的]?(?:戶籍|戶口|名義)|遷|設籍|設戶籍|入籍|寄籍|申請|申報|報稅)/;
 
@@ -311,6 +314,8 @@ function isBan(s: string, m: RegExpMatchArray, landlordOnly: RegExp): boolean {
   if (/(?:不得|不可|不能|不應|禁止)[^,]{0,20}(?:記載|約定|要求|限制|規定|使|令)[^,]{0,10}$/.test(before)) return false;
   // 「出租人不得申請…」 binds the landlord.
   if (/^(?:不得|不可|不能)/.test(m[0]) && landlordOnly.test(before)) return false;
+  // 「不得持偽造收據報稅」「不得重複申請」只禁止造假；「不得因承租人申請補貼而調漲租金」是保護承租人。
+  if (ABUSE_ONLY.test(m[0]) || /^(?:不得|不可|不能|不准)(?:因|藉|以[^,]{0,20}為由)/.test(m[0])) return false;
   // 「不得將未實際居住者之戶籍遷入」「不得以他人名義申請」限制的是別人，不是承租人自己。
   if (THIRD_PARTY.test(m[0].replace(/非(?:承租人|承租方|乙方|房客|本人)/g, "他人")) && !/(?:自己|本人|承租人|承租方|乙方|房客)[^,]{0,3}(?:或|及|與|和|、)/.test(m[0])) return false;
   // 「禁止遷入戶籍之約定無效」「不得以未申請租金補貼為由」
@@ -338,6 +343,9 @@ const EMERGENCY = /緊急|火災|漏水|危險|急迫|災害|天災|地震|不�
 // 「進屋檢查漏水」「為防止火災」是平常的巡查，不是已經發生的緊急狀況。
 const ROUTINE = /(?:檢查|檢視|查看|察看|查驗|巡視|巡查|確認|了解|瞭解|防止|預防|避免|防範)[^,]{0,12}?(?:漏水|火災|危險)(?:[、及或與和等之的]?(?:漏水|火災|危險|情形|狀況|情況))*/g;
 const isUrgent = (clause: string) => EMERGENCY.test(clause.replace(ROUTINE, ""));
+// 租約結束、房子還了以後才進去，不是租期中。「屆滿前」還在租期內。
+const AFTER_LEASE = /(?:終止|屆滿|期滿|到期|解除|結束|消滅|返還|歸還|遷出|遷離|搬離|搬遷|點交|退租)[^,前]{0,10}?(?:後|時|之日起|日起)/;
+const COMMON_AREA = /^[^,屋房室]{0,4}(?:公共|公設|共用|社區|頂樓|樓梯|走廊|機房|庭院|停車場|大樓|大廳)/;
 const NOT_ALLOWED = /(?:不得|不可|不能|不應|不會|禁止)(?!.{0,12}(?:拒絕|阻|妨|異議|反對))/;
 
 const ENTRY: RiskFinding = {
@@ -352,17 +360,22 @@ const ENTRY: RiskFinding = {
 
 function checkEntry(sentences: string[], { landlord, tenant }: Parties): RiskFinding | null {
   const actors = new RegExp(`(${landlord})|${tenant}`, "g");
+  const tenantAway = new RegExp(`[於在趁]?(?:${tenant})[^,得可]{0,6}?(?:外出|不在|未在|出差|上班|出國|缺席)[^,得可]{0,4}?(?:時|期間|之際|中)`, "g");
   for (const s of sentences) {
     if (!ENTER.test(s)) continue;
     const clauses = s.split(",");
     let byLandlord = true; // 沒寫是誰進屋，當作房東
     for (const [i, clause] of clauses.entries()) {
       const enter = clause.match(ENTER);
-      const doer = clause.slice(0, enter?.index).replace(NO_NOTICE, "");
-      const last = [...doer.matchAll(actors)].pop();
+      const doer = clause.slice(0, enter?.index).replace(NO_NOTICE, "").replace(tenantAway, "");
+      const parties = [...doer.matchAll(actors)];
+      // 「甲方得於乙方…進入」：得字前面那個才是進屋的人；沒有得字就看最靠近的
+      const last = parties.filter((p) => /^[^,不]{0,2}(?:得|可|有權)/.test(doer.slice(p.index + p[0].length))).pop() ?? parties.pop();
       if (last) byLandlord = last[1] !== undefined;
       if (!enter || !byLandlord || NOT_ALLOWED.test(doer.slice(-40)) || /(?:不得|不可|禁止)[^,]{0,4}$/.test(doer)) continue;
       const near = clauses.slice(Math.max(0, i - 1), i + 2);
+      if (AFTER_LEASE.test(clause.slice(0, enter.index)) || (i > 0 && AFTER_LEASE.test(near[0]))) continue;
+      if (COMMON_AREA.test(clause.slice((enter.index ?? 0) + enter[0].length))) continue;
       if (isUrgent(clause) || (i > 0 && isUrgent(near[0]) && !/除/.test(near[0]))) continue;
       const calm = near.filter((c) => !isUrgent(c)).join(",");
       const noNotice = calm.search(NO_NOTICE) >= 0 || MAY_NOT_ASK.test(calm);
