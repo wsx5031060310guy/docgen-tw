@@ -235,23 +235,37 @@ function findMonthlyRent(sentences: string[], find: FindNumbers): number | null 
   return best;
 }
 
+// 「另收租賃保證金」是多收一筆，要加總；「或另付」「改收」是擇一，不加。
+const ONE_MORE = /(?:另(?:外|行)?|再|加|額外|外加|並)(?:應|須|需|要)?(?:加)?(?:收|付|繳|給|交|支)[^,]{0,12}$/;
+const INSTEAD = /或|擇一|改(?:收|付|以|為)|代替|取代|抵充|不(?:另|再)|不得|無須|無需/;
+
 function checkDeposit(sentences: string[], subject: Subject, find: FindNumbers): RiskFinding | null {
   let months = 0;
   let amount = 0;
+  const more = { months: 0, amount: 0 };
   for (const s of sentences) {
     const terms = [...s.matchAll(DEPOSIT)];
     terms.forEach((m, i) => {
       const d = depositAt(s, m.index, m.index + m[0].length, terms[i + 1]?.index ?? s.length, find);
+      const lead = s.slice(Math.max(0, m.index - 20), m.index).split(",").pop() ?? "";
+      if (d && (months || amount) && ONE_MORE.test(lead) && !INSTEAD.test(lead)) {
+        more.months = Math.max(more.months, d.months ?? 0);
+        more.amount = Math.max(more.amount, d.amount ?? 0);
+        return;
+      }
       months = Math.max(months, d?.months ?? 0);
       amount = Math.max(amount, d?.amount ?? 0);
     });
     for (const m of s.matchAll(PLEDGE_AND_PAY)) months = Math.max(months, find(s.slice(m.index + 1, m.index + 3))[0]?.value ?? 0);
   }
   // 一筆寫幾個月、另一筆寫金額（另收擔保金）：兩筆都要看，不能因為其中一筆沒超過就算了。
-  const byMonths = months > 0 ? depositFinding(subject, months) : null;
-  if (byMonths || amount === 0) return byMonths;
+  const byMonths = months + more.months > 0 ? depositFinding(subject, months + more.months) : null;
+  if (byMonths || amount + more.amount === 0) return byMonths;
   const rent = findMonthlyRent(sentences, find);
-  return rent === null ? null : depositFinding(subject, amount / rent, { deposit: amount, rent });
+  if (rent === null) return null;
+  // 一筆寫幾個月、另收的寫金額：換成同一種再加
+  const total = months + more.months > 0 ? Math.max(months, amount / rent) + Math.max(more.months, more.amount / rent) : (amount + more.amount) / rent;
+  return depositFinding(subject, total, months + more.months > 0 && more.months + more.amount > 0 ? undefined : { deposit: amount + more.amount, rent });
 }
 
 // ----- 禁止承租人報稅、遷戶籍、申請租金補貼 -----
@@ -347,7 +361,7 @@ function onlyAfterLease(s: string, start: number, ban: string): boolean {
   return ENDED.test(own) || new RegExp(`${ENDED.source}$`).test(said[said.length - 1] ?? "") || (/繼續|仍/.test(ban) && said.some((c) => ENDED.test(c)));
 }
 
-function isBan(s: string, m: RegExpMatchArray, landlordOnly: RegExp): boolean {
+function isBan(s: string, m: RegExpMatchArray, landlordOnly: RegExp, tenant: RegExp): boolean {
   const start = m.index ?? 0;
   const before = s.slice(Math.max(0, start - 30), start).split(",").pop() ?? "";
   const after = s.slice(start + m[0].length, start + m[0].length + 20);
@@ -357,6 +371,8 @@ function isBan(s: string, m: RegExpMatchArray, landlordOnly: RegExp): boolean {
   if (/(?:不得|不可|不能|不應|禁止)[^,]{0,20}(?:記載|約定|要求|限制|規定|使|令)[^,]{0,10}$/.test(before)) return false;
   // 「出租人不得申請…」 binds the landlord.
   if (/^(?:不得|不可|不能|無權)(?!(?:允許|同意|容許|准許|許可|答應|讓|供|配合|協助))/.test(m[0]) && landlordOnly.test(before)) return false;
+  // 「甲方承諾不申請租金補貼」：房東自己不做，不是不准承租人做。
+  if (/^(?:(?:同意|承諾|保證|切結)|放棄|拋棄)/.test(m[0]) && landlordOnly.test(before) && !tenant.test(m[0])) return false;
   if (m.groups?.who && landlordOnly.test(m.groups.who) && /不得|不可|不能|無權/.test(m[0])) return false;
   // 「乙方並未放棄申請租金補貼之權利」是保住權利。
   if (/^(?:同意)?(?:放棄|拋棄)/.test(m[0]) && /(?:未|沒有?|非|不|無須|不必)[^,]{0,8}$/.test(before)) return false;
@@ -369,10 +385,10 @@ function isBan(s: string, m: RegExpMatchArray, landlordOnly: RegExp): boolean {
   return !/^[^,]{0,8}(?:[之的](?:約定|條款|記載|規定)[^,]{0,6},?[^,]{0,4}(?:無效|不生效力)|為由)/.test(after);
 }
 
-function checkBans(sentences: string[], { landlord }: Parties): RiskFinding[] {
+function checkBans(sentences: string[], { landlord, tenant }: Parties): RiskFinding[] {
   const landlordOnly = new RegExp(`(?:${landlord})(?:均|亦|也|皆|並|絕)?$`);
   return BANS.filter(({ patterns }) =>
-    sentences.some((s) => patterns.some((p) => [...s.matchAll(p)].some((m) => isBan(s, m, landlordOnly)))),
+    sentences.some((s) => patterns.some((p) => [...s.matchAll(p)].some((m) => isBan(s, m, landlordOnly, new RegExp(tenant))))),
   ).map(({ finding }) => ({ ...finding }));
 }
 
@@ -400,7 +416,9 @@ const EMERGENCY = /緊急|火災|漏水|危險|急迫|災害|天災|地震|不�
 const ROUTINE = /(?:檢查|檢視|查看|察看|查驗|巡視|巡查|確認|了解|瞭解|防止|預防|避免|防範)[^,]{0,12}?(?:漏水|火災|危險)(?:[、及或與和等之的]?(?:漏水|火災|危險|情形|狀況|情況))*/g;
 // 「即使沒有緊急情況」「不論是否緊急」「非緊急時」：不是只限緊急狀況。
 const NOT_URGENT = new RegExp(`(?:沒有?|並?無|並?非|不是|未|是否|不論|無論|不管|不問)(?:有無|有|是否|因|屬|為|發生|遇|任何|於)*(?:${EMERGENCY.source})`, "g");
-const isUrgent = (clause: string) => EMERGENCY.test(clause.replace(ROUTINE, "").replace(NOT_URGENT, ""));
+// 「除緊急情況外應事先通知」：緊急是例外，平常仍要先通知。
+const EXCEPT_URGENT = new RegExp(`除(?!外)[^,除]{0,12}?(?:${EMERGENCY.source})[^,除]{0,10}?外`, "g");
+const isUrgent = (clause: string) => EMERGENCY.test(clause.replace(ROUTINE, "").replace(NOT_URGENT, "").replace(EXCEPT_URGENT, ""));
 // 租約結束、房子還了以後才進去，不是租期中。「屆滿前」還在租期內。
 // 「房屋點交後」多半是剛交屋；乙方點交（把房子還回去）才是租約結束。
 const AFTER_LEASE = /(?:終止|屆滿|期滿|到期|解除|結束|消滅|返還|歸還|遷出|遷離|搬離|搬遷|退租|交還|(?:乙方|承租人|房客)[^,前甲出]{0,8}點交)[^,前]{0,10}?(?:後|時|之日起|日起)/;
@@ -419,7 +437,7 @@ const ENTRY: RiskFinding = {
 
 // 「未經乙方同意,不得進入」「未通知乙方者,乙方得拒絕其進入」：說的是要先同意，不是不用同意。
 const NOT_WITHOUT =
-  /(未[^,未]{0,14}?(?:同意|許可|允許|預約|(?:通知|告知|知會)(?:[甲乙]方|[出承]租[人方]|房[東客])?)者?),?([^,未]{0,6}?)(?:(?:不得|不可|不能|不應|禁止)[^,]{0,8}?(?:進|入內|入屋|為之)|(得(?:拒絕|終止|解除)))[^,]{0,8}/g;
+  /(?:不得|不可|不能|不應|禁止|嚴禁)[^,未]{0,6}?(未[^,未]{0,14}?(?:同意|許可|允許|預約|(?:通知|告知|知會)(?:[甲乙]方|[出承]租[人方]|房[東客])?))[^,]{0,8}|(未[^,未]{0,14}?(?:同意|許可|允許|預約|(?:通知|告知|知會)(?:[甲乙]方|[出承]租[人方]|房[東客])?)者?),?([^,未]{0,6}?)(?:(?:不得|不可|不能|不應|禁止)[^,]{0,8}?(?:進|入內|入屋|為之)|(得(?:拒絕|終止|解除)))[^,]{0,8}/g;
 
 function checkEntry(sentences: string[], { landlord, tenant }: Parties): RiskFinding | null {
   const actors = new RegExp(`(${landlord})|${tenant}`, "g");
@@ -439,8 +457,8 @@ function checkEntry(sentences: string[], { landlord, tenant }: Parties): RiskFin
   const byLessor = new RegExp(landlord);
   for (const raw of sentences) {
     if (!ENTER.test(raw)) continue;
-    const s = raw.replace(NOT_WITHOUT, (all, asked: string, doer: string, refuse?: string) =>
-      byLessor.test(asked) || byTenant.test(doer) !== Boolean(refuse) ? all : "應經同意",
+    const s = raw.replace(NOT_WITHOUT, (all, never: string | undefined, asked: string, doer: string, refuse?: string) =>
+      byLessor.test(never ?? asked) || (never === undefined && byTenant.test(doer) !== Boolean(refuse)) ? all : "應經同意",
     );
     const clauses = s.split(nextActor);
     // 哪幾句在講進屋前要通知。先算好，不要每遇到一次「進入」就整段重看一遍。
