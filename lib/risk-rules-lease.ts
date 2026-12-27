@@ -185,6 +185,7 @@ function depositAt(s: string, start: number, end: number, next: number, find: Fi
   const slice = s.slice(end, Math.min(next, end + REACH + 20));
   let amount: number | undefined;
   let ceilingEnd = 0;
+  let timesRent = false;
   for (const h of find(slice)) {
     if (h.start > REACH) break;
     const gap = slice.slice(ceilingEnd, h.start).replace(/^,(?=.)/, ceilingEnd ? "" : ",");
@@ -195,9 +196,16 @@ function depositAt(s: string, start: number, end: number, next: number, find: Fi
       ceilingEnd = h.end + ceiling[0].length; // 上限、調整前的金額後面才是實收：「…為上限,本次收取 30000 元」
       continue;
     }
+    // 「押金為月租金15000元之四倍」：前面那個數字是租金，不是押金。
+    const base = /租/.test(gap) && after.match(/^[元圓]整?(?:之|的|乘以?|×|x)(?=[^,]{1,6}(?:倍|個半?月))/i);
+    if (base) {
+      ceilingEnd = h.end + base[0].length;
+      timesRent = true;
+      continue;
+    }
     const month = after.match(MONTHS);
     if (month && /(?:分[成為作]?|第)$/.test(gap)) continue; // 「押金分三個月繳清」「於第三個月支付」說的是怎麼付、何時付
-    if (month || (TIMES_RENT.test(after) && /租/.test(gap + after))) {
+    if (month || (TIMES_RENT.test(after) && (timesRent || /租/.test(gap + after)))) {
       // 「押金 60,000 元（即四個月租金）」可以；「押金 30,000 元,租期四個月」不行。
       const parts = gap.split(/[元圓]/);
       const linked = parts.length === 1 ? !/[,、].*租金/.test(gap) : CONNECTS.test(parts[parts.length - 1]) && /[^,]$/.test(gap);
@@ -448,6 +456,8 @@ function isBan(s: string, m: RegExpMatchArray, landlordOnly: RegExp, tenant: Reg
   if (m.groups?.who && landlordOnly.test(m.groups.who) && /不得|不可|不能|無權/.test(m[0])) return false;
   // 「乙方並未放棄申請租金補貼之權利」是保住權利。
   if (/^(?:同意)?(?:放棄|拋棄)/.test(m[0]) && /(?:未|沒有?|非|不|無須|不必)[^,]{0,8}$/.test(before)) return false;
+  // 「乙方可自行決定是否放棄申請」「有權選擇申請或放棄」：要不要放棄由承租人自己決定。
+  if (/^(?:放棄|拋棄)/.test(m[0]) && /(?:是否|要不要)[^,]{0,4}$|(?:得|可|可以|有權)(?:自行|自由)?(?:決定|選擇)[^,]{0,10}$/.test(before)) return false;
   // 「乙方不得放棄…之權利」「不得要求乙方放棄…」也是；「不得主張…並放棄設籍」後半仍是禁令。
   if (/^(?!放棄|拋棄)[^,並且及或而與和]{2,14}(?:放棄|拋棄)/.test(m[0]) && !/^(?:同意|承諾|保證|切結)(?!(?:絕|均|皆)?不)/.test(m[0])) return false;
   // 「不得持偽造收據報稅」「不得重複申請」只禁止造假；「不得因承租人申請補貼而調漲租金」是保護承租人。
@@ -476,8 +486,8 @@ const ENTER =
   /進入(?!訴訟|仲裁|程序|調解|強制|第|下一|[^,]{0,6}(?:階段|程序)|[^,屋房室查檢修裝]{0,10}(?:系統(?!櫃)|平[台臺]|網站|網頁|帳[號戶]|群組|頁面|程式|資料庫|後台|會議|辦公|公司))|入內|進屋|入屋|入室|進出|進到|進房|(?:查看|察看|檢查|檢視|巡視|查訪|帶看)(?=[^,]{0,8}(?:屋|房|租賃物|租賃標的|標的物|現場)(?![^,]{0,12}(?:照片|相片|影片|影像|圖|報價|估價|單據|帳單|清單|明細|收據|發票|文件|資料|紀錄|記錄|契約|合約|權狀|謄本|證明|證書|保單|報告)))/;
 const ANY_TIME = /隨時|任何時[間候]|任意|逕行|逕自|自由(?=進)|自行(?=進|入|開門)/;
 const NO_NOTICE =
-  /(?:無須|無需|不須|不需|不必|不用|毋須|毋需|無庸|毋庸|免|未|不經|不(?=另|再|[事先預]*[通告]))(?:另行?|事先|事前|預先|先|再|經|得|徵得|取得|獲得)*(?:甲方|乙方|承租人|承租方|房客)?[之的]?(?:事先|事前|書面)*(?:通知|告知|知會|同意|許可|允許|准許|預約)/g;
-const NOTICE = /通知|告知|知會|預約|約定?(?:好)?時間|徵得|(?:取得|獲得?|得到|經)[^,]{0,8}(?:同意|許可|允許|准許)|(?:同意|許可|允許)後/;
+  /(?:(?:無須|無需|不須|不需|毋須|毋需)要?|不必|不用|無庸|毋庸|免|未|不經|不(?=另|再|[事先預]*[通告]))(?:另行?|事先|事前|預先|先|再|經|得|徵得|取得|獲得)*(?:甲方|乙方|承租人|承租方|房客)?[之的]?(?:事先|事前|書面)*(?:通知|告知|知會|同意|許可|允許|准許|預約)/g;
+const NOTICE = /通知|告知|知會|預約|約定?(?:好)?時間|徵得|(?:取得|獲得?|得到|經)[^,]{0,8}(?:同意|許可|允許|准許)|(?:同意|許可|允許)後|(?:必?須|應|需要?|要)[經得有由]?(?:乙方|承租人|承租方|房客)(?:事先|事前|書面)*(?:的)?(?:同意|許可|允許|准許)/;
 // 「乙方不得要求事先通知」是更不用通知，不是有通知。
 // 「租金調整應於三十日前通知乙方」講的是別件事，不是進屋前要通知。
 const OTHER_TOPIC = /租金|房租|押金|擔保|費|續[約租]|終止|解[約除]|退租|搬|遷|轉租|出售|出賣|讓與|帳[號戶]|違約|漲|調整|改建|保險/;
@@ -498,7 +508,9 @@ const ROUTINE = /(?:檢查|檢視|查看|察看|查驗|巡視|巡查|確認|了�
 const NOT_URGENT = new RegExp(`(?:沒有?|並?無|並?非|不是|未|是否|不論|無論|不管|不問)(?:有無|有|是否|因|屬|為|發生|遇|任何|於)*(?:${EMERGENCY.source})`, "g");
 // 「除緊急情況外應事先通知」：緊急是例外，平常仍要先通知。
 const EXCEPT_URGENT = new RegExp(`除(?!外)[^,除]{0,12}?(?:${EMERGENCY.source})[^,除]{0,10}?外`, "g");
-const isUrgent = (clause: string) => EMERGENCY.test(clause.replace(ROUTINE, "").replace(NOT_URGENT, "").replace(EXCEPT_URGENT, ""));
+// 「緊急情況或例行檢查時」：平常也能進，不是只限緊急。
+const ALSO_ROUTINE = /(?:或|及|與|和|、)(?:為|於|因|是|有)?(?:例行|定期|平時|平常|日常|帶看|看屋)|(?:例行|定期|平時|平常|日常|帶看|看屋)[^,]{0,8}(?:或|及|與|和|、)/;
+const isUrgent = (clause: string) => !ALSO_ROUTINE.test(clause) && EMERGENCY.test(clause.replace(ROUTINE, "").replace(NOT_URGENT, "").replace(EXCEPT_URGENT, ""));
 // 前一句是「發生火災時」「如遇緊急情況」才是進屋的條件；「乙方應投保火災保險」只是提到火災。
 const WHEN_URGENT = /如|若|倘|遇|於|因|為|發生|情[況形]|狀況|之虞|必要|[時者際故]$/;
 // 租約結束、房子還了以後才進去，不是租期中。「屆滿前」還在租期內。

@@ -781,3 +781,11 @@ it("期間與終止後都能進屋、條件和進屋之間有逗號：照樣提�
   for (const text of ["甲方於租賃期間及租約終止後，均得隨時進入屋內。", "租賃期間內或租約期滿後，甲方得隨時進入屋內。"]) expect(leaseIds(text), text).toEqual([ENTRY]);
   expect(leaseIds("租約終止後，甲方得隨時進入屋內。")).toEqual([]);
 });
+
+it("須承租人同意才進屋、可自行決定要不要放棄：不提醒；緊急或例行都能進、租金寫出來再乘倍數：要提醒", () => {
+  for (const text of ["甲方得隨時進入屋內，但必須承租人事先同意。", "甲方得隨時進入屋內，惟需要房客同意。", "乙方可自行決定是否放棄申請租金補貼。", "乙方有權選擇申請或放棄申請租金補貼。", "甲方於火災或漏水等緊急情況時，得隨時進入屋內。"]) expect(leaseIds(text), text).toEqual([]);
+  for (const text of ["甲方於緊急情況或例行檢查時，得隨時進入屋內。", "甲方得隨時進入屋內，不需要乙方同意。", "甲方得隨時進入屋內，不需要經乙方同意。"]) expect(leaseIds(text), text).toEqual([ENTRY]);
+  expect(leaseIds("乙方自願放棄申請租金補貼。")).toEqual([SUBSIDY]);
+  for (const text of ["押金為月租金15000元之四倍，合計60000元。", "押金為每月租金15,000元的3個月。"]) expect(ids(`住宅租賃契約。每月租金15000元。${text}`), text).toContain(OVER);
+  expect(ids("住宅租賃契約。每月租金15000元。押金為月租金15000元之二倍，合計30000元。")).not.toContain(OVER);
+});
