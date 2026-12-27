@@ -7,6 +7,7 @@ import { LegalDisclaimer } from "@/components/LegalDisclaimer";
 import { LegalBasisChip } from "@/components/LegalBasisChip";
 import { JsonLd } from "@/components/JsonLd";
 import { TEMPLATES, getTemplate } from "@/lib/templates";
+import { SHARE_IMAGES } from "@/lib/share-image";
 
 const SITE_URL = process.env.NEXT_PUBLIC_APP_URL || "https://docgen-tw.vercel.app";
 
@@ -240,6 +241,7 @@ export async function generateMetadata({ params }: { params: Promise<{ id: strin
       },
     },
     openGraph: {
+      ...SHARE_IMAGES["zh-TW"],
       title: `${tpl.name} 線上產生器 · 附法條依據`,
       description: COPY[id]?.intent ?? `${tpl.name}範本`,
     },
