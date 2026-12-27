@@ -6,6 +6,7 @@ import { TopNav } from "@/components/TopNav";
 import { Footer } from "@/components/Footer";
 import { Icon } from "@/components/Icon";
 import { Suspense } from "react";
+import { taipeiDaysBetween } from "@/lib/taipei-days";
 import { contractTitle } from "@/lib/templates";
 
 type OverdueMs = {
@@ -288,8 +289,7 @@ function AdminDashboard({ keyParam }: { keyParam: string | null }) {
           <div style={{ display: "flex", flexDirection: "column", gap: 8 }}>
             {data.overdueMilestones.map((m) => {
               const due = new Date(m.dueDate);
-              const today = new Date();
-              const overdueDays = Math.round((today.getTime() - due.getTime()) / 86400000);
+              const overdueDays = taipeiDaysBetween(due, new Date());
               return (
                 <div key={m.id} className="card" style={{
                   padding: "10px 14px", background: "var(--bg-elev)", border: "1px solid var(--line)",
@@ -302,7 +302,7 @@ function AdminDashboard({ keyParam }: { keyParam: string | null }) {
                       {m.amount != null && <span style={{ fontSize: 13, color: "var(--ink-muted)" }}>NT$ {m.amount.toLocaleString()}</span>}
                     </div>
                     <div style={{ fontSize: 12, color: "var(--ink-muted)" }}>
-                      原訂 {due.toLocaleDateString("zh-Hant")} · 已逾 {overdueDays} 日 ·
+                      原訂 {due.toLocaleDateString("zh-Hant", { timeZone: "Asia/Taipei" })} · 已逾 {overdueDays} 日 ·
                       對方 {m.contract?.recipientName || "—"}
                       {m.contract?.case && <> · 案件 <Link href={`/cases/${m.contract.case.id}`} style={{ textDecoration: "underline" }}>{m.contract.case.title}</Link></>}
                     </div>
@@ -430,7 +430,7 @@ function AdminDashboard({ keyParam }: { keyParam: string | null }) {
                         {o.buyerEmail || "—"}
                       </span>
                       <span style={{ fontSize: 12.5, color: "var(--ink-muted)" }}>
-                        NT$ {o.amount.toLocaleString()} · {o.paymentDate ? new Date(o.paymentDate).toLocaleDateString("zh-Hant") : "—"}
+                        NT$ {o.amount.toLocaleString()} · {o.paymentDate ? new Date(o.paymentDate).toLocaleDateString("zh-Hant", { timeZone: "Asia/Taipei" }) : "—"}
                       </span>
                     </div>
                   ))}
@@ -476,7 +476,7 @@ function AdminDashboard({ keyParam }: { keyParam: string | null }) {
                   </div>
                   <div className="row gap-2" style={{ color: "var(--ink-muted)" }}>
                     <span>{d.durationMs} ms</span>
-                    <span>{new Date(d.createdAt).toLocaleTimeString("zh-Hant")}</span>
+                    <span>{new Date(d.createdAt).toLocaleTimeString("zh-Hant", { timeZone: "Asia/Taipei" })}</span>
                   </div>
                   {!d.ok && d.reason && (
                     <div style={{ flexBasis: "100%", fontSize: 11.5, color: "#7a1f1f", fontFamily: "var(--font-mono)" }}>
@@ -561,7 +561,7 @@ function AdminDashboard({ keyParam }: { keyParam: string | null }) {
                     </div>
                     <div className="row gap-2">
                       <span style={{ fontSize: 11, color: "var(--ink-muted)" }}>
-                        {new Date(r.createdAt).toLocaleDateString("zh-Hant")}
+                        {new Date(r.createdAt).toLocaleDateString("zh-Hant", { timeZone: "Asia/Taipei" })}
                       </span>
                       <select value={r.status} onChange={(e) => setReferralStatus(r.id, e.target.value)} className="input" style={{ fontSize: 12, padding: "2px 6px" }}>
                         <option value="NEW">新進</option>
