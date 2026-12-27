@@ -697,3 +697,27 @@ it("只限租約結束後才能進屋、不准取消已辦的戶籍登記：都�
   expect(ids("住宅租賃契約。甲方於租賃期間及租約終止後均得隨時進入屋內。")).toContain(ENTRY);
   expect(ids("住宅租賃契約。甲方於租賃期間屆滿後得隨時進入屋內。")).not.toContain(ENTRY);
 });
+
+it("每坪單價不是月租", () => {
+  for (const rent of ["每坪月租金1000元，租賃面積15坪。", "月租金每坪1000元，共15坪。", "月租金1000元/坪，面積15坪。", "每月租金以每坪1000元計算，面積15坪，合計每月租金15000元。", "每月租金15000元（每坪1000元）。", "每月租金每人5000元，共3人。", "每月租金每房5000元，共3房。"])
+    expect(ids(`住宅租賃契約。${rent}押金30000元。`), rent).not.toContain(OVER);
+  expect(ids("住宅租賃契約。每月租金15000元（每坪1000元）。押金60000元。")).toContain(OVER);
+});
+
+it("寫了押金又說免收、不准把戶籍遷走：都不提醒；免的是利息、續約才免收，照樣提醒", () => {
+  const rent = "住宅租賃契約。每月租金15000元。";
+  for (const text of ["押金為60000元，但免予收取。", "押金60000元，雙方同意免收。", "押金四個月，惟甲方同意不收取。", "押金60000元（免收）。", "押金60000元全免。"])
+    expect(ids(rent + text), text).not.toContain(OVER);
+  for (const text of ["押金60000元，免付利息。", "押金60000元，但乙方續約時免收。", "押金60000元，不收管理費。", "押金60000元，但免收第一個月租金。"])
+    expect(ids(rent + text), text).toContain(OVER);
+  for (const text of ["乙方不得將戶籍遷至別處。", "乙方不得遷移戶籍至他處。", "乙方戶籍不得遷至其他地址。"])
+    expect(ids(rent + text), text).not.toContain(HOUSEHOLD);
+  expect(ids(rent + "乙方不得將戶籍遷至本租屋處。")).toContain(HOUSEHOLD);
+});
+
+it("前面禁止的是別件事，不蓋掉「且得隨時進入」", () => {
+  for (const text of ["甲方不得擅自調漲租金且得隨時進入屋內。", "甲方不得停止供水並得隨時進入屋內。"])
+    expect(ids("住宅租賃契約。" + text), text).toContain(ENTRY);
+  for (const text of ["甲方不得擅自調漲租金且不得隨時進入屋內。", "甲方不得擅自調漲租金或隨時進入屋內。", "甲方不得調漲租金且未經乙方同意不得進入屋內。"])
+    expect(ids("住宅租賃契約。" + text), text).not.toContain(ENTRY);
+});

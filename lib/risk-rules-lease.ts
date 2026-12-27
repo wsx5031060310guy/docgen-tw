@@ -167,6 +167,9 @@ interface StatedDeposit {
 
 // 「雙方同意免收押金 60000 元」：沒有收這筆押金。
 const WAIVED = /(?:免(?:除|收|付|繳|予|再|另)*(?:收取|支付|繳[付納]|交付|給付)?|(?:不|未)(?:另|再|需|須|予)*(?:收取?|支付|繳[付納]|交付|給付)|無(?:須|需)(?:收取|支付|繳[付納]|交付|給付)?)(?:乙方|承租人|房客)?[之的]?(?:任何|原|全部|全額)?$/;
+// 「押金為60000元,但免予收取」：寫了金額卻不收。後面還接別的字（「免付利息」「續約時免收」）就不是免收押金。
+const WAIVED_AFTER =
+  /^(?:[元圓]整?|個半?月(?:的?(?:租金|房租))?)?[,(]?(?:但|惟|然|而)?(?:雙方|[甲乙]方|出租人|承租人|房東|房客|同意|約定|現|已|本次|此次|茲)*(?:全[數額部]?|一律|均)?(?:予以)?(?:免(?:予|除|於|再)*(?:收取?|支?付|繳[納交付]?|交付|給付)?|(?:不|無須|無需|毋須|毋庸)(?:予|另|再)*(?:收取?|支付|繳[納交付]?|交付|給付))(?:押金|保證金)?(?:$|[,()])/;
 // 「押金以三個月租金為上限」「不超過…三個月以內」說的是上限，不是這次收多少；「60,000 元應於七日內繳付」說的是期限，不是上限。
 const CEILING_AFTER = /^(?:個半?月|倍|[元圓]整?)[^,\d日天週周於]{0,8}?(?:上限|為限|以下|以內|之內|內)/;
 
@@ -186,6 +189,7 @@ function depositAt(s: string, start: number, end: number, next: number, find: Fi
     if (h.start > REACH) break;
     const gap = slice.slice(ceilingEnd, h.start).replace(/^,(?=.)/, ceilingEnd ? "" : ",");
     const after = s.slice(end + h.end, end + h.end + 16);
+    if (WAIVED_AFTER.test(s.slice(end + h.end, end + h.end + 40))) return null;
     const ceiling = after.match(CEILING_AFTER) ?? after.match(REVISED) ?? (NOT_THIS_MUCH.test(gap) ? after.match(/^[^,]*/) : null);
     if (ceiling) {
       ceilingEnd = h.end + ceiling[0].length; // 上限、調整前的金額後面才是實收：「…為上限,本次收取 30000 元」
@@ -235,6 +239,8 @@ function findMonthlyRent(sentences: string[], find: FindNumbers): number | null 
       // 「每月租金15000元至20000元」：前一個金額的「元」不是斷句，範圍要看到高的那一頭。
       // 「每月租金(含管理費1000元)共15000元」：括號裡是其中一項，後面的總額才是租金。
       const lead = s.slice(Math.max(0, h.start - 50), h.start).replace(/\([^()]*\)/g, "").replace(INCLUDED_FEE, "");
+      // 「每坪月租金1000元」「月租金每人5000元」「月租金1000元/坪」是單價，不是整間的月租。
+      if (/每[坪人房間床][^,元圓]{0,16}$/.test(lead) || /^[元圓]?整?(?:\/|每|\(每)[坪人房間床](?!\d)/.test(s.slice(h.end, h.end + 7))) continue;
       if (/\([^()]*含[^()]*$/.test(lead) || (/含[^,()元圓]*$/.test(lead) && SUM_NEXT.test(s.slice(h.end, h.end + 8)))) continue;
       const before = lead.replace(/[元圓](?=(?:至|到|~|～|-|–|—|或)(?:新[臺台]幣|NT\$?|\$)?$)/, "").split(/[元圓]/).pop() ?? "";
       const m = before.match(RENT_BEFORE) ?? (MONTHLY_AFTER.test(s.slice(h.end, h.end + 20)) ? before.match(RENT_ONLY_BEFORE) : null);
@@ -307,6 +313,8 @@ const RENT_PAID = "(?:租金(?!所得|收入)|房租|租賃費用|租賃支出|�
 // 次數要有上限：BAN 重複很多次時，每次都往後掃到句尾會很慢。
 const OTHER_MONEY = "(?:(?!租金(?!所得|收入)|房租|租賃|租屋|租約|契約|合約)[^,]){0,30}?(?:押金|保證金|押租金|管理費|水電|電費|水費|瓦斯|網路費|修繕費|裝潢|傢俱|家具|仲介費|違約金|清潔費|停車)(?:(?!租金(?!所得|收入)|房租|租賃費|租賃支|租屋)[^,]){0,30}?(?:報稅|抵稅|節稅|扣除額)";
 const SUBSIDY = "(?:(?:租金|房租|租屋|住宅|住屋)(?:費用)?(?:補貼|補助|津貼)|租補)";
+// 「不得將戶籍遷至別處」是不准遷走，不是不准遷進來。
+const NOT_ELSEWHERE = "(?!(?:遷)?(?:至|到|往)?(?:別|他處|他址|他地|其他|外))";
 const HOUSEHOLD = "(?:戶籍|戶口)";
 
 const BANS: { finding: RiskFinding; patterns: RegExp[] }[] = [];
@@ -351,10 +359,10 @@ addBan(
   "lease-no-household-registration", "禁止承租人遷入戶籍", "這一條不讓承租人把戶籍遷進來。", "第 4 點", NOT_HOME_NOTE,
   "刪掉這一條，或改成「承租人得遷入戶籍，租約結束時應遷出」。",
   [
-    `${BAN}${GAP}(?:遷入|遷移|遷|設立|設定|設|辦理|登記|申請|申辦|入)[^,出]{0,10}?${HOUSEHOLD}`,
-    `${BAN}${GAP}${HOUSEHOLD}[^,出]{0,8}?(?:遷入|遷移|遷至|遷進|設|登記)`,
+    `${BAN}${GAP}(?:遷入|遷移|遷|設立|設定|設|辦理|登記|申請|申辦|入)[^,出]{0,10}?${HOUSEHOLD}${NOT_ELSEWHERE}`,
+    `${BAN}${GAP}${HOUSEHOLD}[^,出]{0,8}?(?:遷入|遷移|遷至|遷進|設|登記)${NOT_ELSEWHERE}`,
     `${BAN}${GAP}(?:設籍|入籍)`,
-    `${HOUSEHOLD},?(?<who>[甲乙]方|承租[人方]|房[東客]|出租[人方])?(?:均|亦|也|皆)?${BAN}(?:遷入|遷移|遷至|設|登記)`,
+    `${HOUSEHOLD},?(?<who>[甲乙]方|承租[人方]|房[東客]|出租[人方])?(?:均|亦|也|皆)?${BAN}(?:遷入|遷移|遷至|設|登記)${NOT_ELSEWHERE}`,
   ],
 );
 
@@ -534,7 +542,9 @@ function checkEntry(sentences: string[], { landlord, tenant }: Parties): RiskFin
       // 「甲方得於乙方…進入」：得字前面那個才是進屋的人；沒有得字就看最靠近的
       const last = parties.filter((p) => /^[^,不]{0,2}(?:得|可|有權)/.test(doer.slice(p.index + p[0].length))).pop() ?? parties.pop();
       if (last) byLandlord = last[1] !== undefined;
-      if (!enter || !byLandlord || NOT_ALLOWED.test(doer.slice(-40)) || PROMISED_NOT.test(doer.slice(-40)) || NOT_ALLOWED_NEAR.test(doer)) continue;
+      // 「不得擅自調漲租金且得隨時進入」：前面禁止的是別件事，只看「且得」後面。
+      const grant = doer.slice(Math.max(0, ...[...doer.matchAll(/[且並但](?:仍|亦|另)?(?:得|可|有權)/g)].map((g) => g.index)));
+      if (!enter || !byLandlord || NOT_ALLOWED.test(grant.slice(-40)) || PROMISED_NOT.test(grant.slice(-40)) || NOT_ALLOWED_NEAR.test(grant)) continue;
       const near = clauses.slice(Math.max(0, i - 1), i + 2);
       if ((AFTER_LEASE.test(clause.slice(0, enter.index)) && !BOTH_TERMS.test(clause.slice(0, enter.index))) || (i > 0 && (AFTER_LEASE.test(near[0]) || OVERSTAY.test(near[0])))) continue;
       if (ONLY_AFTER_LEASE.test(`${clause.slice(enter.index)},${clauses[i + 1] ?? ""}`)) continue;
