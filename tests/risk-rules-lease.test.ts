@@ -1,0 +1,273 @@
+import { describe, expect, it } from "vitest";
+import { englishRiskFinding } from "../lib/i18n/pages/contract-new";
+import { runRiskCheck, type RiskFinding } from "../lib/risk-rules";
+import { runTextOnlyRiskCheck } from "../lib/risk-rules-text";
+import { TEMPLATES, buildContractDocument } from "../lib/templates";
+
+const OVER = "lease-deposit-over-2-months";
+const OVER_IF_HOME = "lease-deposit-over-2-months-if-home";
+const SUBSIDY = "lease-no-rent-subsidy";
+const TAX = "lease-no-tax-deduction";
+const HOUSEHOLD = "lease-no-household-registration";
+const ENTRY = "lease-landlord-enters-anytime";
+
+// 補上管轄與違約文字，避免「缺條款」提示干擾。
+const TAIL = "\n違約者應負損害賠償責任。\n雙方同意以臺灣臺北地方法院為第一審管轄法院。";
+const HOME = "房屋租賃契約，供居住使用。每月租金新臺幣 15,000 元。";
+const check = (text: string) => runTextOnlyRiskCheck(text + TAIL);
+const ids = (text: string) => check(text).map((f) => f.id);
+const home = (text: string) => ids(HOME + text);
+
+const REPORTED = [
+  "租賃契約",
+  "每月租金新臺幣 15,000 元，押金四個月共 60,000 元。",
+  "乙方不得申請租金補貼，不得將租金支出列為所得稅扣除額，亦不得遷入戶籍，違者沒收押金。",
+  "甲方得隨時進入屋內查看，無須事先通知。",
+].join("\n");
+
+const wizard = (values: Record<string, string>): RiskFinding[] => {
+  const all = { ...TEMPLATES.find((t) => t.id === "lease")!.defaults, party_a_name: "王甲", party_b_name: "陳乙", ...values };
+  const fullText = buildContractDocument("lease", all).clauses.map((c) => c.body).join("\n");
+  return runRiskCheck({ templateId: "lease", values: all, fullText });
+};
+
+describe("現況那份租約", () => {
+  it("押金、補貼、報稅、戶籍、隨時進屋五項都列出", () => {
+    const found = ids(REPORTED);
+    expect([...found].sort()).toEqual([OVER, SUBSIDY, TAX, HOUSEHOLD, ENTRY].sort());
+    expect(check(REPORTED).find((f) => f.id === OVER)).toMatchObject({ level: "red", params: { months: 4 } });
+  });
+});
+
+describe("建約頁押金", () => {
+  it("月租 20000、押金 100000：看不出用途時黃燈並寫明「如果是租來住的」", () => {
+    const f = wizard({ address: "臺北市中正區測試路 1 號 5 樓", rent: "20000", deposit: "100000" });
+    expect(f.map((x) => [x.id, x.level])).toEqual([[OVER_IF_HOME, "yellow"]]);
+    expect(f[0].detail).toContain("押金 NT$100,000、月租 NT$20,000，約等於 5 個月租金");
+    expect(f[0].detail).toContain("如果是租來住的");
+  });
+
+  it("地址寫明是住宅時紅燈，寫明是店面時不提醒", () => {
+    expect(wizard({ address: "測試路 1 號 5 樓套房", rent: "20,000", deposit: "100,000" })[0]).toMatchObject({ id: OVER, level: "red" });
+    expect(wizard({ address: "測試路 1 號 1 樓店面", rent: "20000", deposit: "100000" })).toEqual([]);
+  });
+
+  it.each([
+    ["20000", "40000"], ["15000", "30000"], ["20000", "0"], ["20000", ""], ["20000", "  "], ["", "100000"], ["0", "100000"],
+    ["20000", "NaN"], ["20000", "-1"],
+  ])("月租 %s、押金 %s → 不提醒", (rent, deposit) => {
+    expect(wizard({ address: "測試路 1 號套房", rent, deposit })).toEqual([]);
+  });
+
+  it("略高於二個月也提醒，不會顯示成剛好 2 個月", () => {
+    expect(wizard({ address: "套房", rent: "20000", deposit: "40001" })[0].params).toEqual({ months: 2.01 });
+  });
+
+  it("把範本產生的全文貼到快檢，條文裡的「不得超過二個月」不會蓋掉實際押金", () => {
+    const text = buildContractDocument("lease", { party_a_name: "王甲", party_b_name: "陳乙", address: "套房", rent: "20000", deposit: "100000" })
+      .clauses.map((c) => c.body).join("\n");
+    expect(check(text).find((f) => f.id === OVER)?.params).toEqual({ months: 5 });
+  });
+});
+
+describe("快檢押金寫法", () => {
+  it.each([
+    ["押金四個月。", 4],
+    ["押金為新臺幣60,000元。", 4],
+    ["押租金 60,000 元。", 4],
+    ["押租金：陸萬元整。", 4],
+    ["押金６０，０００元。", 4],
+    ["押金新臺幣 6 萬元，乙方應於簽約時付清。", 4],
+    ["保證金為三個月租金。", 3],
+    ["保證金為３個月租金。", 3],
+    ["擔保金參個月。", 3],
+    ["乙方應交付押金，雙方約定為四個月租金。", 4],
+    ["押金 60,000 元（相當於四個月租金）。", 4],
+    ["押金兩個半月。", 2.5],
+    ["押金為月租金之三倍。", 3],
+    ["乙方應交付四個月租金作為押金。", 4],
+    ["簽約時支付四個月押金。", 4],
+    ["付款方式：押三付一。", 3],
+    ["押金三個月，押金於退租後一個月內返還。", 3],
+    ["押金不得超過二個月租金，雙方約定為三個月。", 3],
+  ])("%s → %d 個月", (text, months) => {
+    expect(check(HOME + text).find((f) => f.id === OVER)).toMatchObject({ level: "red", params: { months } });
+  });
+
+  it.each([
+    "租金每月 15,000 元，押金 60,000 元。",
+    "租金新臺幣壹萬伍仟元整，乙方應於每月 5 日前給付。押金陸萬元整。",
+    "乙方應於每月 5 日前給付租金 15,000 元。押金 60,000 元。",
+    "月租 15000 元，押金 60000 元。",
+    "租金 15,000 元/月，押金 60,000 元。",
+  ])("月租寫法：%s", (text) => {
+    expect(check(`住宅租賃契約。${text}`).find((f) => f.id === OVER)?.params).toEqual({ months: 4 });
+  });
+
+  it.each([
+    "押金兩個月。",
+    "押金二個月租金，共 30,000 元。",
+    "押金 30,000 元。",
+    "押金 0 元。",
+    "押金＿＿元。",
+    "免收押金。",
+    "押金不得超過二個月租金。",
+    "押金不得超過三個月租金。",
+    "押金於退租後一個月內返還。",
+    "押金於點交後三個月返還。",
+    "押金二個月，租期屆滿四個月前通知。",
+    "租期屆滿四個月前通知。",
+    "租期四個月，押金一個月。",
+    "押金 30,000 元，租期十二個月。",
+    "押金由甲方收取，租金每三個月繳一次。",
+    "乙方積欠租金達四個月，押金得抵充之。",
+    "退租後三個月押金無息返還。",
+    "付款方式：押二付一。",
+    "押金 30,000 元，違約金 60,000 元。",
+  ])("%s → 不提醒押金", (text) => {
+    const found = home(text);
+    expect(found).not.toContain(OVER);
+    expect(found).not.toContain(OVER_IF_HOME);
+  });
+
+  it("只有押金金額、讀不到月租時不判斷", () => {
+    expect(ids("住宅租賃契約。押金 60,000 元。")).toEqual([]);
+    expect(ids("住宅租賃契約。每年租金 180,000 元，押金 60,000 元。")).toEqual([]);
+  });
+
+  it.each([
+    "店面租賃契約，每月租金 15,000 元，押金三個月。",
+    "房屋租賃契約，租賃房屋供營業使用。押金三個月。",
+    "辦公室租賃契約，押金三個月。",
+    "廠房租賃契約，押金三個月。",
+    "土地租賃契約，押金三個月。",
+    "停車位租賃契約，押金三個月。",
+    "設備租賃契約，保證金為三個月租金。",
+  ])("不是住宅，不可以是紅燈：%s", (text) => {
+    expect(check(text).filter((f) => f.level === "red")).toEqual([]);
+    expect(ids(text)).not.toContain(OVER);
+  });
+
+  it.each(["租賃契約。押金三個月。", "租賃契約。一樓店面、二樓住家。押金三個月。"])("看不出用途時黃燈：%s", (text) => {
+    const f = check(text).find((x) => x.id === OVER_IF_HOME);
+    expect(f?.level).toBe("yellow");
+    expect(f?.detail).toContain("如果是租來住的");
+  });
+
+  it.each([
+    "住宅租賃契約，不得供營業使用。押金三個月。",
+    "房屋租賃契約，附車位。押金三個月，匯入測試商業銀行帳戶。",
+    "房屋租賃契約，承租人應愛惜設備。押金三個月。",
+  ])("順帶提到營業、車位、設備時仍是住宅：%s", (text) => {
+    expect(ids(text)).toContain(OVER);
+  });
+});
+
+describe("禁止補貼、報稅、遷戶籍", () => {
+  it.each([
+    ["乙方不可向政府申請任何租金補貼。", [SUBSIDY]],
+    ["承租人不能申請租補。", [SUBSIDY]],
+    ["租金補貼乙方不得申請。", [SUBSIDY]],
+    ["乙方同意不申請租金補貼。", [SUBSIDY]],
+    ["乙方不得申報租金支出。", [TAX]],
+    ["承租人不得持本契約報稅。", [TAX]],
+    ["禁止將戶籍遷入。", [HOUSEHOLD]],
+    ["甲方不同意乙方設立戶籍。", [HOUSEHOLD]],
+    ["乙方不得設籍。", [HOUSEHOLD]],
+    ["乙方不得遷入戶籍、申請租金補貼或申報租金支出。", [HOUSEHOLD, SUBSIDY, TAX]],
+  ])("%s", (text, expected) => {
+    expect(home(text).sort()).toEqual([...expected].sort());
+  });
+
+  it.each([
+    "乙方得申請租金補貼。",
+    "乙方得遷入戶籍。",
+    "出租人不得禁止承租人申報租金支出。",
+    "出租人不得任意禁止承租人遷入戶籍。",
+    "甲方不得拒絕乙方申請租金補貼。",
+    "出租人不得約定承租人不得遷入戶籍。",
+    "乙方不得轉租，但得遷入戶籍。",
+    "乙方不得將租金所得申報為甲方所得。",
+    "乙方不得將租金自行扣抵修繕費用。",
+    "租約終止後乙方應遷出戶籍，不得拖延。",
+    "乙方不得以未能申請租金補貼為由拒付租金。",
+  ])("%s → 不提醒", (text) => {
+    expect(home(text)).toEqual([]);
+  });
+
+  it("寫明適用條件；店面租約不提醒", () => {
+    for (const f of check(REPORTED).filter((x) => [SUBSIDY, TAX, HOUSEHOLD].includes(x.id))) {
+      expect(f.detail).toContain("租來住的房子，而且這一條是房東事先擬好的制式契約條款");
+      expect(f.detail).toContain("店面、辦公室等不是租來住的租約，不適用");
+    }
+    expect(ids("店面租賃契約。乙方不得申請租金補貼，不得申報租金支出，亦不得遷入戶籍。")).toEqual([]);
+  });
+});
+
+describe("房東隨時進屋", () => {
+  it.each([
+    "甲方得隨時進入屋內。",
+    "出租人得不經通知進入租賃物。",
+    "房東可隨時入內檢查。",
+    "甲方得進入屋內，不另行通知。",
+    "乙方同意甲方得隨時進入屋內。",
+    "乙方不得拒絕甲方隨時進入屋內查看。",
+    "甲方得未經乙方同意進入屋內。",
+  ])("%s → 黃燈", (text) => {
+    expect(check(HOME + text).map((f) => [f.id, f.level])).toEqual([[ENTRY, "yellow"]]);
+  });
+
+  it.each([
+    "甲方進入屋內應於三日前通知乙方。",
+    "緊急修繕時得進入。",
+    "緊急修繕時，甲方得隨時進入屋內，無須事先通知。",
+    "甲方進入屋內應於三日前通知乙方，但緊急情況無須通知。",
+    "甲方不得隨時進入屋內。",
+    "甲方未經通知不得進入屋內。",
+    "乙方得隨時進入屋內。",
+    "經乙方同意，甲方得隨時進入屋內。",
+  ])("%s → 不提醒", (text) => {
+    expect(home(text)).toEqual([]);
+  });
+
+  it("不把公告沒有的句子說成有", () => {
+    const f = check(REPORTED).find((x) => x.id === ENTRY)!;
+    expect(f.detail + f.suggestion).not.toMatch(/未經(?:承租人)?同意不得進入/);
+    expect(f.detail).toContain("不是說這一條一定無效");
+  });
+});
+
+describe("說明與英文", () => {
+  it("每一項都有說明、法源、建議與不含中文的英文", () => {
+    const all = [...check(REPORTED), ...check("租賃契約。押金三個月。")];
+    expect(new Set(all.map((f) => f.id)).size).toBe(6);
+    for (const f of all) {
+      expect(f.legalBasis.length).toBeGreaterThan(0);
+      const en = englishRiskFinding(f);
+      for (const key of ["title", "detail", "suggestion"] as const) {
+        expect(f[key].trim()).not.toBe("");
+        expect(en[key]).not.toMatch(/[㐀-鿿]/u);
+      }
+    }
+    expect(englishRiskFinding(all[0]).title).toBe("Deposit of 4 months' rent is above the two-month limit");
+  });
+});
+
+describe("其他範本", () => {
+  it.each(["loan", "freelance", "employ", "nda"])("%s 沒有任何租賃提醒", (id) => {
+    const t = TEMPLATES.find((x) => x.id === id)!;
+    const values = { ...t.defaults, rent: "20000", deposit: "100000", amount: "36000", salary: "36000" };
+    const fullText = buildContractDocument(id, values).clauses.map((c) => c.body).join("\n");
+    const found = [...runRiskCheck({ templateId: id, values, fullText }), ...runTextOnlyRiskCheck(fullText)];
+    expect(found.filter((f) => f.id.startsWith("lease-"))).toEqual([]);
+  });
+});
+
+describe("五萬字在 2 秒內跑完", () => {
+  it.each([REPORTED, "押金", "押金1元", "不得", "禁止承租人", "甲方得隨時進入", "每月租金1元", "不得申請"])("重複「%s」", (unit) => {
+    const text = unit.repeat(Math.ceil(50_000 / unit.length)).slice(0, 50_000);
+    const start = performance.now();
+    runTextOnlyRiskCheck(text);
+    expect(performance.now() - start).toBeLessThan(2000);
+  });
+});
