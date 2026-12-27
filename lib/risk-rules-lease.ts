@@ -182,7 +182,7 @@ function depositAt(s: string, start: number, end: number, next: number, find: Fi
       continue;
     }
     const month = after.match(MONTHS);
-    if (month && /分[成為作]?$/.test(gap)) continue; // 「押金分三個月繳清」說的是分幾次付
+    if (month && /(?:分[成為作]?|第)$/.test(gap)) continue; // 「押金分三個月繳清」「於第三個月支付」說的是怎麼付、何時付
     if (month || (TIMES_RENT.test(after) && /租/.test(gap + after))) {
       // 「押金 60,000 元（即四個月租金）」可以；「押金 30,000 元,租期四個月」不行。
       const parts = gap.split(/[元圓]/);
@@ -219,7 +219,8 @@ function findMonthlyRent(sentences: string[], find: FindNumbers): number | null 
     if (!/租/.test(s)) continue;
     for (const h of find(s)) {
       if (h.value <= (best ?? 0) || !isMoney(s, h)) continue;
-      const before = s.slice(Math.max(0, h.start - 50), h.start).split(/[元圓]/).pop() ?? "";
+      // 「每月租金15000元至20000元」：前一個金額的「元」不是斷句，範圍要看到高的那一頭。
+      const before = s.slice(Math.max(0, h.start - 50), h.start).replace(/[元圓](?=(?:至|到|~|～|-|–|—|或)(?:新[臺台]幣|NT\$?|\$)?$)/, "").split(/[元圓]/).pop() ?? "";
       const m = before.match(RENT_BEFORE) ?? (MONTHLY_AFTER.test(s.slice(h.end, h.end + 20)) ? before.match(RENT_ONLY_BEFORE) : null);
       if (m && !(/\d{4}|\d,\d{3}/.test(m[1]) && !/[至到~～\-–—或]$/.test(m[1])) && !NOT_RENT.test(m[1].replace(/[不內包]?含[^,)為]{0,12}/g, ""))) best = h.value;
     }
@@ -368,8 +369,8 @@ const ENTER =
   /進入(?!訴訟|仲裁|程序|調解|強制|第|下一|[^,]{0,6}(?:階段|程序))|入內|進屋|入屋|入室|進出|進到|進房|(?:查看|察看|檢查|檢視|巡視|查訪|帶看)(?=[^,]{0,8}(?:屋|房|租賃物|租賃標的|標的物|現場))/;
 const ANY_TIME = /隨時|任意|逕行|逕自|自由(?=進)/;
 const NO_NOTICE =
-  /(?:無須|無需|不須|不需|不必|不用|毋須|毋需|無庸|毋庸|免|未|不經|不(?=另行|再|[事先預]*[通告]))(?:另行|事先|事前|預先|先|再|經|得|徵得|取得)*(?:甲方|乙方|承租人|承租方|房客)?[之的]?(?:事先|事前|書面)*(?:通知|告知|知會|同意|預約)/g;
-const NOTICE = /通知|告知|知會|預約|約定?(?:好)?時間|徵得|取得[^,]{0,8}同意|經[^,]{0,8}同意|同意後/;
+  /(?:無須|無需|不須|不需|不必|不用|毋須|毋需|無庸|毋庸|免|未|不經|不(?=另行|再|[事先預]*[通告]))(?:另行|事先|事前|預先|先|再|經|得|徵得|取得|獲得)*(?:甲方|乙方|承租人|承租方|房客)?[之的]?(?:事先|事前|書面)*(?:通知|告知|知會|同意|許可|允許|准許|預約)/g;
+const NOTICE = /通知|告知|知會|預約|約定?(?:好)?時間|徵得|(?:取得|獲得?|得到|經)[^,]{0,8}(?:同意|許可|允許|准許)|(?:同意|許可|允許)後/;
 // 「乙方不得要求事先通知」是更不用通知，不是有通知。
 // 「租金調整應於三十日前通知乙方」講的是別件事，不是進屋前要通知。
 const OTHER_TOPIC = /租金|房租|押金|擔保|費|續[約租]|終止|解[約除]|退租|搬|遷|轉租|出售|出賣|讓與|帳[號戶]|違約|漲|調整|改建|保險/;
