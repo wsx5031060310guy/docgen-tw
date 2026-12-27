@@ -29,6 +29,8 @@ const LAW_NAMES = /租賃住宅(?:市場發展及管理條例|服務業)/g;
 const NEGATED = /(?:不得|不可|不能|禁止|不供|不作|非供|非作|非屬)[^,。;\n]*/g;
 const SIDE_MENTION = /(?:附|含|及|與|和|、|贈|另)[^,。;、\n]{0,6}車位|(?:至|到|管理|[甲乙]方[之的]?)辦公室/g;
 const LIVING = /住宅|住家|居住(?!地)|自住|套房|雅房|公寓|宿舍|民宅|租來住/;
+// 「房東」「戶籍」在車位、設備租約裡也會出現，不能證明另外租了房子。
+const ROOM = /房屋|房間|屋內|租屋/;
 const HOUSE = /房屋|房東|房客|房間|屋內|租屋|戶籍(?!地)|租金補貼/;
 const BUSINESS_WORDS = "店[面鋪舖]|商店|辦公|廠房|工廠|倉庫|攤位|商場|專櫃|營業場所|商業(?!銀行|同業|本票|登記)|商用|營業用|供營業|營業使用|作為?營業";
 const BUSINESS = new RegExp(BUSINESS_WORDS);
@@ -51,7 +53,7 @@ function subjectOf(text: string): Subject {
   const house = HOUSE.test(s);
   const thing = NOT_BUILDING.test(stated);
   if (BUSINESS_USE.test(stated)) return living ? "unknown" : "other";
-  if (thing) return living || house ? "unknown" : "other";
+  if (thing) return living || ROOM.test(s) ? "unknown" : "other";
   // 「一樓店面、二樓住家」：兩種都有，或只是樓下有店，看不出來。
   if (living || house) return BUSINESS_FLOOR.test(stated) ? "unknown" : "home";
   return BUSINESS.test(stated) ? "other" : "unknown";
@@ -378,7 +380,8 @@ const EMERGENCY = /緊急|火災|漏水|危險|急迫|災害|天災|地震|不�
 const ROUTINE = /(?:檢查|檢視|查看|察看|查驗|巡視|巡查|確認|了解|瞭解|防止|預防|避免|防範)[^,]{0,12}?(?:漏水|火災|危險)(?:[、及或與和等之的]?(?:漏水|火災|危險|情形|狀況|情況))*/g;
 const isUrgent = (clause: string) => EMERGENCY.test(clause.replace(ROUTINE, ""));
 // 租約結束、房子還了以後才進去，不是租期中。「屆滿前」還在租期內。
-const AFTER_LEASE = /(?:終止|屆滿|期滿|到期|解除|結束|消滅|返還|歸還|遷出|遷離|搬離|搬遷|點交|退租)[^,前]{0,10}?(?:後|時|之日起|日起)/;
+// 「房屋點交後」多半是剛交屋；乙方點交（把房子還回去）才是租約結束。
+const AFTER_LEASE = /(?:終止|屆滿|期滿|到期|解除|結束|消滅|返還|歸還|遷出|遷離|搬離|搬遷|退租|交還|(?:乙方|承租人|房客)[^,前甲出]{0,8}點交)[^,前]{0,10}?(?:後|時|之日起|日起)/;
 const COMMON_AREA = /^[^,屋房室]{0,4}(?:公共|公設|共用|社區|頂樓|樓梯|走廊|機房|庭院|停車場|大樓|大廳)(?![^,]{0,12}(?:屋|房間|套房|雅房|臥室|室內|租賃|承租|專有|住[處家宅所]))/;
 const NOT_ALLOWED = /(?:不得|不可|不能|不應|不會|禁止)(?!.{0,12}(?:拒絕|阻|妨|異議|反對))/;
 
