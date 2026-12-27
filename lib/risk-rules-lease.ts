@@ -140,7 +140,11 @@ function isMoney(s: string, h: NumberHit): boolean {
 }
 
 // 「四個月租金作為押金」「四個月押金」
-const MONTHS_FIRST = /^個(半)?月(半)?(?:份)?[之的]?(?:月?租金|房租)?(?:總額|金額)?[之的]?(?:作為|做為|充作|當作|當|為)?[之的]?$/;
+const MONTHS_FIRST = /^個(半)?月(半)?(?:份)?[之的]?(?:月?租金|房租)?(?:總額|金額)?\)?(?:[之的]|,?(?:作為|做為|充作|當作|當|為)[之的]?)?$/;
+// 「支付新臺幣 60,000 元作為押金」「60,000 元之押金」。金額前面同一句說的是租金，就不是押金。
+const MONEY_FIRST = /^[元圓]整?(?:[之的]|,?(?:作為|做為|充作|當作|當|為)[之的]?)?$/;
+// 別的錢（租金、其他幣別、清潔費…）或逐日、逐期的金額。
+const OTHER_MONEY_BEFORE = /(?:租金|房租|費|薪|美[金元]|人民幣|日[圓幣]|港[幣元]|每|違約|遲|欠)[^,]*$/;
 const NOT_AGREED_BEFORE = /(?:不得|超過|逾|上限|最高|至多|退|返還|後|滿|屆|前|租期|期間|沒收|扣|賠)[^,]{0,12}$/;
 
 interface StatedDeposit {
@@ -185,7 +189,10 @@ function depositAt(s: string, start: number, end: number, next: number, find: Fi
   if (amount !== undefined) return { amount };
   for (const h of find(before)) {
     const m = before.slice(h.end).match(MONTHS_FIRST);
-    if (m && !NOT_AGREED_BEFORE.test(before.slice(0, h.start))) return { months: h.value + (m[1] || m[2] ? 0.5 : 0) };
+    const lead = before.slice(0, h.start);
+    if (NOT_AGREED_BEFORE.test(lead) || WAIVED.test(lead.replace(CURRENCY, ""))) continue;
+    if (m) return { months: h.value + (m[1] || m[2] ? 0.5 : 0) };
+    if (MONEY_FIRST.test(before.slice(h.end)) && !OTHER_MONEY_BEFORE.test(lead)) return { amount: h.value };
   }
   return null;
 }
