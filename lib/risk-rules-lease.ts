@@ -127,7 +127,11 @@ const SAME_DEPOSIT =
   /^(?:(?=(雙方|約定|同意|[甲乙]方|承租人|出租人|房東|房客|應|須|需|於|在|簽約|簽訂|本約|本契約|之?同時|當[日天]|時|一次|交付|給付|繳付|支付|付清|繳[納交清]|預?付|收取|共計?|合計|計|為|即|相當於|等於|以|新[臺台]幣|NT\$?|\$|金額|現金|給|向|[:()]))\1)*$/;
 const CONNECTS = /^整?[,(]*(?:即|相當於|等於|等同|約當|約為|合計|共計?|為|=)*$/;
 
-function sameDeposit(gap: string): boolean {
+// 「押金分期繳清,共計 60,000 元」講的是總額；「分期繳付,每期 15,000 元」不是。
+const INSTALLMENT_TOTAL = /分[^,]{0,2}期[^,]{0,6},?(?=(?:總共|共計?|合計|總計|總額))/;
+
+function sameDeposit(raw: string): boolean {
+  const gap = raw.replace(INSTALLMENT_TOTAL, "");
   if (OTHER_TALK.test(gap) || /後$/.test(gap)) return false;
   const clauses = gap.split(",");
   return !CAP.test(clauses[clauses.length - 1]) && clauses.slice(1).every((c) => SAME_DEPOSIT.test(c) || CAP.test(c));
@@ -378,7 +382,9 @@ const asksFirst = (clause: string) => NOTICE.test(clause.replace(TOLD_AFTER, "")
 const EMERGENCY = /緊急|火災|漏水|危險|急迫|災害|天災|地震|不可抗力/;
 // 「進屋檢查漏水」「為防止火災」是平常的巡查，不是已經發生的緊急狀況。
 const ROUTINE = /(?:檢查|檢視|查看|察看|查驗|巡視|巡查|確認|了解|瞭解|防止|預防|避免|防範)[^,]{0,12}?(?:漏水|火災|危險)(?:[、及或與和等之的]?(?:漏水|火災|危險|情形|狀況|情況))*/g;
-const isUrgent = (clause: string) => EMERGENCY.test(clause.replace(ROUTINE, ""));
+// 「即使沒有緊急情況」「不論是否緊急」「非緊急時」：不是只限緊急狀況。
+const NOT_URGENT = new RegExp(`(?:沒有?|並?無|並?非|不是|未|是否|不論|無論|不管|不問)(?:有無|有|是否|因|屬|為|發生|遇|任何|於)*(?:${EMERGENCY.source})`, "g");
+const isUrgent = (clause: string) => EMERGENCY.test(clause.replace(ROUTINE, "").replace(NOT_URGENT, ""));
 // 租約結束、房子還了以後才進去，不是租期中。「屆滿前」還在租期內。
 // 「房屋點交後」多半是剛交屋；乙方點交（把房子還回去）才是租約結束。
 const AFTER_LEASE = /(?:終止|屆滿|期滿|到期|解除|結束|消滅|返還|歸還|遷出|遷離|搬離|搬遷|退租|交還|(?:乙方|承租人|房客)[^,前甲出]{0,8}點交)[^,前]{0,10}?(?:後|時|之日起|日起)/;
@@ -403,6 +409,10 @@ function checkEntry(sentences: string[], { landlord, tenant }: Parties): RiskFin
   const actors = new RegExp(`(${landlord})|${tenant}`, "g");
   const tellsLandlord = new RegExp(`(?:通知|告知|知會)(?:${landlord})`);
   const tenantAway = new RegExp(`[於在趁]?(?:${tenant})[^,得可]{0,6}?(?:外出|不在|未在|出差|上班|出國|缺席)[^,得可]{0,4}?(?:時|期間|之際|中)`, "g");
+  // 「乙方無須通知甲方」是承租人不用通知，不是房東進屋不用通知。
+  const tenantNeedNot = new RegExp(`(?:${tenant})[^,]{0,8}?(?:無須|無需|不須|不需|不必|不用|毋須|毋需|無庸|毋庸|免)[^,]{0,6}?(?:通知|告知|知會)`);
+  // 「甲方無須通知乙方,得進入」：乙方是被通知的人，不是進屋的人。
+  const needNot = new RegExp(`(?:${NO_NOTICE.source})(?:(?:${landlord}|${tenant})(?![得可]))?`, "g");
   const byTenant = new RegExp(tenant);
   const byLessor = new RegExp(landlord);
   for (const raw of sentences) {
@@ -417,7 +427,7 @@ function checkEntry(sentences: string[], { landlord, tenant }: Parties): RiskFin
     let byLandlord = true; // 沒寫是誰進屋，當作房東
     for (const [i, clause] of clauses.entries()) {
       const enter = clause.match(ENTER);
-      const doer = clause.slice(0, enter?.index).replace(NO_NOTICE, "").replace(tenantAway, "");
+      const doer = clause.slice(0, enter?.index).replace(needNot, "").replace(tenantAway, "");
       const parties = [...doer.matchAll(actors)];
       // 「甲方得於乙方…進入」：得字前面那個才是進屋的人；沒有得字就看最靠近的
       const last = parties.filter((p) => /^[^,不]{0,2}(?:得|可|有權)/.test(doer.slice(p.index + p[0].length))).pop() ?? parties.pop();
@@ -427,7 +437,7 @@ function checkEntry(sentences: string[], { landlord, tenant }: Parties): RiskFin
       if (AFTER_LEASE.test(clause.slice(0, enter.index)) || (i > 0 && AFTER_LEASE.test(near[0]))) continue;
       if (COMMON_AREA.test(clause.slice((enter.index ?? 0) + enter[0].length))) continue;
       if (isUrgent(clause) || (i > 0 && isUrgent(near[0]) && !/除/.test(near[0]))) continue;
-      const calm = near.filter((c) => !isUrgent(c)).join(",");
+      const calm = near.filter((c) => !isUrgent(c) && (c === clause || !(tenantNeedNot.test(c) || tellsLandlord.test(c)))).join(",");
       const ownNotice = asksFirst(clause);
       // 「…隨時進入屋內查看,乙方應配合,但甲方應於三日前通知乙方」：通知寫在更後面。承租人通知房東的不算
       const noticed = ownNotice || notices[i - 1] || lastNotice > i;
@@ -443,7 +453,8 @@ export function checkLeaseText(text: string, find: FindNumbers): RiskFinding[] {
   if (!/租|房東|房客|押金|戶籍/.test(text)) return [];
   // 房屋買賣「買方於交屋前不得遷入戶籍」不是租約。
   if (/買方|賣方|買受人|出賣人|買賣(?:契約|合約)/.test(text) && !/承租|出租人|房東|房客|租賃(?:契約|合約)/.test(text)) return [];
-  const sentences = text.split(/[。;!?\r\n]+/);
+  // 貼上的合約常在逗號後換行，那還是同一句。
+  const sentences = text.replace(/([,、])\s*[\r\n]+\s*/g, "$1").split(/[。;!?\r\n]+/);
   const subject = subjectOf(text);
   const parties = partiesOf(text);
   // 店面、辦公室、土地、車位、設備：不適用住宅的公告，也不能直接說押金違法。
