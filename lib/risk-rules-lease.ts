@@ -424,6 +424,10 @@ const NOT_WITHOUT =
 function checkEntry(sentences: string[], { landlord, tenant }: Parties): RiskFinding | null {
   const actors = new RegExp(`(${landlord})|${tenant}`, "g");
   const tellsLandlord = new RegExp(`(?:通知|告知|知會)(?:${landlord})`);
+  // 「乙方須經甲方同意始得更換門鎖」要的是房東的同意，不是進屋前要乙方同意。
+  const tenantAsks = new RegExp(
+    `(?:徵得|取得|獲得?|得到|經)(?:事先|事前|書面)*(?:${landlord})[^,]{0,6}?(?:同意|許可|允許|准許)|(?:${tenant})(?:必?須|應|需|要|如|若|非|未|先|事先|事前)*(?:徵得|取得|獲得?|得到|經)(?!(?:事先|事前)*(?:${tenant}))[^,]{0,8}(?:同意|許可|允許|准許)`,
+  );
   // 「乙方可自由進出屋內且甲方亦得隨時進入」：換人做主詞就是另一句
   const nextActor = new RegExp(`,|[且並而但及](?=(?:${landlord}|${tenant})[^,不]{0,2}(?:得|可|有權))`);
   const tenantAway = new RegExp(`[於在趁]?(?:${tenant})[^,得可]{0,6}?(?:外出|不在|未在|出差|上班|出國|缺席)[^,得可]{0,4}?(?:時|期間|之際|中)`, "g");
@@ -440,7 +444,7 @@ function checkEntry(sentences: string[], { landlord, tenant }: Parties): RiskFin
     );
     const clauses = s.split(nextActor);
     // 哪幾句在講進屋前要通知。先算好，不要每遇到一次「進入」就整段重看一遍。
-    const notices = clauses.map((c, i) => asksFirst(c) && !(i > 0 && ENDS_ENTERED.test(clauses[i - 1])) && !tellsLandlord.test(c) && !isUrgent(c) && !OTHER_TOPIC.test(c));
+    const notices = clauses.map((c, i) => asksFirst(c) && !(i > 0 && ENDS_ENTERED.test(clauses[i - 1])) && !tellsLandlord.test(c) && !tenantAsks.test(c) && !isUrgent(c) && !OTHER_TOPIC.test(c));
     const lastNotice = notices.lastIndexOf(true);
     let byLandlord = true; // 沒寫是誰進屋，當作房東
     for (const [i, clause] of clauses.entries()) {
