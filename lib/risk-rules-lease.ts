@@ -381,7 +381,9 @@ const MAY_NOT_ASK = /(?:不得|不可|不能|不准|無權|禁止)[^,]{0,6}?(?:�
 const ENTERED = "(?:事後|嗣後|(?:進入|入內|進屋|入屋|入室|進出|進房|查看|察看|檢查|檢視|巡視|查訪|帶看|修繕|維修|離開)[^,前先後]{0,6}?後)";
 const TOLD_AFTER = new RegExp(`${ENTERED}[^,前先]{0,12}?(?:通知|告知|知會)`, "g");
 const ENDS_ENTERED = new RegExp(`${ENTERED}$`);
-const asksFirst = (clause: string) => NOTICE.test(clause.replace(TOLD_AFTER, "").replace(NO_NOTICE, ""));
+// 「是否事先通知由甲方自行決定」「得自行決定要不要通知」：可以不通知，不算有約定要通知。
+const OPTIONAL_NOTICE = /(?:是否|要不要|得否|有無)(?:需|須|應|要|先|事先|事前|預先|另行|再)*(?:通知|告知|知會)(?:乙方|承租人|承租方|房客)?/g;
+const asksFirst = (clause: string) => NOTICE.test(clause.replace(TOLD_AFTER, "").replace(OPTIONAL_NOTICE, "").replace(NO_NOTICE, ""));
 const EMERGENCY = /緊急|火災|漏水|危險|急迫|災害|天災|地震|不可抗力/;
 // 「進屋檢查漏水」「為防止火災」是平常的巡查，不是已經發生的緊急狀況。
 const ROUTINE = /(?:檢查|檢視|查看|察看|查驗|巡視|巡查|確認|了解|瞭解|防止|預防|避免|防範)[^,]{0,12}?(?:漏水|火災|危險)(?:[、及或與和等之的]?(?:漏水|火災|危險|情形|狀況|情況))*/g;
