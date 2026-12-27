@@ -441,9 +441,9 @@ function checkBans(sentences: string[], { landlord, tenant }: Parties): RiskFind
 
 const ENTER =
   /進入(?!訴訟|仲裁|程序|調解|強制|第|下一|[^,]{0,6}(?:階段|程序))|入內|進屋|入屋|入室|進出|進到|進房|(?:查看|察看|檢查|檢視|巡視|查訪|帶看)(?=[^,]{0,8}(?:屋|房|租賃物|租賃標的|標的物|現場)(?![^,]{0,12}(?:照片|相片|影片|影像|圖|報價|估價|單據|帳單|清單|明細|收據|發票|文件|資料|紀錄|記錄|契約|合約|權狀|謄本|證明|證書|保單|報告)))/;
-const ANY_TIME = /隨時|任意|逕行|逕自|自由(?=進)/;
+const ANY_TIME = /隨時|任何時[間候]|任意|逕行|逕自|自由(?=進)|自行(?=進|入|開門)/;
 const NO_NOTICE =
-  /(?:無須|無需|不須|不需|不必|不用|毋須|毋需|無庸|毋庸|免|未|不經|不(?=另行|再|[事先預]*[通告]))(?:另行|事先|事前|預先|先|再|經|得|徵得|取得|獲得)*(?:甲方|乙方|承租人|承租方|房客)?[之的]?(?:事先|事前|書面)*(?:通知|告知|知會|同意|許可|允許|准許|預約)/g;
+  /(?:無須|無需|不須|不需|不必|不用|毋須|毋需|無庸|毋庸|免|未|不經|不(?=另|再|[事先預]*[通告]))(?:另行?|事先|事前|預先|先|再|經|得|徵得|取得|獲得)*(?:甲方|乙方|承租人|承租方|房客)?[之的]?(?:事先|事前|書面)*(?:通知|告知|知會|同意|許可|允許|准許|預約)/g;
 const NOTICE = /通知|告知|知會|預約|約定?(?:好)?時間|徵得|(?:取得|獲得?|得到|經)[^,]{0,8}(?:同意|許可|允許|准許)|(?:同意|許可|允許)後/;
 // 「乙方不得要求事先通知」是更不用通知，不是有通知。
 // 「租金調整應於三十日前通知乙方」講的是別件事，不是進屋前要通知。
@@ -455,7 +455,9 @@ const TOLD_AFTER = new RegExp(`${ENTERED}[^,前先]{0,12}?(?:通知|告知|知�
 const ENDS_ENTERED = new RegExp(`${ENTERED}$`);
 // 「是否事先通知由甲方自行決定」「得自行決定要不要通知」：可以不通知，不算有約定要通知。
 const OPTIONAL_NOTICE = /(?:是否|要不要|得否|有無)(?:需|須|應|要|先|事先|事前|預先|另行|再)*(?:通知|告知|知會)(?:乙方|承租人|承租方|房客)?/g;
-const asksFirst = (clause: string) => NOTICE.test(clause.replace(TOLD_AFTER, "").replace(OPTIONAL_NOTICE, "").replace(NO_NOTICE, ""));
+// 「得視需要事先通知」「可事先通知乙方」：要不要通知由房東決定；「得於通知後進入」「得通知乙方並進入」則是先通知。
+const MAY_NOTIFY = /(?:(?:得|可|可以)?(?:視|依|斟酌)(?:情[況形]|狀況|需要|必要|需求|個案)+(?:得|可|再|而)?|(?<![不應須必需始方經取獲徵])(?:得|可以?)(?:自行|斟酌|考慮|選擇|儘量|盡量)?)(?:於?事先|事前|預先|先|另行)*(?:通知|告知|知會)(?![^,]{0,12}(?:後|並|始|方可|才|再))/g;
+const asksFirst = (clause: string) => NOTICE.test(clause.replace(TOLD_AFTER, "").replace(OPTIONAL_NOTICE, "").replace(MAY_NOTIFY, "").replace(NO_NOTICE, ""));
 const EMERGENCY = /緊急|火災|漏水|危險|急迫|災害|天災|地震|不可抗力/;
 // 「進屋檢查漏水」「為防止火災」是平常的巡查，不是已經發生的緊急狀況。
 const ROUTINE = /(?:檢查|檢視|查看|察看|查驗|巡視|巡查|確認|了解|瞭解|防止|預防|避免|防範)[^,]{0,12}?(?:漏水|火災|危險)(?:[、及或與和等之的]?(?:漏水|火災|危險|情形|狀況|情況))*/g;
@@ -472,6 +474,8 @@ const AFTER_LEASE = /(?:終止|屆滿|期滿|到期|解除|結束|消滅|返還|
 // 「租期屆滿乙方仍未搬離者」：沒寫「後」，也是租約結束之後。
 const OVERSTAY = /(?:終止|屆滿|期滿|到期|解除|結束)[^,前]{0,8}?(?:未|不|拒)[^,]{0,4}?(?:搬|遷|返還|歸還|騰空|點交)/;
 const COMMON_AREA = /^[^,屋房室]{0,4}(?:公共|公設|共用|社區|頂樓|樓梯|走廊|機房|庭院|停車場|大樓|大廳)(?![^,]{0,12}(?:屋|房間|套房|雅房|臥室|室內|租賃|承租|專有|住[處家宅所]))/;
+// 「甲方保證不隨時進入」「甲方同意未經乙方許可不進入」：房東承諾不進去；「同意不通知即進入」不是
+const PROMISED_NOT = /(?:承諾|保證|同意|切結)[^,]{0,16}不(?![通告知經須需必用預先事另])[^,得]{0,3}$/;
 const NOT_ALLOWED = /(?:不得|不可|不能|不應|不會|禁止)(?!.{0,12}(?:拒絕|阻|妨|異議|反對))/;
 
 const ENTRY: RiskFinding = {
@@ -521,7 +525,7 @@ function checkEntry(sentences: string[], { landlord, tenant }: Parties): RiskFin
       // 「甲方得於乙方…進入」：得字前面那個才是進屋的人；沒有得字就看最靠近的
       const last = parties.filter((p) => /^[^,不]{0,2}(?:得|可|有權)/.test(doer.slice(p.index + p[0].length))).pop() ?? parties.pop();
       if (last) byLandlord = last[1] !== undefined;
-      if (!enter || !byLandlord || NOT_ALLOWED.test(doer.slice(-40)) || /(?:不得|不可|禁止)(?![^,]{0,4}(?:拒絕|阻|妨|異議|反對))[^,]{0,4}$/.test(doer)) continue;
+      if (!enter || !byLandlord || NOT_ALLOWED.test(doer.slice(-40)) || PROMISED_NOT.test(doer.slice(-40)) || /(?:不得|不可|禁止)(?![^,]{0,4}(?:拒絕|阻|妨|異議|反對))[^,]{0,4}$/.test(doer)) continue;
       const near = clauses.slice(Math.max(0, i - 1), i + 2);
       if (AFTER_LEASE.test(clause.slice(0, enter.index)) || (i > 0 && (AFTER_LEASE.test(near[0]) || OVERSTAY.test(near[0])))) continue;
       if (COMMON_AREA.test(clause.slice((enter.index ?? 0) + enter[0].length))) continue;
@@ -530,7 +534,9 @@ function checkEntry(sentences: string[], { landlord, tenant }: Parties): RiskFin
       const ownNotice = asksFirst(clause);
       // 「…隨時進入屋內查看,乙方應配合,但甲方應於三日前通知乙方」：通知寫在更後面。承租人通知房東的不算
       const noticed = ownNotice || notices[i - 1] || lastNotice > i;
-      const noNotice = calm.search(NO_NOTICE) >= 0 || MAY_NOT_ASK.test(calm);
+      // 「經乙方同意後甲方得進入,無須另行通知」：每次都要先同意，只是不用再通知一次。「同意後得隨時進入」不算
+      const agreed = !ANY_TIME.test(clause) && [i - 1, i, i + 1].some((k) => notices[k] && /同意|許可|允許|准許/.test(clauses[k].replace(NO_NOTICE, "")));
+      const noNotice = !agreed && (calm.search(NO_NOTICE) >= 0 || MAY_NOT_ASK.test(calm));
       if (noNotice || (ANY_TIME.test(clause) && !noticed)) return { ...ENTRY };
     }
   }

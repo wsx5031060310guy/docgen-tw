@@ -650,3 +650,24 @@ it("「不允許」和「不同意」一樣是禁止", () => {
   expect(ids("住宅租賃契約。甲方不允許乙方遷入戶籍。")).toContain(HOUSEHOLD);
   expect(ids("住宅租賃契約。甲方不得不允許乙方遷入戶籍。")).not.toContain(HOUSEHOLD);
 });
+
+it("要不要通知由房東決定，等於不用先通知", () => {
+  for (const text of ["甲方得隨時進入屋內，但得視需要事先通知乙方。", "甲方得隨時進入屋內，並可事先通知乙方。", "甲方得隨時進入房屋，必要時得通知乙方。"])
+    expect(ids("住宅租賃契約。" + text), text).toContain(ENTRY);
+  for (const text of ["甲方得於三日前通知乙方後進入屋內。", "甲方得隨時進入屋內，但應事先通知乙方。", "甲方得通知乙方並約定時間後進入屋內。", "甲方須視情況於前一日通知乙方後始得進入屋內。"])
+    expect(ids("住宅租賃契約。" + text), text).not.toContain(ENTRY);
+});
+
+it("每次都要承租人同意，只是不用再通知一次：不算隨時進屋", () => {
+  for (const text of ["經乙方同意後甲方得進入屋內，無須另行通知。", "甲方經乙方同意後得進入屋內，無須再行通知。"])
+    expect(ids("住宅租賃契約。" + text), text).not.toContain(ENTRY);
+  for (const text of ["經乙方同意後甲方得隨時進入屋內，無須另行通知。", "甲方得進入屋內，無須經乙方同意。"])
+    expect(ids("住宅租賃契約。" + text), text).toContain(ENTRY);
+});
+
+it("任何時間、不另通知、自行進入都算；房東承諾不進去不算", () => {
+  for (const text of ["甲方得於任何時間進入屋內。", "甲方入內檢查，不另通知。", "乙方外出時，甲方得自行進入屋內。", "甲方同意不通知即進入屋內。"])
+    expect(ids("住宅租賃契約。" + text), text).toContain(ENTRY);
+  for (const text of ["甲方同意未經乙方許可不進入屋內。", "甲方保證不隨時進入乙方承租之房間。", "甲方應於三日前通知乙方，乙方不在時甲方得自行進入屋內修繕。"])
+    expect(ids("住宅租賃契約。" + text), text).not.toContain(ENTRY);
+});
