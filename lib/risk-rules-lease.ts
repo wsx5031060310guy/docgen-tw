@@ -142,10 +142,13 @@ function sameDeposit(raw: string): boolean {
 }
 
 const CURRENCY = /(?:新[臺台]幣|NT\$?|\$)[:為]?$/;
+const NOT_AMOUNT = /(?:帳[號戶]|銀行|郵局|分行|代[碼號]|電話|手機|統編|編號|字號|證號|卡號|票號|號碼)[^元圓,]{0,14}$/;
 function isMoney(s: string, h: NumberHit): boolean {
   const after = s.slice(h.end, h.end + 2);
   if (/^[元圓]/.test(after)) return true;
   if (/^[年月日號個%倍坪.\/-]/.test(after)) return false;
+  // 「押金匯入帳號123456789012」：帳號、電話、統編不是金額。沒寫「元」又上億的數字也不是。
+  if (h.value >= 1e8 || NOT_AMOUNT.test(s.slice(Math.max(0, h.start - 24), h.start))) return false;
   return CURRENCY.test(s.slice(Math.max(0, h.start - 5), h.start)) || (h.value >= 1000 && /^(?:整|[,、()]|$)/.test(after));
 }
 
@@ -299,7 +302,7 @@ const BAN = "(不得|不可|不能|不准|不許|無權|禁止|嚴禁|勿|不同
 // 「不得拒絕承租人遷入戶籍」「不得轉租但得遷入戶籍」 are no ban on the tenant's right.
 // 「不得轉租且得申請租金補貼」：「且得」「並可」後面是准許，前面的禁止管不到。
 const ALLOWED_NEXT = "[且並而亦也](?:[甲乙]方|[承出]租[人方]|房[東客])?[仍亦也均皆]?(?:得|可|有權)";
-const GAP = `(?:(?!拒絕|禁止|限制|阻|妨|干涉|反對|刁難|異議|要求|不得|未能|無法|但|應|${ALLOWED_NEXT})[^,]){0,30}?`;
+const GAP = `(?:(?!取消|註銷|撤銷|撤回|塗銷|廢止|拒絕|禁止|限制|阻|妨|干涉|反對|刁難|異議|要求|不得|未能|無法|但|應|${ALLOWED_NEXT})[^,]){0,30}?`;
 const RENT_PAID = "(?:租金(?!所得|收入)|房租|租賃費用|租賃支出|租屋支出|租屋費用)";
 // 次數要有上限：BAN 重複很多次時，每次都往後掃到句尾會很慢。
 const OTHER_MONEY = "(?:(?!租金(?!所得|收入)|房租|租賃|租屋|租約|契約|合約)[^,]){0,30}?(?:押金|保證金|押租金|管理費|水電|電費|水費|瓦斯|網路費|修繕費|裝潢|傢俱|家具|仲介費|違約金|清潔費|停車)(?:(?!租金(?!所得|收入)|房租|租賃費|租賃支|租屋)[^,]){0,30}?(?:報稅|抵稅|節稅|扣除額)";
@@ -473,6 +476,10 @@ const WHEN_URGENT = /如|若|倘|遇|於|因|為|發生|情[況形]|狀況|之�
 const AFTER_LEASE = /(?:終止|屆滿|期滿|到期|解除|結束|消滅|返還|歸還|遷出|遷離|搬離|搬遷|退租|交還|(?:乙方|承租人|房客)[^,前甲出]{0,8}點交)[^,前]{0,10}?(?:後|時|之日起|日起)/;
 // 「租期屆滿乙方仍未搬離者」：沒寫「後」，也是租約結束之後。
 const OVERSTAY = /(?:終止|屆滿|期滿|到期|解除|結束)[^,前]{0,8}?(?:未|不|拒)[^,]{0,4}?(?:搬|遷|返還|歸還|騰空|點交)/;
+// 「得隨時進入,但僅限租約終止後」：條件寫在後面。
+const ONLY_AFTER_LEASE = new RegExp(`(?:僅|只|限)[^,前]{0,8}?${AFTER_LEASE.source}`);
+// 「租賃期間及租約終止後均得隨時進入」：租期內也可以。
+const BOTH_TERMS = /(?:租賃?期[間內中]|存續期間)(?:內|中)?[及或與和、]/;
 const COMMON_AREA = /^[^,屋房室]{0,4}(?:公共|公設|共用|社區|頂樓|樓梯|走廊|機房|庭院|停車場|大樓|大廳)(?![^,]{0,12}(?:屋|房間|套房|雅房|臥室|室內|租賃|承租|專有|住[處家宅所]))/;
 // 「甲方保證不隨時進入」「甲方同意未經乙方許可不進入」：房東承諾不進去；「同意不通知即進入」不是
 const PROMISED_NOT = /(?:承諾|保證|同意|切結)[^,]{0,16}不(?![通告知經須需必用預先事另])[^,得]{0,3}$/;
@@ -529,7 +536,8 @@ function checkEntry(sentences: string[], { landlord, tenant }: Parties): RiskFin
       if (last) byLandlord = last[1] !== undefined;
       if (!enter || !byLandlord || NOT_ALLOWED.test(doer.slice(-40)) || PROMISED_NOT.test(doer.slice(-40)) || NOT_ALLOWED_NEAR.test(doer)) continue;
       const near = clauses.slice(Math.max(0, i - 1), i + 2);
-      if (AFTER_LEASE.test(clause.slice(0, enter.index)) || (i > 0 && (AFTER_LEASE.test(near[0]) || OVERSTAY.test(near[0])))) continue;
+      if ((AFTER_LEASE.test(clause.slice(0, enter.index)) && !BOTH_TERMS.test(clause.slice(0, enter.index))) || (i > 0 && (AFTER_LEASE.test(near[0]) || OVERSTAY.test(near[0])))) continue;
+      if (ONLY_AFTER_LEASE.test(`${clause.slice(enter.index)},${clauses[i + 1] ?? ""}`)) continue;
       if (COMMON_AREA.test(clause.slice((enter.index ?? 0) + enter[0].length))) continue;
       if (isUrgent(clause) || (i > 0 && isUrgent(near[0]) && WHEN_URGENT.test(near[0]) && !/除/.test(near[0]))) continue;
       const calm = near.filter((c) => !isUrgent(c) && (c === clause || !(tenantNeedNot.test(c) || tellsLandlord.test(c)))).join(",");

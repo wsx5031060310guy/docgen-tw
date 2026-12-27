@@ -678,3 +678,22 @@ it("房東「無權」「不准」「並無…之權利」進屋：是保護承�
   for (const text of ["乙方無權拒絕甲方隨時進入屋內。", "乙方不許妨礙甲方隨時進入屋內。", "甲方有權隨時進入屋內。", "甲方無須通知即得進入屋內。", "屋內無人時甲方得隨時進入。"])
     expect(ids("住宅租賃契約。" + text), text).toContain(ENTRY);
 });
+
+it("帳號、電話、統編不是押金金額", () => {
+  const rent = "住宅租賃契約。每月租金15000元。押金30000元。";
+  for (const text of ["押金匯入帳號123456789012。", "押金請匯至台灣銀行004帳號012345678901。", "押金匯入甲方帳戶(700)00012345678901。", "押金收據編號20270101。", "押金問題請電話0912345678。", "押金匯款代碼812。"])
+    expect(ids(rent + text), text).not.toContain(OVER);
+  expect(ids("住宅租賃契約。每月租金15000元。押金60000元匯入帳號123456789012。")).toContain(OVER);
+  expect(ids("住宅租賃契約。每月租金15000元。押金60000。")).toContain(OVER);
+});
+
+it("只限租約結束後才能進屋、不准取消已辦的戶籍登記：都不提醒", () => {
+  for (const text of ["甲方得隨時進入屋內，但僅限租約終止後。", "甲方得隨時進入屋內，惟以限於乙方遷出後為準。", "乙方不得取消戶籍登記。", "甲方不得撤銷乙方之戶籍登記。"]) {
+    expect(ids("住宅租賃契約。" + text), text).not.toContain(ENTRY);
+    expect(ids("住宅租賃契約。" + text), text).not.toContain(HOUSEHOLD);
+  }
+  expect(ids("住宅租賃契約。甲方得隨時進入屋內，僅限租約終止前。")).toContain(ENTRY);
+  expect(ids("住宅租賃契約。乙方不得辦理戶籍登記。")).toContain(HOUSEHOLD);
+  expect(ids("住宅租賃契約。甲方於租賃期間及租約終止後均得隨時進入屋內。")).toContain(ENTRY);
+  expect(ids("住宅租賃契約。甲方於租賃期間屆滿後得隨時進入屋內。")).not.toContain(ENTRY);
+});
