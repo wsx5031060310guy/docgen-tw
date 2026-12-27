@@ -28,6 +28,8 @@ const LAW_NAMES = /租賃住宅(?:市場發展及管理條例|服務業)/g;
 // 「不得供營業使用」「不得遷入戶籍」 do not tell what the place is for.
 const NEGATED = /(?:不得|不可|不能|禁止|不供|不作|非供|非作|非屬)[^,。;\n]*/g;
 const SIDE_MENTION = /(?:附|含|及|與|和|、|贈|另)[^,。;、\n]{0,6}車位|(?:至|到|管理|[甲乙]方[之的]?)辦公室/g;
+// 「出租人辦公室地址」是當事人的聯絡處，不是租的東西。
+const PARTY_OFFICE = /(?:[甲乙]方|[出承]租[人方]|房[東客])(?:(?!租|將|有)[^,。;\n]){0,8}?(?:辦公[室處]所?|營業所)[之的]?(?:地址|住址|電話|傳真|聯絡|:)/g;
 const LIVING = /住宅|住家|居住(?!地)|自住|套房|雅房|公寓|宿舍|民宅|租來住/;
 // 「房東」「戶籍」在車位、設備租約裡也會出現，不能證明另外租了房子。
 const ROOM = /房屋|房間|屋內|租屋/;
@@ -47,7 +49,7 @@ const NOT_BUILDING = new RegExp(
 );
 
 function subjectOf(text: string): Subject {
-  const s = text.replace(LAW_NAMES, "").replace(SIDE_MENTION, "");
+  const s = text.replace(LAW_NAMES, "").replace(PARTY_OFFICE, "").replace(SIDE_MENTION, "");
   const stated = s.replace(NEGATED, "");
   const living = LIVING.test(stated);
   const house = HOUSE.test(s);
@@ -162,8 +164,8 @@ interface StatedDeposit {
 
 // 「雙方同意免收押金 60000 元」：沒有收這筆押金。
 const WAIVED = /(?:免(?:除|收|付|繳|予|再|另)*(?:收取|支付|繳[付納]|交付|給付)?|(?:不|未)(?:另|再|需|須|予)*(?:收取?|支付|繳[付納]|交付|給付)|無(?:須|需)(?:收取|支付|繳[付納]|交付|給付)?)(?:乙方|承租人|房客)?[之的]?(?:任何|原|全部|全額)?$/;
-// 「押金以三個月租金為上限」「不超過…三個月以內」說的是上限，不是這次收多少。
-const CEILING_AFTER = /^(?:個半?月|倍|[元圓]整?)[^,\d]{0,8}?(?:上限|為限|以下|以內|之內|內)/;
+// 「押金以三個月租金為上限」「不超過…三個月以內」說的是上限，不是這次收多少；「60,000 元應於七日內繳付」說的是期限，不是上限。
+const CEILING_AFTER = /^(?:個半?月|倍|[元圓]整?)[^,\d日天週周於]{0,8}?(?:上限|為限|以下|以內|之內|內)/;
 
 // 「押金由 60,000 元調降為 30,000 元」：後面那個才是現在的押金。
 const REVISED = /^(?:[元圓]整?|個半?月半?(?:份)?(?:租金|房租)?),?(?:現|今|嗣|後|經|雙方|合意|同意|協議|約定)*(?:調[降整升高漲]?|降|減|改|變更|修[正改])[低少]?(?:為|至|成|到)/;
@@ -287,7 +289,7 @@ addBan(
   [
     `${BAN}${GAP}(?:申請|請領|申領|領取|申辦|辦理)[^,]{0,15}?${SUBSIDY}`,
     `${BAN}${GAP}${SUBSIDY}之?(?:申請|請領)`,
-    `${SUBSIDY},?(?:乙方|承租人|房客)?(?:均|亦|也|皆)?${BAN}(?:申請|請領|申領|領取|申辦)`,
+    `${SUBSIDY},?(?<who>[甲乙]方|承租[人方]|房[東客]|出租[人方])?(?:均|亦|也|皆)?${BAN}(?:申請|請領|申領|領取|申辦)`,
   ],
 );
 addBan(
@@ -298,7 +300,7 @@ addBan(
     `${BAN}(?!${OTHER_MONEY})${GAP}(?:報稅|抵稅|節稅|扣除額)`,
     `${BAN}${GAP}(?:申報|列報)[^,]{0,10}?${RENT_PAID}`,
     `${BAN}${GAP}${RENT_PAID}[^,]{0,12}?(?:申報|列報|所得稅|綜所稅)`,
-    `${RENT_PAID}(?:支出)?,?(?:乙方|承租人|房客)?(?:均|亦|也|皆)?${BAN}[^,]{0,8}?(?:申報|列報|報稅|抵稅|扣除額)`,
+    `${RENT_PAID}(?:支出)?,?(?<who>[甲乙]方|承租[人方]|房[東客]|出租[人方])?(?:均|亦|也|皆)?${BAN}[^,]{0,8}?(?:申報|列報|報稅|抵稅|扣除額)`,
   ],
 );
 addBan(
@@ -308,7 +310,7 @@ addBan(
     `${BAN}${GAP}(?:遷入|遷移|遷|設立|設定|設|辦理|登記|申請|申辦|入)[^,出]{0,10}?${HOUSEHOLD}`,
     `${BAN}${GAP}${HOUSEHOLD}[^,出]{0,8}?(?:遷入|遷移|遷至|遷進|設|登記)`,
     `${BAN}${GAP}(?:設籍|入籍)`,
-    `${HOUSEHOLD},?(?:乙方|承租人|房客)?(?:均|亦|也|皆)?${BAN}(?:遷入|遷移|遷至|設|登記)`,
+    `${HOUSEHOLD},?(?<who>[甲乙]方|承租[人方]|房[東客]|出租[人方])?(?:均|亦|也|皆)?${BAN}(?:遷入|遷移|遷至|設|登記)`,
   ],
 );
 
@@ -355,6 +357,7 @@ function isBan(s: string, m: RegExpMatchArray, landlordOnly: RegExp): boolean {
   if (/(?:不得|不可|不能|不應|禁止)[^,]{0,20}(?:記載|約定|要求|限制|規定|使|令)[^,]{0,10}$/.test(before)) return false;
   // 「出租人不得申請…」 binds the landlord.
   if (/^(?:不得|不可|不能|無權)(?!(?:允許|同意|容許|准許|許可|答應|讓|供|配合|協助))/.test(m[0]) && landlordOnly.test(before)) return false;
+  if (m.groups?.who && landlordOnly.test(m.groups.who) && /不得|不可|不能|無權/.test(m[0])) return false;
   // 「乙方並未放棄申請租金補貼之權利」是保住權利。
   if (/^(?:同意)?(?:放棄|拋棄)/.test(m[0]) && /(?:未|沒有?|非|不|無須|不必)[^,]{0,8}$/.test(before)) return false;
   // 「不得持偽造收據報稅」「不得重複申請」只禁止造假；「不得因承租人申請補貼而調漲租金」是保護承租人。
@@ -421,6 +424,8 @@ const NOT_WITHOUT =
 function checkEntry(sentences: string[], { landlord, tenant }: Parties): RiskFinding | null {
   const actors = new RegExp(`(${landlord})|${tenant}`, "g");
   const tellsLandlord = new RegExp(`(?:通知|告知|知會)(?:${landlord})`);
+  // 「乙方可自由進出屋內且甲方亦得隨時進入」：換人做主詞就是另一句
+  const nextActor = new RegExp(`,|[且並而但及](?=(?:${landlord}|${tenant})[^,不]{0,2}(?:得|可|有權))`);
   const tenantAway = new RegExp(`[於在趁]?(?:${tenant})[^,得可]{0,6}?(?:外出|不在|未在|出差|上班|出國|缺席)[^,得可]{0,4}?(?:時|期間|之際|中)`, "g");
   // 「乙方無須通知甲方」是承租人不用通知，不是房東進屋不用通知。
   const tenantNeedNot = new RegExp(`(?:${tenant})[^,]{0,8}?(?:無須|無需|不須|不需|不必|不用|毋須|毋需|無庸|毋庸|免)[^,]{0,6}?(?:通知|告知|知會)`);
@@ -433,7 +438,7 @@ function checkEntry(sentences: string[], { landlord, tenant }: Parties): RiskFin
     const s = raw.replace(NOT_WITHOUT, (all, asked: string, doer: string, refuse?: string) =>
       byLessor.test(asked) || byTenant.test(doer) !== Boolean(refuse) ? all : "應經同意",
     );
-    const clauses = s.split(",");
+    const clauses = s.split(nextActor);
     // 哪幾句在講進屋前要通知。先算好，不要每遇到一次「進入」就整段重看一遍。
     const notices = clauses.map((c, i) => asksFirst(c) && !(i > 0 && ENDS_ENTERED.test(clauses[i - 1])) && !tellsLandlord.test(c) && !isUrgent(c) && !OTHER_TOPIC.test(c));
     const lastNotice = notices.lastIndexOf(true);
