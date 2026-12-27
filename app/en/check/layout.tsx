@@ -1,5 +1,6 @@
 import type { Metadata } from "next";
 import type { ReactNode } from "react";
+import { SHARE_IMAGES } from "@/lib/share-image";
 
 const title = "Quick contract risk check · DocGen TW";
 const description =
@@ -14,6 +15,7 @@ export const metadata: Metadata = {
     languages: { "zh-Hant": "/check", en: "/en/check" },
   },
   openGraph: {
+    ...SHARE_IMAGES.en,
     title,
     description,
     url: "/en/check",
