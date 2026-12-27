@@ -4,6 +4,7 @@ import type { ChangeEvent } from "react";
 import { Icon } from "./Icon";
 import type { Template, Values } from "@/lib/templates";
 import { hasPastDateHint, pastDateHint } from "@/lib/past-date-hint";
+import { hasPaymentPercentHint, paymentPercentTotal } from "@/lib/contract-number-check";
 import { DEFAULT_LOCALE, type Locale } from "@/lib/i18n/dict";
 import { contractNewStrings } from "@/lib/i18n/pages/contract-new";
 import { getEnglishTemplateField, getEnglishTemplateGroup, getEnglishTemplateOption } from "@/lib/i18n/template-fields-en";
@@ -39,7 +40,10 @@ export function ContractFormFields({
               const errorId = `${inputId}-error`;
               const error = errors[field.id];
               const hintId = `${inputId}-hint`;
-              const hint = pastDateHint(field.id, values[field.id], locale);
+              const paymentTotal = paymentPercentTotal(template.id, field.id, values[field.id]);
+              const hint = paymentTotal === undefined
+                ? pastDateHint(field.id, values[field.id], locale)
+                : `${t.paymentTotalBefore}${paymentTotal}${t.paymentTotalAfter}`;
               const sharedProps = {
                 id: inputId,
                 value: values[field.id] || "",
@@ -89,7 +93,7 @@ export function ContractFormFields({
                     </span>
                   )}
                   {/* 容器先放著，提醒出現時螢幕報讀器才會唸；沒有提醒時不佔版面。 */}
-                  {hasPastDateHint(field.id) && (
+                  {(hasPastDateHint(field.id) || hasPaymentPercentHint(template.id, field.id)) && (
                     <span
                       className={hint ? "field-help" : "dg-visually-hidden"}
                       style={hint ? { color: "var(--state-warning-ink)" } : undefined}
