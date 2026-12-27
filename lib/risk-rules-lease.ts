@@ -112,7 +112,7 @@ export function ruleLeaseDeposit({ templateId, values }: RiskCheckInput): RiskFi
   return depositFinding(subjectOf(String(values.address ?? "").normalize("NFKC")), deposit / rent, { deposit, rent });
 }
 
-const DEPOSIT = /押租保證金|押租金|租賃保證金|履約保證金|押金|押租|保證金|擔保金/g;
+const DEPOSIT = /押租保證金|押租金|租賃保證金|履約保證金|押金|押租|(?:保證金|擔保金)(?!額)/g;
 // 鑰匙、門禁卡、寵物等另外收的小額押金；「返還押金」說的是退多少。
 const NOT_THE_DEPOSIT = /(?:鑰匙|磁扣|磁卡|門禁卡?|遙控器|寵物|裝[潢修]|水電|電費|清潔|設備|傢俱|家具|退還?|返還|歸還|沒收|扣除|抵充|原)[之的]?$/;
 const REACH = 40;
@@ -347,6 +347,8 @@ function partiesOf(text: string): Parties {
 const ABUSE_ONLY = /虛設|偽造|變造|虛偽|虛假|不實|造假|重複|重覆|冒名|冒用|詐|浮報|虛報|溢報|超額|逾越/;
 // 「不得洩漏承租人申請租金補貼之個人資料」「不得將戶籍登記資料提供他人」是保密，不是不准申請、不准遷入。
 const CONFIDENTIAL = /洩[漏露]|外洩|外流|透露|揭露|公開|散[布佈播]|(?:資料|資訊|文件|紀錄|記錄)[^,]{0,8}(?:提供|交付|轉交|告知|利用|使用|蒐集)/;
+// 「不得申請租金補貼且不得公開本契約」：後面是另一條義務，不能拿來解釋前面的禁令。
+const NEXT_DUTY = /[,;]|[且並而及或亦]?(?:不得|不可|不能|不應|應|須|禁止)/;
 const RETALIATE = /^[^,]{0,8},?(?:而|就|即|逕|任意|要求|請求|主張)*(?:調|漲|加|增|提高|終止|解除|解約|拒|減|限制|收回|驅)/;
 const THIRD_PARTY =
   /(?:他人|第三人|第三者|別人|其他人|親友|外人|[非未][^,]{1,8}?[人者])(?:[之的]?(?:戶籍|戶口|名義)|遷|設籍|設戶籍|入籍|寄籍|申請|申報|報稅)/;
@@ -365,7 +367,7 @@ function isBan(s: string, m: RegExpMatchArray, landlordOnly: RegExp, tenant: Reg
   const start = m.index ?? 0;
   const before = s.slice(Math.max(0, start - 30), start).split(",").pop() ?? "";
   const after = s.slice(start + m[0].length, start + m[0].length + 20);
-  if (onlyAfterLease(s, start, m[0]) || CONFIDENTIAL.test(m[0] + after.split(",")[0])) return false;
+  if (onlyAfterLease(s, start, m[0]) || CONFIDENTIAL.test(m[0] + after.split(NEXT_DUTY)[0])) return false;
   // 「出租人不得禁止承租人…」「出租人不得約定承租人不得…」
   if (/(?:不得|不可|不能|不應|不會|未|無)[^,]{0,6}$/.test(before) && /^(?:禁止|不同意|不予同意)/.test(m[0])) return false;
   if (/(?:不得|不可|不能|不應|禁止)[^,]{0,20}(?:記載|約定|要求|限制|規定|使|令)[^,]{0,10}$/.test(before)) return false;
@@ -395,7 +397,7 @@ function checkBans(sentences: string[], { landlord, tenant }: Parties): RiskFind
 // ----- 房東隨時進屋、不必通知 -----
 
 const ENTER =
-  /進入(?!訴訟|仲裁|程序|調解|強制|第|下一|[^,]{0,6}(?:階段|程序))|入內|進屋|入屋|入室|進出|進到|進房|(?:查看|察看|檢查|檢視|巡視|查訪|帶看)(?=[^,]{0,8}(?:屋|房|租賃物|租賃標的|標的物|現場))/;
+  /進入(?!訴訟|仲裁|程序|調解|強制|第|下一|[^,]{0,6}(?:階段|程序))|入內|進屋|入屋|入室|進出|進到|進房|(?:查看|察看|檢查|檢視|巡視|查訪|帶看)(?=[^,]{0,8}(?:屋|房|租賃物|租賃標的|標的物|現場)(?![^,]{0,12}(?:照片|相片|影片|影像|圖|報價|估價|單據|帳單|清單|明細|收據|發票|文件|資料|紀錄|記錄|契約|合約|權狀|謄本|證明|證書|保單|報告)))/;
 const ANY_TIME = /隨時|任意|逕行|逕自|自由(?=進)/;
 const NO_NOTICE =
   /(?:無須|無需|不須|不需|不必|不用|毋須|毋需|無庸|毋庸|免|未|不經|不(?=另行|再|[事先預]*[通告]))(?:另行|事先|事前|預先|先|再|經|得|徵得|取得|獲得)*(?:甲方|乙方|承租人|承租方|房客)?[之的]?(?:事先|事前|書面)*(?:通知|告知|知會|同意|許可|允許|准許|預約)/g;
