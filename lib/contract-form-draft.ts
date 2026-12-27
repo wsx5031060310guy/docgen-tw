@@ -1,5 +1,6 @@
 // 建立合約表單的暫存：只放在這個分頁的 sessionStorage，關掉分頁就清除（內容有證號、地址、薪資）。
 // 簽名、簽署連結、合約編號、草稿連結的識別碼一律不存。
+import { todayMinguo } from "@/lib/numberToChinese";
 import { TEMPLATES, getTemplate, type Template, type Values } from "@/lib/templates";
 
 const STORAGE_KEY = "docgen:contract-form";
@@ -55,6 +56,16 @@ function filledValues(template: Template, raw: unknown): Values {
 
 /** 預設值打底再蓋上填過的內容，不在表單上的記號與今天的簽約日因此都在。 */
 const fullValues = (template: Template, raw: unknown): Values => ({ ...template.defaults, ...filledValues(template, raw) });
+
+/**
+ * 範本預設的簽約日是載入程式那天，頁面開過午夜就過期。預覽、風險檢查、送出前用這個換成 now 的台灣日期；
+ * 跟預設不同的照原樣。結果不可以寫回表單，否則會被當成使用者改過的簽約日存進分頁。
+ */
+export function withCurrentSignDate(template: Template, values: Values, now: Date): Values {
+  const signDate = values.sign_date;
+  if (signDate?.trim() && signDate !== template.defaults.sign_date) return values;
+  return { ...values, sign_date: todayMinguo(now) };
+}
 
 export function newForm(templateId: string, entries: Entries = {}): FormState {
   const template = templateOf(templateId);

@@ -13,10 +13,11 @@ import { ContractFormFields, type ContractFieldGroups } from "@/components/Contr
 import { ContractComplete } from "@/components/ContractComplete";
 import { AiContractBox } from "@/components/AiContractBox";
 import {
-  applyPrefill, clearSavedForm, hasLink, newForm, openForm, readFormUrl, readSavedForm, saveForm, selectTemplate,
+  applyPrefill, clearSavedForm, hasLink, newForm, openForm, readFormUrl, readSavedForm, saveForm, selectTemplate, withCurrentSignDate,
   type FormState,
 } from "@/lib/contract-form-draft";
 import { byParty, creatorPartyOf, withCreatorParty } from "@/lib/contract-party";
+import { todayMinguo } from "@/lib/numberToChinese";
 import { TEMPLATES, getTemplate, type Values } from "@/lib/templates";
 import { DEFAULT_LOCALE, type Locale } from "@/lib/i18n/dict";
 import { pathForLocale } from "@/lib/i18n/locale-shared";
@@ -25,6 +26,24 @@ import { TEMPLATE_CATALOG_EN } from "@/lib/i18n/template-catalog-en";
 import { getEnglishTemplateField } from "@/lib/i18n/template-fields-en";
 
 const subscribeNever = () => () => {};
+
+// 頁面開著跨過台灣午夜時要換日期：每分鐘與頁面重新看得到時檢查，同一天回傳同一個物件就不會重畫。
+let lastNow = new Date(0);
+const readNow = () => {
+  const now = new Date();
+  if (todayMinguo(now) !== todayMinguo(lastNow)) lastNow = now;
+  return lastNow;
+};
+const subscribeNow = (check: () => void) => {
+  const timer = setInterval(check, 60_000);
+  document.addEventListener("visibilitychange", check);
+  return () => {
+    clearInterval(timer);
+    document.removeEventListener("visibilitychange", check);
+  };
+};
+// 伺服器先畫的日期可能是別天，所以留空格，瀏覽器接手後才填。
+const BLANK_SIGN_DATE = "中華民國 　 年 　 月 　 日";
 
 function NewInner({ locale, onRestart }: { locale: Locale; onRestart: () => void }) {
   const t = contractNewStrings[locale];
@@ -51,6 +70,8 @@ function NewInner({ locale, onRestart }: { locale: Locale; onRestart: () => void
   const [submitting, setSubmitting] = useState(false);
   const [submitErr, setSubmitErr] = useState<string | null>(null);
   const [contractId, setContractId] = useState<string | null>(null);
+  // 建立完成頁要顯示送出的那一份，之後跨日也不變。
+  const [submittedValues, setSubmittedValues] = useState<Values | null>(null);
   const [recipientUrl, setRecipientUrl] = useState<string | null>(null);
   const [signingToken, setSigningToken] = useState<string | null>(null);
   const [sourceDraft, setSourceDraft] = useState<{ id: string; token: string } | null>(null);
@@ -90,6 +111,13 @@ function NewInner({ locale, onRestart }: { locale: Locale; onRestart: () => void
       setSourceDraft({ id: draftParam, token: draftTokenParam });
     }
   }
+
+  // 只給預覽與風險檢查用；values 維持原樣，暫存才不會多存一個過期的簽約日。
+  const now = useSyncExternalStore(subscribeNow, readNow, () => null);
+  const shownValues = useMemo<Values>(
+    () => (now ? withCurrentSignDate(tpl, values, now) : { ...values, sign_date: BLANK_SIGN_DATE }),
+    [tpl, values, now],
+  );
 
   const form = useMemo<FormState>(() => ({ templateId: tpl.id, values, ...stash }), [tpl.id, values, stash]);
   const latestForm = useRef(form);
@@ -274,13 +302,14 @@ function NewInner({ locale, onRestart }: { locale: Locale; onRestart: () => void
   async function submitToAPI() {
     setSubmitting(true);
     setSubmitErr(null);
+    const sentValues = withCurrentSignDate(tpl, values, new Date());
     try {
       const res = await fetch("/api/contracts", {
         method: "POST",
         headers: { "content-type": "application/json" },
         body: JSON.stringify({
           templateId: tpl.id,
-          values,
+          values: sentValues,
           partyASignature: creatorSignature,
           recipientName,
           ...(sourceDraft ? { draftId: sourceDraft.id, draftToken: sourceDraft.token } : {}),
@@ -293,6 +322,7 @@ function NewInner({ locale, onRestart }: { locale: Locale; onRestart: () => void
       if (!res.ok) throw new Error(locale === "en" ? englishSubmitError(json.error, res.status) : json.error || t.submitFailed);
       created.current = true;
       clearSavedForm();
+      setSubmittedValues(sentValues);
       setContractId(json.id);
       setRecipientUrl(json.recipientSignUrl || null);
       setSigningToken(json.signingToken || null);
@@ -429,7 +459,7 @@ function NewInner({ locale, onRestart }: { locale: Locale; onRestart: () => void
                 <h2 className="dg-eyebrow" id="contract-risk-heading">
                   {t.riskHeading}
                 </h2>
-                <RiskCheckPanel templateId={tpl.id} values={values} context={locale === "en" ? TEMPLATE_CATALOG_EN[tpl.id]?.name ?? tpl.name : tpl.name} headingLevel={3} locale={locale} />
+                <RiskCheckPanel templateId={tpl.id} values={shownValues} context={locale === "en" ? TEMPLATE_CATALOG_EN[tpl.id]?.name ?? tpl.name : tpl.name} headingLevel={3} locale={locale} />
               </section>
             )}
 
@@ -537,22 +567,22 @@ function NewInner({ locale, onRestart }: { locale: Locale; onRestart: () => void
               <div className="dg-newcontract-preview__meta">
                 <span className="chip chip-zinc">
                   <Icon name="fileText" size={11} />
-                  {tpl.clauses(values).length}{t.clauseCount}
+                  {tpl.clauses(shownValues).length}{t.clauseCount}
                 </span>
                 <span className="chip chip-zinc">
                   <Icon name="scale" size={11} />
-                  {[...new Set(tpl.clauses(values).flatMap((c) => c.ref))].length}{t.lawCount}
+                  {[...new Set(tpl.clauses(shownValues).flatMap((c) => c.ref))].length}{t.lawCount}
                 </span>
               </div>
             </div>
-            <ContractPreview template={tpl} values={values} sigA={signature.a} sigB={signature.b} locale={locale} />
+            <ContractPreview template={tpl} values={shownValues} sigA={signature.a} sigB={signature.b} locale={locale} />
           </div>
         </div>
       ) : (
         <ContractComplete
           locale={locale}
           template={tpl}
-          values={values}
+          values={submittedValues ?? shownValues}
           sigA={creatorSignature}
           contractId={contractId}
           recipientUrl={recipientUrl}
