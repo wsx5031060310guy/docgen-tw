@@ -30,7 +30,15 @@ const NEGATED = /(?:不得|不可|不能|禁止|不供|不作|非供|非作|非�
 const SIDE_MENTION = /(?:附|含|及|與|和|、|贈|另)[^,。;、\n]{0,6}車位|(?:至|到|管理|[甲乙]方[之的]?)辦公室/g;
 const LIVING = /住宅|住家|居住(?!地)|自住|套房|雅房|公寓|宿舍|民宅|租來住/;
 const HOUSE = /房屋|房東|房客|房間|屋內|租屋|戶籍(?!地)|租金補貼/;
-const BUSINESS = /店[面鋪舖]|商店|辦公|廠房|工廠|倉庫|攤位|商場|專櫃|營業場所|商業(?!銀行|同業|本票|登記)|商用|營業用|供營業|營業使用|作為?營業/;
+const BUSINESS_WORDS = "店[面鋪舖]|商店|辦公|廠房|工廠|倉庫|攤位|商場|專櫃|營業場所|商業(?!銀行|同業|本票|登記)|商用|營業用|供營業|營業使用|作為?營業";
+const BUSINESS = new RegExp(BUSINESS_WORDS);
+const BUSINESS_FLOOR = new RegExp(`樓[之的]?(?:${BUSINESS_WORDS})`);
+// 要在講租的是什麼、租來做什麼才算；「附近有便利商店」「位於商店街」只是環境。
+const NEARBY = "附近|旁|鄰|近|對面|樓下|樓上|隔壁|位於|周[邊圍]|距|有";
+const BUSINESS_USE = new RegExp(
+  `(?:出租|承租|租用|租賃標的|租賃物|標的|房屋|用途|供|作為?|做為?|充作|當作?|限)(?:(?!${NEARBY})[^,。;\\n]){0,15}?(?:${BUSINESS_WORDS})`
+  + `|(?:${BUSINESS_WORDS})(?:(?!${NEARBY})[^,。;\\n]){0,8}?(?:租賃|出租|承租|租用|租約|租予|租給|使用|用途|之用)`,
+);
 const THING = "(?:土地|農地|基地|空地|車位|停車[位場]|設備|機[器具台臺]|器材|車輛|汽車|機車)";
 const NOT_BUILDING = new RegExp(
   `${THING}(?:之|的)?(?:租賃|出租|承租|租用|租約)|(?:(?:出租|承租|租用)(?![人方])|(?:租賃標的|租賃物|標的物)[^,。;\\n]{0,6}[為係:])[^,。;\\n]{0,12}${THING}(?!上)`,
@@ -41,11 +49,12 @@ function subjectOf(text: string): Subject {
   const stated = s.replace(NEGATED, "");
   const living = LIVING.test(stated);
   const house = HOUSE.test(s);
-  const business = BUSINESS.test(stated);
   const thing = NOT_BUILDING.test(stated);
-  if (business) return living ? "unknown" : "other";
+  if (BUSINESS_USE.test(stated)) return living ? "unknown" : "other";
   if (thing) return living || house ? "unknown" : "other";
-  return living || house ? "home" : "unknown";
+  // 「一樓店面、二樓住家」：兩種都有，或只是樓下有店，看不出來。
+  if (living || house) return BUSINESS_FLOOR.test(stated) ? "unknown" : "home";
+  return BUSINESS.test(stated) ? "other" : "unknown";
 }
 
 // ----- 押金超過二個月租金 -----
@@ -105,13 +114,14 @@ const NOT_THE_DEPOSIT = /(?:鑰匙|磁扣|磁卡|門禁卡?|遙控器|寵物|裝
 const REACH = 40;
 
 // 「個月」後面接這些字，說的是期限或別的錢，不是押金幾個月。
-const MONTHS = /^個(半)?月(?:份)?(?!以?[內前後]|之[內前後]|[起時]|為[限期上]|以[下上]|[之的]?(?:薪|工資|報酬|貨款|管理費|利息|電費|通知|期)|(?:租金|房租)?(?:調整|調[降為]|改|降|減)|(?:無息)?[返退]還)/;
+const MONTHS = /^個(半)?月(?:份)?(?!以?[內前後]|之[內前後]|[起時]|為[限期上]|以[下上]|[之的]?(?:薪|工資|報酬|貨款|管理費|利息|電費|通知|期)|分期|[繳付]|(?:租金|房租)?(?:調整|調[降為]|改|降|減)|(?:無息)?[返退]還)/;
 const TIMES_RENT = /^倍(?!以?[內下]|為限)/;
 const CAP = /(?<!應)(?:超過|逾|高於|大於)|上限|最高|至多/;
 const OTHER_TALK = /租期|租賃期|期[間限]|屆滿|期滿|退|還|歸|終止|通知|提前|遲|欠|違約|扣|罰|沒收|抵|搬|解約|每日|分期|保留|保管|無息|免|費|利息|[定訂]金|第.期|[及與和]|美[金元]|人民幣|日[圓幣]|港[幣元]/;
 // 逗號後面還在講同一筆押金：「押金,雙方約定為四個月」「押金,乙方應於簽約時一次付清 60,000 元」。
+// (?=(…))\1 讓每個詞只有一種切法：「共計」「給付」「NT$」拆開也符合，重複很多次時會算到當機。
 const SAME_DEPOSIT =
-  /^(?:雙方|約定|同意|[甲乙]方|承租人|出租人|房東|房客|應|須|需|於|在|簽約|簽訂|本約|本契約|之?同時|當[日天]|時|一次|交付|給付|繳付|支付|付清|繳[納交清]|預?付|收取|共計?|合計|計|為|即|相當於|等於|以|新[臺台]幣|NT\$?|\$|金額|現金|給|向|[:()])*$/;
+  /^(?:(?=(雙方|約定|同意|[甲乙]方|承租人|出租人|房東|房客|應|須|需|於|在|簽約|簽訂|本約|本契約|之?同時|當[日天]|時|一次|交付|給付|繳付|支付|付清|繳[納交清]|預?付|收取|共計?|合計|計|為|即|相當於|等於|以|新[臺台]幣|NT\$?|\$|金額|現金|給|向|[:()]))\1)*$/;
 const CONNECTS = /^整?[,(]*(?:即|相當於|等於|等同|約當|約為|合計|共計?|為|=)*$/;
 
 function sameDeposit(gap: string): boolean {
@@ -147,6 +157,7 @@ function depositAt(s: string, start: number, end: number, next: number, find: Fi
     const gap = slice.slice(0, h.start);
     const after = s.slice(end + h.end, end + h.end + 12);
     const month = after.match(MONTHS);
+    if (month && /分[成為作]?$/.test(gap)) continue; // 「押金分三個月繳清」說的是分幾次付
     if (month || (TIMES_RENT.test(after) && /租/.test(gap + after))) {
       // 「押金 60,000 元（即四個月租金）」可以；「押金 30,000 元,租期四個月」不行。
       const parts = gap.split(/[元圓]/);
@@ -264,14 +275,18 @@ addBan(
 );
 
 // 甲方通常是房東；寫明「承租人（以下簡稱甲方）」或「甲方（承租人）」時才反過來。
-const TENANT_IS_A = /(?:承租人|承租方|房客)[^乙。;\n]{0,25}甲方|甲方[(:]?(?:即|為)?(?:承租|房客)/;
+// 「承租人應向甲方繳納租金」只是提到甲方，不是在定義身分。
+const isPartyA = (role: string, verb: string) =>
+  new RegExp(`(?:${role})(?:[(「:]*(?:即|為)?|[^乙。;\\n]{0,25}(?:簡稱|稱為?|即|為)[(「:]*|[^乙。;,\\n]{0,25}\\()甲方|甲方[(:]?(?:即|為)?(?:${verb})`);
+const TENANT_IS_A = isPartyA("承租人|承租方|房客", "承租|房客");
+const LANDLORD_IS_A = isPartyA("出租人|出租方|房東", "出租|房東");
 
 interface Parties {
   landlord: string;
   tenant: string;
 }
 function partiesOf(text: string): Parties {
-  const [a, b] = TENANT_IS_A.test(text) && !/(?:出租人|出租方|房東)[^乙。;\n]{0,25}甲方|甲方[(:]?(?:即|為)?(?:出租|房東)/.test(text) ? ["乙方", "甲方"] : ["甲方", "乙方"];
+  const [a, b] = TENANT_IS_A.test(text) && !LANDLORD_IS_A.test(text) ? ["乙方", "甲方"] : ["甲方", "乙方"];
   return { landlord: `出租人|出租方|房東|${a}`, tenant: `承租人|承租方|房客|${b}` };
 }
 
@@ -304,6 +319,9 @@ const NO_NOTICE =
   /(?:無須|無需|不須|不需|不必|不用|毋須|毋需|無庸|毋庸|免|未|不經|不(?=另行|再|[事先預]*[通告]))(?:另行|事先|事前|預先|先|再|經|得|徵得|取得)*(?:甲方|乙方|承租人|承租方|房客)?[之的]?(?:事先|事前|書面)*(?:通知|告知|知會|同意|預約)/g;
 const NOTICE = /通知|告知|知會|預約|約定?(?:好)?時間|徵得|取得[^,]{0,8}同意|經[^,]{0,8}同意|同意後/;
 const EMERGENCY = /緊急|火災|漏水|危險|急迫|災害|天災|地震|不可抗力/;
+// 「進屋檢查漏水」「為防止火災」是平常的巡查，不是已經發生的緊急狀況。
+const ROUTINE = /(?:檢查|檢視|查看|察看|查驗|巡視|巡查|確認|了解|瞭解|防止|預防|避免|防範)[^,]{0,12}?(?:漏水|火災|危險)(?:[、及或與和等之的]?(?:漏水|火災|危險|情形|狀況|情況))*/g;
+const isUrgent = (clause: string) => EMERGENCY.test(clause.replace(ROUTINE, ""));
 const NOT_ALLOWED = /(?:不得|不可|不能|不應|不會|禁止)(?!.{0,12}(?:拒絕|阻|妨|異議|反對))/;
 
 const ENTRY: RiskFinding = {
@@ -329,8 +347,8 @@ function checkEntry(sentences: string[], { landlord, tenant }: Parties): RiskFin
       if (last) byLandlord = last[1] !== undefined;
       if (!enter || !byLandlord || NOT_ALLOWED.test(doer.slice(-40)) || /(?:不得|不可|禁止)[^,]{0,4}$/.test(doer)) continue;
       const near = clauses.slice(Math.max(0, i - 1), i + 2);
-      if (EMERGENCY.test(clause) || (i > 0 && EMERGENCY.test(near[0]) && !/除/.test(near[0]))) continue;
-      const calm = near.filter((c) => !EMERGENCY.test(c)).join(",");
+      if (isUrgent(clause) || (i > 0 && isUrgent(near[0]) && !/除/.test(near[0]))) continue;
+      const calm = near.filter((c) => !isUrgent(c)).join(",");
       const noNotice = calm.search(NO_NOTICE) >= 0;
       if (noNotice || (ANY_TIME.test(clause) && !NOTICE.test(calm))) return { ...ENTRY };
     }
