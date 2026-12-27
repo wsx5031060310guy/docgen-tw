@@ -152,6 +152,9 @@ const WAIVED = /(?:免(?:除|收|付|繳|予|再|另)*(?:收取|支付|繳[付�
 // 「押金以三個月租金為上限」「不超過…三個月以內」說的是上限，不是這次收多少。
 const CEILING_AFTER = /^(?:個半?月|倍)[^,\d]{0,8}?(?:上限|為限|以下|以內|之內|內)/;
 
+// 「押金由 60,000 元調降為 30,000 元」：後面那個才是現在的押金。
+const REVISED = /^(?:[元圓]整?|個半?月(?:份)?(?:租金|房租)?),?(?:現|今|嗣|後|經|雙方|合意|同意|協議|約定)*(?:調[降整升高漲]?|降|減|改|變更|修[正改])[低少]?(?:為|至|成|到)/;
+
 function depositAt(s: string, start: number, end: number, next: number, find: FindNumbers): StatedDeposit | null {
   const before = s.slice(Math.max(0, start - 30), start);
   if (NOT_THE_DEPOSIT.test(before) || WAIVED.test(before)) return null;
@@ -162,9 +165,9 @@ function depositAt(s: string, start: number, end: number, next: number, find: Fi
     if (h.start > REACH) break;
     const gap = slice.slice(ceilingEnd, h.start).replace(/^,(?=.)/, ceilingEnd ? "" : ",");
     const after = s.slice(end + h.end, end + h.end + 16);
-    const ceiling = after.match(CEILING_AFTER);
+    const ceiling = after.match(CEILING_AFTER) ?? after.match(REVISED);
     if (ceiling) {
-      ceilingEnd = h.end + ceiling[0].length; // 上限後面才是實收：「…為上限,本次收取 30000 元」
+      ceilingEnd = h.end + ceiling[0].length; // 上限、調整前的金額後面才是實收：「…為上限,本次收取 30000 元」
       continue;
     }
     const month = after.match(MONTHS);
@@ -302,6 +305,7 @@ function partiesOf(text: string): Parties {
 }
 
 const ABUSE_ONLY = /虛設|偽造|變造|虛偽|虛假|不實|造假|重複|重覆|冒名|冒用|詐|浮報|虛報|溢報|超額|逾越/;
+const RETALIATE = /^[^,]{0,8},?(?:而|就|即|逕|任意|要求|請求|主張)*(?:調|漲|加|增|提高|終止|解除|解約|拒|減|限制|收回|驅)/;
 const THIRD_PARTY =
   /(?:他人|第三人|第三者|別人|其他人|親友|外人|[非未][^,]{1,8}?[人者])(?:[之的]?(?:戶籍|戶口|名義)|遷|設籍|設戶籍|入籍|寄籍|申請|申報|報稅)/;
 
@@ -315,7 +319,8 @@ function isBan(s: string, m: RegExpMatchArray, landlordOnly: RegExp): boolean {
   // 「出租人不得申請…」 binds the landlord.
   if (/^(?:不得|不可|不能)/.test(m[0]) && landlordOnly.test(before)) return false;
   // 「不得持偽造收據報稅」「不得重複申請」只禁止造假；「不得因承租人申請補貼而調漲租金」是保護承租人。
-  if (ABUSE_ONLY.test(m[0]) || /^(?:不得|不可|不能|不准)(?:因|藉|以[^,]{0,20}為由)/.test(m[0])) return false;
+  // 「不得以本租約為由申請租金補貼」後面沒有接漲租、終止，禁止的就是申請本身。
+  if (ABUSE_ONLY.test(m[0]) || (/^(?:不得|不可|不能|不准)(?:因|藉|以)/.test(m[0]) && RETALIATE.test(after))) return false;
   // 「不得將未實際居住者之戶籍遷入」「不得以他人名義申請」限制的是別人，不是承租人自己。
   if (THIRD_PARTY.test(m[0].replace(/非(?:承租人|承租方|乙方|房客|本人)/g, "他人")) && !/(?:自己|本人|承租人|承租方|乙方|房客)[^,]{0,3}(?:或|及|與|和|、)/.test(m[0])) return false;
   // 「禁止遷入戶籍之約定無效」「不得以未申請租金補貼為由」
@@ -360,6 +365,7 @@ const ENTRY: RiskFinding = {
 
 function checkEntry(sentences: string[], { landlord, tenant }: Parties): RiskFinding | null {
   const actors = new RegExp(`(${landlord})|${tenant}`, "g");
+  const tellsLandlord = new RegExp(`(?:通知|告知|知會)(?:${landlord})`);
   const tenantAway = new RegExp(`[於在趁]?(?:${tenant})[^,得可]{0,6}?(?:外出|不在|未在|出差|上班|出國|缺席)[^,得可]{0,4}?(?:時|期間|之際|中)`, "g");
   for (const s of sentences) {
     if (!ENTER.test(s)) continue;
@@ -378,8 +384,10 @@ function checkEntry(sentences: string[], { landlord, tenant }: Parties): RiskFin
       if (COMMON_AREA.test(clause.slice((enter.index ?? 0) + enter[0].length))) continue;
       if (isUrgent(clause) || (i > 0 && isUrgent(near[0]) && !/除/.test(near[0]))) continue;
       const calm = near.filter((c) => !isUrgent(c)).join(",");
+      // 「…隨時進入屋內查看,乙方應配合,但甲方應於三日前通知乙方」：通知寫在更後面。承租人通知房東的不算
+      const noticeLater = clauses.slice(i + 2).some((c) => NOTICE.test(c.replace(NO_NOTICE, "")) && !tellsLandlord.test(c) && !isUrgent(c));
       const noNotice = calm.search(NO_NOTICE) >= 0 || MAY_NOT_ASK.test(calm);
-      if (noNotice || (ANY_TIME.test(clause) && !NOTICE.test(calm))) return { ...ENTRY };
+      if (noNotice || (ANY_TIME.test(clause) && !NOTICE.test(calm) && !noticeLater)) return { ...ENTRY };
     }
   }
   return null;
