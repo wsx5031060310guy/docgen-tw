@@ -233,7 +233,7 @@ function checkDeposit(sentences: string[], subject: Subject, find: FindNumbers):
 
 // ----- 禁止承租人報稅、遷戶籍、申請租金補貼 -----
 
-const BAN = "(不得|不可|不能|不准|不許|禁止|嚴禁|勿|不同意|不予同意|放棄|拋棄|(?:同意|承諾|保證|切結)(?:絕|均|皆)?不)";
+const BAN = "(不得|不可|不能|不准|不許|無權|禁止|嚴禁|勿|不同意|不予同意|放棄|拋棄|(?:同意|承諾|保證|切結)(?:絕|均|皆)?不)";
 // 「不得拒絕承租人遷入戶籍」「不得轉租但得遷入戶籍」 are no ban on the tenant's right.
 const GAP = "(?:(?!拒絕|禁止|限制|阻|妨|干涉|反對|刁難|異議|要求|不得|未能|無法|但|應)[^,]){0,30}?";
 const RENT_PAID = "(?:租金(?!所得|收入)|房租|租賃費用|租賃支出|租屋支出|租屋費用)";
@@ -317,7 +317,9 @@ function isBan(s: string, m: RegExpMatchArray, landlordOnly: RegExp): boolean {
   if (/(?:不得|不可|不能|不應|不會|未|無)[^,]{0,6}$/.test(before) && /^(?:禁止|不同意|不予同意)/.test(m[0])) return false;
   if (/(?:不得|不可|不能|不應|禁止)[^,]{0,20}(?:記載|約定|要求|限制|規定|使|令)[^,]{0,10}$/.test(before)) return false;
   // 「出租人不得申請…」 binds the landlord.
-  if (/^(?:不得|不可|不能)/.test(m[0]) && landlordOnly.test(before)) return false;
+  if (/^(?:不得|不可|不能|無權)(?!(?:允許|同意|容許|准許|許可|答應|讓|供|配合|協助))/.test(m[0]) && landlordOnly.test(before)) return false;
+  // 「乙方並未放棄申請租金補貼之權利」是保住權利。
+  if (/^(?:同意)?(?:放棄|拋棄)/.test(m[0]) && /(?:未|沒有?|非|不|無須|不必)[^,]{0,8}$/.test(before)) return false;
   // 「不得持偽造收據報稅」「不得重複申請」只禁止造假；「不得因承租人申請補貼而調漲租金」是保護承租人。
   // 「不得以本租約為由申請租金補貼」後面沒有接漲租、終止，禁止的就是申請本身。
   if (ABUSE_ONLY.test(m[0]) || (/^(?:不得|不可|不能|不准)(?:因|藉|以)/.test(m[0]) && RETALIATE.test(after))) return false;
@@ -343,6 +345,8 @@ const NO_NOTICE =
   /(?:無須|無需|不須|不需|不必|不用|毋須|毋需|無庸|毋庸|免|未|不經|不(?=另行|再|[事先預]*[通告]))(?:另行|事先|事前|預先|先|再|經|得|徵得|取得)*(?:甲方|乙方|承租人|承租方|房客)?[之的]?(?:事先|事前|書面)*(?:通知|告知|知會|同意|預約)/g;
 const NOTICE = /通知|告知|知會|預約|約定?(?:好)?時間|徵得|取得[^,]{0,8}同意|經[^,]{0,8}同意|同意後/;
 // 「乙方不得要求事先通知」是更不用通知，不是有通知。
+// 「租金調整應於三十日前通知乙方」講的是別件事，不是進屋前要通知。
+const OTHER_TOPIC = /租金|房租|押金|擔保|費|續[約租]|終止|解[約除]|退租|搬|遷|轉租|出售|出賣|讓與|帳[號戶]|違約|漲|調整|改建|保險/;
 const MAY_NOT_ASK = /(?:不得|不可|不能|不准|無權|禁止)[^,]{0,6}?(?:要求|請求|主張)[^,]{0,10}?(?:通知|告知|知會|同意|預約|約定?時間)/;
 const EMERGENCY = /緊急|火災|漏水|危險|急迫|災害|天災|地震|不可抗力/;
 // 「進屋檢查漏水」「為防止火災」是平常的巡查，不是已經發生的緊急狀況。
@@ -350,7 +354,7 @@ const ROUTINE = /(?:檢查|檢視|查看|察看|查驗|巡視|巡查|確認|了�
 const isUrgent = (clause: string) => EMERGENCY.test(clause.replace(ROUTINE, ""));
 // 租約結束、房子還了以後才進去，不是租期中。「屆滿前」還在租期內。
 const AFTER_LEASE = /(?:終止|屆滿|期滿|到期|解除|結束|消滅|返還|歸還|遷出|遷離|搬離|搬遷|點交|退租)[^,前]{0,10}?(?:後|時|之日起|日起)/;
-const COMMON_AREA = /^[^,屋房室]{0,4}(?:公共|公設|共用|社區|頂樓|樓梯|走廊|機房|庭院|停車場|大樓|大廳)/;
+const COMMON_AREA = /^[^,屋房室]{0,4}(?:公共|公設|共用|社區|頂樓|樓梯|走廊|機房|庭院|停車場|大樓|大廳)(?![^,]{0,12}(?:屋|房間|套房|雅房|臥室|室內|租賃|承租|專有|住[處家宅所]))/;
 const NOT_ALLOWED = /(?:不得|不可|不能|不應|不會|禁止)(?!.{0,12}(?:拒絕|阻|妨|異議|反對))/;
 
 const ENTRY: RiskFinding = {
@@ -384,10 +388,11 @@ function checkEntry(sentences: string[], { landlord, tenant }: Parties): RiskFin
       if (COMMON_AREA.test(clause.slice((enter.index ?? 0) + enter[0].length))) continue;
       if (isUrgent(clause) || (i > 0 && isUrgent(near[0]) && !/除/.test(near[0]))) continue;
       const calm = near.filter((c) => !isUrgent(c)).join(",");
+      const ownNotice = NOTICE.test(clause.replace(NO_NOTICE, ""));
       // 「…隨時進入屋內查看,乙方應配合,但甲方應於三日前通知乙方」：通知寫在更後面。承租人通知房東的不算
-      const noticeLater = clauses.slice(i + 2).some((c) => NOTICE.test(c.replace(NO_NOTICE, "")) && !tellsLandlord.test(c) && !isUrgent(c));
+      const noticed = ownNotice || clauses.some((c, k) => k !== i && k >= i - 1 && NOTICE.test(c.replace(NO_NOTICE, "")) && !tellsLandlord.test(c) && !isUrgent(c) && !OTHER_TOPIC.test(c));
       const noNotice = calm.search(NO_NOTICE) >= 0 || MAY_NOT_ASK.test(calm);
-      if (noNotice || (ANY_TIME.test(clause) && !NOTICE.test(calm) && !noticeLater)) return { ...ENTRY };
+      if (noNotice || (ANY_TIME.test(clause) && !noticed)) return { ...ENTRY };
     }
   }
   return null;
