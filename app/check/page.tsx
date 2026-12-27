@@ -92,7 +92,7 @@ export default function CheckPage() {
           <p className="dg-body dg-check-lead">
             DocGen TW 規則式檢查：年息超過民法 §205 上限 / 違約金過高 / 永久保密 /
             單方終止 / 全面拋棄請求權 / 外國管轄 / 缺管轄條款 / 缺違約金 / 缺簽署方式…
-            等 15 條台灣法律常見高風險寫法。<strong>免費、免註冊；沒有勾選分享時，我們不保存你貼的合約</strong>。
+            等台灣法律常見高風險寫法。<strong>免費、免註冊；沒有勾選分享時，我們不保存你貼的合約</strong>。
           </p>
         </header>
 

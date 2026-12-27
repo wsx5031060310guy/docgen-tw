@@ -133,7 +133,7 @@ export default async function SharedCheckPage({ params }: { params: Promise<{ id
         <section className="dg-page-shell dg-check-shell dg-shared-check-section">
           <div className="card dg-card-body dg-shared-check-cta">
             <h2 className="dg-subsection-title">想自己跑一份？</h2>
-            <p className="dg-text-secondary">DocGen TW 規則式檢查涵蓋 15 條台灣常見高風險寫法，免費、免註冊。</p>
+            <p className="dg-text-secondary">DocGen TW 規則式檢查涵蓋台灣常見的高風險寫法，免費、免註冊。</p>
             <div className="dg-actions">
               <Link href="/check" className="btn btn-primary btn-sm"><Icon name="shieldCheck" size={12} />開始檢查</Link>
               <Link href="/" className="btn btn-soft btn-sm"><Icon name="fileText" size={12} />使用範本建立合約</Link>
