@@ -3,6 +3,7 @@ import crypto from "node:crypto";
 import { buildContractDocument, SALE_365_MARK } from "@/lib/templates";
 import { persistSignaturePng } from "@/lib/services/signing_service";
 import { createContract } from "@/lib/contract-store";
+import { checkContractNumbers, type NumberErrorCode } from "@/lib/contract-number-check";
 import { creatorNameOf, normalizeCreatorParty } from "@/lib/contract-party";
 import { resolveBearer } from "@/lib/api-keys";
 import { getBillingStatus, incrementUsage } from "@/lib/billing";
@@ -11,6 +12,14 @@ import { parseMilestonesFromValues } from "@/lib/milestone-parser";
 import { prisma } from "@/lib/prisma";
 
 export const runtime = "nodejs";
+
+const NUMBER_ERROR: Record<NumberErrorCode, string> = {
+  positive: "must be greater than 0",
+  negative: "must not be negative",
+  minMonth: "must be at least 1",
+  dayOfMonth: "must be an integer from 1 to 31",
+  plainNumber: "must be a plain number, e.g. 100000",
+};
 
 // Public API: POST /api/v1/contracts
 // Headers: Authorization: Bearer dk_<key>
@@ -72,6 +81,10 @@ export async function POST(req: Request) {
   const normalized = normalizeCreatorParty(templateId, rawValues);
   if (!normalized) {
     return NextResponse.json({ error: 'values.creator_party must be "a" or "b"' }, { status: 400 });
+  }
+  const [numberError] = Object.entries(checkContractNumbers(templateId, normalized));
+  if (numberError) {
+    return NextResponse.json({ error: `values.${numberError[0]} ${NUMBER_ERROR[numberError[1]]}` }, { status: 400 });
   }
   // API callers don't send template defaults, so mark new sale contracts here (current Civil Code §365 wording).
   const values = templateId === "sale" ? { ...normalized, ...SALE_365_MARK } : normalized;
