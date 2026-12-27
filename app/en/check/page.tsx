@@ -67,7 +67,7 @@ export default function CheckEn() {
             {t(L, "check.headline_post")}
           </h1>
           <p className="dg-body dg-check-lead">
-            DocGen TW runs <strong>15 keyword and heuristic rules</strong> for Taiwan law, including the Civil Code §205 interest cap,
+            DocGen TW runs <strong>keyword and heuristic rules</strong> for Taiwan law, including the Civil Code §205 interest cap,
             excessive penalties, unlimited confidentiality, unilateral termination, foreign jurisdiction, and missing venue clauses.
             <strong> Free, no signup, and contents are not stored.</strong>
           </p>

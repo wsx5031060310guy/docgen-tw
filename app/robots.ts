@@ -7,7 +7,8 @@ export default function robots(): MetadataRoute.Robots {
       {
         userAgent: "*",
         allow: ["/", "/templates/", "/disclaimer", "/contracts/new", "/check", "/en"],
-        disallow: ["/admin", "/api/", "/cases/", "/contracts/[0-9a-z]*"],
+        // robots.txt has no character classes. The longer "/contracts/new" rule wins over "/contracts/".
+        disallow: ["/admin", "/api/", "/cases/", "/contracts/"],
       },
     ],
     sitemap: `${base}/sitemap.xml`,

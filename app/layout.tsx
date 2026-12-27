@@ -36,7 +36,8 @@ export const metadata: Metadata = {
   openGraph: {
     title: "DocGen TW · 台灣法律合約自動產生 + 電子簽署",
     description: "10 種範本（承攬 / NDA / 借貸 / 委任 / 勞動 / 租賃 / 買賣 / 催款 / 存證 / 自訂），每條款附中華民國法條依據。",
-    url: SITE_URL,
+    // Resolved against the current path, so pages that inherit this point to themselves.
+    url: "./",
     siteName: "DocGen TW",
     locale: "zh_TW",
   },
