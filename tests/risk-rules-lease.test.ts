@@ -789,3 +789,15 @@ it("須承租人同意才進屋、可自行決定要不要放棄：不提醒；�
   for (const text of ["押金為月租金15000元之四倍，合計60000元。", "押金為每月租金15,000元的3個月。"]) expect(ids(`住宅租賃契約。每月租金15000元。${text}`), text).toContain(OVER);
   expect(ids("住宅租賃契約。每月租金15000元。押金為月租金15000元之二倍，合計30000元。")).not.toContain(OVER);
 });
+
+it("租約提到買方仍要檢查、寫明再收的同名押金是兩筆、不得因申請而受不利待遇不提醒", () => {
+  const lease = "房屋租約。每月租金15000元。押金四個月。乙方不得申請租金補貼。甲方得隨時進入屋內。";
+  expect(ids(`${lease}甲方出售房屋時，買方應承受本租約。`).filter((id) => id.startsWith("lease-")).sort()).toEqual(ids(lease).filter((id) => id.startsWith("lease-")).sort());
+  expect(ids(`${lease}甲方出售房屋時，買方應承受本租約。`)).toContain(SUBSIDY);
+  expect(ids("房屋買賣契約。買方於交屋前不得遷入戶籍。本屋原有租約及押金由買方承受。").filter((id) => id.startsWith("lease-"))).toEqual([]);
+  const rent = "住宅租賃契約。每月租金15000元。";
+  expect(ids(`${rent}押金15000元，簽約時另收擔保金10000元，交屋時再收擔保金10000元，三筆均須繳納。`)).toContain(OVER);
+  expect(ids(`${rent}押金15000元，簽約時另收擔保金10000元。擔保金10000元於退租時返還。`)).not.toContain(OVER);
+  for (const text of ["乙方不得因申請租金補貼而遭受不利待遇。", "承租人不得因設籍而受差別待遇。"]) expect(leaseIds(text), text).toEqual([]);
+  expect(leaseIds("乙方不得因故申請租金補貼。")).toEqual([SUBSIDY]);
+});

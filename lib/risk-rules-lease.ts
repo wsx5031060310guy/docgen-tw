@@ -281,7 +281,9 @@ function checkDeposit(sentences: string[], subject: Subject, find: FindNumbers):
       const lead = s.slice(Math.max(0, m.index - 20), m.index).split(",").pop() ?? "";
       if (d && (months || amount) && ONE_MORE.test(lead) && !INSTEAD.test(lead)) {
         const was = more.get(m[0]) ?? { months: 0, amount: 0 };
-        more.set(m[0], { months: Math.max(was.months, d.months ?? 0), amount: Math.max(was.amount, d.amount ?? 0) });
+        // 「簽約時另收擔保金10000元,交屋時再收擔保金10000元」：同名但寫明「再收」，是兩筆。
+        const join = /再(?:另|行)?(?:應|須|需|要)?加?(?:收|付|繳|給|交|支)/.test(lead) ? (a: number, b: number) => a + b : Math.max;
+        more.set(m[0], { months: join(was.months, d.months ?? 0), amount: join(was.amount, d.amount ?? 0) });
         return;
       }
       // 「上述兩筆押金合計30000元」：這是總數，前面各筆不要再加一次。
@@ -412,7 +414,7 @@ const NOT_ELIGIBLE = /(?:未|不)(?:符合?|具備?|合於?|達)[^,]{0,10}?(?:�
 const CONFIDENTIAL = /洩[漏露]|外洩|外流|透露|揭露|公開|散[布佈播]|(?:資料|資訊|文件|紀錄|記錄)[^,]{0,8}(?:提供|交付|轉交|告知|利用|使用|蒐集)/;
 // 「不得申請租金補貼且不得公開本契約」：後面是另一條義務，不能拿來解釋前面的禁令。
 const NEXT_DUTY = /[,;]|[且並而及或亦]?(?:不得|不可|不能|不應|應|須|禁止)/;
-const RETALIATE = /^(?!,?(?:否則|違))[^,]{0,8},?(?:而|就|即|逕|任意|要求|請求|主張)*(?:調|漲|加|增|提高|終止|解除|解約|拒|減|限制|收回|驅|沒收|扣|罰|處|收取|違約金|賠償)/;
+const RETALIATE = /^(?!,?(?:否則|違))[^,]{0,8},?(?:而|就|即|逕|任意|要求|請求|主張)*(?:調|漲|加|增|提高|終止|解除|解約|拒|減|限制|收回|驅|沒收|扣|罰|處|收取|違約金|賠償|遭|受|被|有?不利|歧視|差別)/;
 const THIRD_PARTY =
   /(?:他人|第三人|第三者|別人|其他人|親友|外人|[非未][^,]{1,8}?[人者])(?:[之的]?(?:戶籍|戶口|名義)|遷|設籍|設戶籍|入籍|寄籍|申請|申報|報稅)/;
 
@@ -616,7 +618,9 @@ export function checkLeaseText(text: string, find: FindNumbers): RiskFinding[] {
   // 「員工不得將戶籍遷入公司登記地址」：勞動契約就算提到租屋補助，也不是租約。
   if (/勞動契約|聘僱|僱傭|僱用|受僱|員工|勞工/.test(text) && !/承租|出租|房東|房客|租賃|租約/.test(text)) return [];
   // 房屋買賣「買方於交屋前不得遷入戶籍」不是租約。
-  if (/買方|賣方|買受人|出賣人|買賣(?:契約|合約)/.test(text) && !/承租|出租人|房東|房客|租賃(?:契約|合約)/.test(text)) return [];
+  // 「房屋租約」裡寫「甲方出售房屋時,買方應承受本租約」還是租約；買賣契約提到原有租約則不是。
+  const sale = /買賣(?:契約|合約)/.test(text) || (/買方|賣方|買受人|出賣人/.test(text) && !/(?:房屋|住宅|套房|雅房|公寓|本)租約|月租金|押金/.test(text));
+  if (sale && !/承租|出租人|房東|房客|租賃(?:契約|合約)/.test(text)) return [];
   // 貼上的合約常在逗號後換行，那還是同一句。
   const sentences = text.replace(/([,、])\s*[\r\n]+\s*/g, "$1").split(/[。;!?\r\n]+/);
   const subject = subjectOf(text);
