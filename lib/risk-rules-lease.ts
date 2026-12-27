@@ -239,6 +239,10 @@ function findMonthlyRent(sentences: string[], find: FindNumbers): number | null 
 const ONE_MORE = /(?:另(?:外|行)?|再|加|額外|外加|並)(?:應|須|需|要)?(?:加)?(?:收|付|繳|給|交|支)[^,]{0,12}$/;
 const INSTEAD = /或|擇一|改(?:收|付|以|為)|代替|取代|抵充|不(?:另|再)|不得|無須|無需/;
 
+// 「押金原為60000元,雙方同意將押金調降為30000元」：後面那個才是現在的押金。有條件的（續約、滿一年後才調）不算，原來的仍要看。
+const NOW_REVISED = /^(?:金額|數額|總額)?(?:已|經|業經)?(?:調整|調降|調升|調高|調低|變更|修改|修正|更正|改|降|減|減少|降低)(?:為|成|至|到)/;
+const REVISED_LATER = /若|如|倘|續|滿|後|(?<!即日)起|次年|第[二三四五\d]年|得/;
+
 function checkDeposit(sentences: string[], subject: Subject, find: FindNumbers): RiskFinding | null {
   let months = 0;
   let amount = 0;
@@ -256,6 +260,7 @@ function checkDeposit(sentences: string[], subject: Subject, find: FindNumbers):
       // 「另收擔保金20000元。擔保金20000元於退租時返還」：再提到另收的那一筆，不是主押金
       const again = more.get(m[0]);
       if (d && again && (d.months ?? 0) === again.months && (d.amount ?? 0) === again.amount) return;
+      if (d && NOW_REVISED.test(s.slice(m.index + m[0].length, m.index + m[0].length + 12)) && !REVISED_LATER.test(s.slice(Math.max(0, m.index - 30), m.index))) months = amount = 0;
       months = Math.max(months, d?.months ?? 0);
       amount = Math.max(amount, d?.amount ?? 0);
     });
@@ -362,12 +367,15 @@ const THIRD_PARTY =
 // 「租約終止後不得繼續設籍」：租期中可以，結束後本來就要遷出。「租賃期間及終止後均不得」仍是禁止。
 const ENDED = /(?:終止|屆滿|期滿|到期|解除|結束|消滅|搬離|搬遷|遷出|遷離|退租)[^,前]{0,10}?(?:後|時|之日起|日起)/;
 const DURING = /期[間內]|租期|存續|自始/;
-function onlyAfterLease(s: string, start: number, ban: string): boolean {
+// 「不得於租約生效前遷入戶籍」：還沒起租，本來就不能遷。「生效前後均不得」「生效前及租賃期間」仍是禁止。
+const NOT_STARTED = /(?:生效|起租|起始|開始|點交|交屋|入住)日?之?前(?!後)/;
+function outsideLease(s: string, start: number, ban: string): boolean {
   // 「不得於租約期滿後繼續設籍」：期滿寫在禁止詞後面；「不得於租賃期間及期滿後」則租期內也禁止
-  if (ENDED.test(ban) && !/期[間內中]|存續|自始|[不無]論/.test(ban)) return true;
+  if ((ENDED.test(ban) || NOT_STARTED.test(ban)) && !/期[間內中]|存續|自始|[不無]論/.test(ban)) return true;
   const said = s.slice(Math.max(0, start - 60), start).split(",");
   const own = said.pop() ?? "";
   if (DURING.test(own)) return false;
+  if (new RegExp(`${NOT_STARTED.source},?(?:[甲乙]方|承租[人方]|房客)?(?:均|皆|亦)?$`).test(s.slice(Math.max(0, start - 60), start)) && !DURING.test(said[said.length - 1] ?? "")) return true;
   return ENDED.test(own) || new RegExp(`${ENDED.source}$`).test(said[said.length - 1] ?? "") || (/繼續|仍/.test(ban) && said.some((c) => ENDED.test(c)));
 }
 
@@ -375,7 +383,7 @@ function isBan(s: string, m: RegExpMatchArray, landlordOnly: RegExp, tenant: Reg
   const start = m.index ?? 0;
   const before = s.slice(Math.max(0, start - 30), start).split(",").pop() ?? "";
   const after = s.slice(start + m[0].length, start + m[0].length + 20);
-  if (onlyAfterLease(s, start, m[0]) || CONFIDENTIAL.test(m[0] + after.split(NEXT_DUTY)[0])) return false;
+  if (outsideLease(s, start, m[0]) || CONFIDENTIAL.test(m[0] + after.split(NEXT_DUTY)[0])) return false;
   // 「出租人不得禁止承租人…」「出租人不得約定承租人不得…」
   if (/(?:不得|不可|不能|不應|不會|未|無)[^,]{0,6}$/.test(before) && /^(?:禁止|不同意|不予同意)/.test(m[0])) return false;
   if (/(?:不得|不可|不能|不應|禁止)[^,]{0,20}(?:記載|約定|要求|限制|規定|使|令)[^,]{0,10}$/.test(before)) return false;

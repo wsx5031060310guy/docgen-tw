@@ -546,3 +546,18 @@ it("不得放棄權利是保護承租人，不是禁止；真的放棄或另有�
   expect(ids(`${lease}乙方不得放棄申請租金補貼之權利，但不得遷入戶籍。`)).toContain(HOUSEHOLD);
   expect(ids(`${lease}乙方不得申請租金補貼並放棄遷入戶籍。`)).toEqual(expect.arrayContaining([SUBSIDY, HOUSEHOLD]));
 });
+
+it("押金後來講好調降，看調降後的；有條件才調降的仍看原來的", () => {
+  const lease = "住宅租賃契約。每月租金15000元。";
+  for (const text of ["押金原為60000元，雙方同意將押金調降為30000元。", "押金四個月。經雙方協議，押金調整為二個月。", "押金60000元，自即日起押金改為30000元。"])
+    expect(ids(lease + text), text).not.toContain(OVER);
+  for (const text of ["押金60000元，若續約，押金調降為30000元。", "押金60000元，租滿一年後押金調降為30000元。", "押金原為30000元，雙方同意將押金調整為60000元。", "押金60000元。次年起押金調降為30000元。"])
+    expect(ids(lease + text), text).toContain(OVER);
+});
+
+it("起租前不得遷入戶籍不是禁止；起租後也不准的照樣提醒", () => {
+  for (const text of ["乙方不得於租約生效前遷入戶籍，生效後得自由遷入。", "租約生效前，乙方不得遷入戶籍。", "乙方於點交前不得遷入戶籍。"])
+    expect(ids("住宅租賃契約。" + text), text).not.toContain(HOUSEHOLD);
+  for (const text of ["乙方不得於租約生效前後遷入戶籍。", "租約生效前及租賃期間乙方均不得遷入戶籍。", "乙方於租約生效前已知悉不得遷入戶籍。", "乙方不得遷入戶籍，租約生效前應簽切結書。"])
+    expect(ids("住宅租賃契約。" + text), text).toContain(HOUSEHOLD);
+});
