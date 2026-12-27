@@ -118,7 +118,7 @@ describe("checkContractNumbers", () => {
     ]);
   });
 
-  it.each(["32", "0", "1.5", "月底"])("還款日「%s」不行；到期一次還清不看還款日", async (repay_day) => {
+  it.each(["32", "0", "1.5", "月底", "1萬", "2億", "31%", "5元", "NT$5", "-5", "1e1", "5日"])("還款日「%s」不行；到期一次還清不看還款日", async (repay_day) => {
     expect(await check("loan", { repay_day })).toEqual({ repay_day: "dayOfMonth" });
     expect(await check("loan", { repay_day, repay_method: "once" })).toEqual({});
   });
@@ -149,7 +149,7 @@ describe.each(APIS)("%s", (name, post, path) => {
   });
 
   it.each([
-    ["loan", { rate: "0" }], ["lease", { deposit: "0" }], ["loan", { repay_day: "31" }], ["loan", { repay_day: "" }],
+    ["loan", { rate: "0" }], ["lease", { deposit: "0" }], ["loan", { repay_day: "31" }], ["loan", { repay_day: "" }], ["loan", { repay_day: "05" }], ["loan", { repay_day: "５" }],
     ["freelance", { milestones: "簽約 30%、開發完成 40%、驗收通過 40%" }],
   ] as [string, Values][])("%s %j 可以送出", async (id, extra) => {
     expect((await send(post, path, id, valuesFor(id, extra))).status).toBe(201);
@@ -197,6 +197,8 @@ describe("付款比例提醒", () => {
     ["第一期 33.3%\n第二期 33.3%\n第三期 33.3%", "99.9"],
     ["簽約 30%（含稅）、驗收 80%（含稅）", "110"],
     ["先付 30%，驗收後再付 80%", "110"],
+    ["簽約支付 50%、驗收支付 100%", "150"],
+    ["簽約付款 100%、驗收付款 20%", "120"],
   ])("「%s」提醒 %s%%", async (text, expected) => {
     expect(await total(text)).toBe(expected);
   });
@@ -207,6 +209,7 @@ describe("付款比例提醒", () => {
     "簽約 30%、驗收 70%，營業稅 5% 外加", "簽約 30%、驗收 70%，提前付清折扣 5%", "簽約 30%、驗收 70%，遲延利息年息 5%",
     "簽約 30%、驗收 70%，違約金每日 0.1%，上限 20%", "簽約 30%、驗收 70%，逾期付款者，應另付 5%",
     "簽約 30%（其中 10% 為訂金）、驗收 70%", "簽約 30%、驗收 70%，合計 100%", "完成 50%，付 30%；完成 100%，付 70%",
+    "簽約支付 50%、完成 100%", "簽約付 50%、驗收付清 100%", "簽約付 50%、驗收累計付 100%", "簽約付 50%、尾款付 100%", "簽約付 50%、驗收付 100% 餘款",
     "進度 50% 付 30%、驗收 70%", "簽約 30-40%、驗收 60%", "簽約 30%、驗收 70% 逾期每日 0.1%", "簽約 20%、每月 10%，共 8 期",
   ])("「%s」不提醒", async (text) => {
     expect(await total(text)).toBeUndefined();

@@ -54,16 +54,16 @@ function readNumber(raw: unknown): Reading {
 function checkField(fieldId: string, raw: unknown): NumberErrorCode | undefined {
   const reading = readNumber(raw);
   if (reading === "blank") return undefined;
-  if (reading === "plainNumber") return reading;
   const rule = numberRuleOf(fieldId);
-  // 條文是「每月 N 日」，只有還款日一定要讀得出整數。
-  if (reading === "text") return rule === "dayOfMonth" ? rule : undefined;
+  // 條文是「每月 N 日」，填的字會原樣印進去：只收 1 到 31，不收「1萬」「31%」這種帶單位的。
+  if (rule === "dayOfMonth") return /^(?:0?[1-9]|[12]\d|3[01])$/.test(toHalfWidth(String(raw)).trim()) ? undefined : rule;
+  if (reading === "plainNumber") return reading;
+  if (reading === "text") return undefined;
   const { value } = reading;
   const ok = {
     positive: value > 0,
     negative: value >= 0 && !Object.is(value, -0),
     minMonth: value >= 1,
-    dayOfMonth: Number.isInteger(value) && value >= 1 && value <= 31,
   }[rule];
   return ok ? undefined : rule;
 }
@@ -95,6 +95,9 @@ const PHASE =
 // 出現這些字就分不清楚百分比是不是「總額的一期」。
 const UNCLEAR =
   /其中|包含|內含|合計|總計|共計|總共|加總|進度|完成度|達成|達到|保證金|每月|每期|各|或|[含未免]稅|稅[前後]|\d\s*[-~～至到]\s*\d+(?:\.\d+)?\s*%|\btotal\b|\beach\b|\bor\b|progress/i;
+// 「驗收支付 100%」是一期付 100%；「完成 100%」可能是進度，「付清 100%」「尾款付 100%」可能是付到全額，不算。
+const PAYS_FULL = (segment: string, at: number) =>
+  /(?:付款?|收取?|pay)[:\s]*$/i.test(segment.slice(0, at)) && !/尾款|[餘剩清足至到滿累]|balance|rest|remain|final/i.test(segment);
 // 合計不到 100% 時，沒有寫百分比的那一段可能就是剩下的款項。
 const MAYBE_REST = /餘|剩|款|付|元|百分之|成|\d|rest|remain|balance|pay/i;
 
@@ -148,10 +151,11 @@ export function paymentPercentTotal(templateId: string, fieldId: string, value: 
         || !/[\p{L}\p{N}]/u.test(before.join("") + after.join(""));
       if (!clear) return undefined;
     }
+    if (hits.some((hit) => Number(hit[1]) >= 100 && !PAYS_FULL(segment, hit.index))) return undefined;
     payments.push(...hits.map((hit) => Number(hit[1])));
   }
 
-  if (payments.length < 2 || payments.some((pct) => pct >= 100)) return undefined;
+  if (payments.length < 2) return undefined;
   const total = Number(payments.reduce((sum, pct) => sum + pct, 0).toFixed(4));
   // 不到 100% 時，加上被當成違約金等的百分比剛好 100%，多半是分類錯了，也不提醒。
   if (total === 100 || (total < 100 && (mayHaveRest || Math.abs(total + otherTotal - 100) < 1e-6))) return undefined;
