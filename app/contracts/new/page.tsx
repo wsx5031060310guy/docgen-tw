@@ -16,12 +16,13 @@ import {
   applyPrefill, clearSavedForm, hasLink, newForm, openForm, readFormUrl, readSavedForm, saveForm, selectTemplate, withCurrentSignDate,
   type FormState,
 } from "@/lib/contract-form-draft";
+import { checkContractNumbers } from "@/lib/contract-number-check";
 import { byParty, creatorPartyOf, withCreatorParty } from "@/lib/contract-party";
 import { todayMinguo } from "@/lib/numberToChinese";
 import { TEMPLATES, getTemplate, type Values } from "@/lib/templates";
 import { DEFAULT_LOCALE, type Locale } from "@/lib/i18n/dict";
 import { pathForLocale } from "@/lib/i18n/locale-shared";
-import { contractNewStrings, englishSubmitError, signaturePartyLabel } from "@/lib/i18n/pages/contract-new";
+import { contractNewStrings, englishSubmitError, numberErrorText, signaturePartyLabel } from "@/lib/i18n/pages/contract-new";
 import { TEMPLATE_CATALOG_EN } from "@/lib/i18n/template-catalog-en";
 import { getEnglishTemplateField } from "@/lib/i18n/template-fields-en";
 
@@ -271,10 +272,13 @@ function NewInner({ locale, onRestart }: { locale: Locale; onRestart: () => void
 
   const validate = () => {
     const e: Record<string, string> = {};
+    const numberErrors = checkContractNumbers(tpl.id, values);
+    // 依欄位順序放，焦點才會移到畫面上第一個有錯的欄位。
     tpl.fields.forEach((f) => {
       if (f.required && !String(values[f.id] || "").trim()) e[f.id] = t.fieldRequired;
+      else if (numberErrors[f.id]) e[f.id] = numberErrorText(numberErrors[f.id], locale);
+      else if (tpl.id === "loan" && f.id === "rate" && parseFloat(values.rate || "0") > 16) e.rate = t.rateLimit;
     });
-    if (tpl.id === "loan" && parseFloat(values.rate || "0") > 16) e.rate = t.rateLimit;
     setErrors(e);
     const firstError = Object.keys(e)[0];
     if (firstError) {
@@ -536,7 +540,8 @@ function NewInner({ locale, onRestart }: { locale: Locale; onRestart: () => void
               <div className="dg-newcontract-cta__primary">
                 {step === 2 && Object.keys(errors).length > 0 && (
                   <span className="field-error">
-                    <Icon name="alert" size={12} />{t.requiredFields}
+                    <Icon name="alert" size={12} />
+                    {Object.values(errors).every((error) => error === t.fieldRequired) ? t.requiredFields : t.fixFields}
                   </span>
                 )}
                 <button

@@ -3,6 +3,8 @@ import crypto from "node:crypto";
 import { buildContractDocument } from "@/lib/templates";
 import { persistSignaturePng } from "@/lib/services/signing_service";
 import { createContract } from "@/lib/contract-store";
+import { checkContractNumbers } from "@/lib/contract-number-check";
+import { numberSubmitError } from "@/lib/i18n/pages/contract-new";
 import { creatorNameOf, normalizeCreatorParty } from "@/lib/contract-party";
 import { parseMilestonesFromValues } from "@/lib/milestone-parser";
 import { prisma } from "@/lib/prisma";
@@ -107,6 +109,11 @@ export async function POST(req: Request) {
   const values = normalizeCreatorParty(templateId, rawValues);
   if (!values) {
     return NextResponse.json({ error: "建立者身分只能是甲方或乙方" }, { status: 400 });
+  }
+  // 要在領用草稿與查額度之前，擋下時才不會用掉草稿或次數。
+  const [numberError] = Object.entries(checkContractNumbers(templateId, values));
+  if (numberError) {
+    return NextResponse.json({ error: numberSubmitError(templateId, ...numberError) }, { status: 400 });
   }
 
   // Identity + monthly quota gate (FREE = 3 / month).

@@ -1,5 +1,7 @@
 import type { Locale } from "@/lib/i18n/dict";
-import type { Template } from "@/lib/templates";
+import { numberRuleOf, type NumberErrorCode } from "@/lib/contract-number-check";
+import { TEMPLATES, getTemplate, type Template } from "@/lib/templates";
+import { getEnglishTemplateField } from "@/lib/i18n/template-fields-en";
 
 const zh = {
   governingLanguage: "",
@@ -34,6 +36,9 @@ const zh = {
   draftUsed: "這份草稿已建立過合約，可到「我的合約」查看。",
   draftPrefill: "已帶入 LINE 機器人產生的草稿，請覆核後簽署。",
   fieldRequired: "此欄位為必填", rateLimit: "依民法 §205，年利率不得逾 16%",
+  numberPositive: "要大於 0", numberNegative: "不可以是負數", numberMinMonth: "至少要 1 個月", numberDayOfMonth: "要填 1 到 31 的整數", numberPlain: "請直接填數字，例如 100000",
+  fixFields: "請修正標示的欄位",
+  paymentTotalBefore: "付款比例加起來是 ", paymentTotalAfter: "%，請確認",
   quotaExceeded: "本月免費額度 (3 份) 已用完。請升級 Pro 方案以解鎖無限合約。",
   submitFailed: "送出失敗",
   aiPrefillBefore: "AI 已填入 ", aiPrefillAfter: " 個欄位，請逐項覆核後再簽署。", aiMissing: " 還缺：", aiMissingEnd: "。",
@@ -62,7 +67,11 @@ const en: { [K in keyof typeof zh]: string } = {
   step2Title: "Step 2 · Enter details", step2HelpBefore: "The preview updates as you type. Empty fields appear as dotted lines; ", step2HelpBold: "numbers are converted to formal Chinese numerals", step2HelpAfter: ".",
   riskHeading: "Risk Check", step3Title: "Step 3 · Sign and submit", step3Help: "Choose which party you are and sign here. The other party will receive a signing link.", iAm: "I am", step3HelpSingle: "You are sending this document on your own. It is complete once you sign, and the other party does not need to sign.", signatureLegend: "Your signature", nameMissing: "Enter a name first", signaturePending: "Not signed yet", signatureDone: "Signed. You can now select \"Sign and submit\".",
   actions: "Contract creation steps", home: "Home", previous: "Previous", requiredFields: "Complete the required fields", submitting: "Submitting…", nextDetails: "Next: Enter details", nextSign: "Next: Sign", submit: "Sign and submit", preview: "Live preview · Scroll to read the full contract", clauseCount: " clauses", lawCount: " legal references",
-  draftInvalid: "The draft link is invalid or expired. You can still fill out the form manually.", milestonePrefill: "Recipient, amount, and original due date were filled from the overdue item. Review them before submitting.", milestoneError: "Could not load details from the overdue item. You can still complete the contract manually.", draftUsed: "A contract has already been created from this draft. You can view it under My Contracts.", draftPrefill: "The draft from the LINE bot has been filled in. Review it before signing.", fieldRequired: "This field is required", rateLimit: "Under Civil Code §205, the annual interest rate cannot exceed 16%.", quotaExceeded: "You have used all 3 free contracts this month. Upgrade to Pro for unlimited contracts.", submitFailed: "Submission failed", aiPrefillBefore: "AI filled in ", aiPrefillAfter: " fields. Review each one before signing.", aiMissing: " Still missing: ", aiMissingEnd: ".",
+  draftInvalid: "The draft link is invalid or expired. You can still fill out the form manually.", milestonePrefill: "Recipient, amount, and original due date were filled from the overdue item. Review them before submitting.", milestoneError: "Could not load details from the overdue item. You can still complete the contract manually.", draftUsed: "A contract has already been created from this draft. You can view it under My Contracts.", draftPrefill: "The draft from the LINE bot has been filled in. Review it before signing.", fieldRequired: "This field is required", rateLimit: "Under Civil Code §205, the annual interest rate cannot exceed 16%.",
+  numberPositive: "Must be greater than 0", numberNegative: "Cannot be negative", numberMinMonth: "Must be at least 1 month", numberDayOfMonth: "Enter a whole number from 1 to 31", numberPlain: "Enter digits only, for example 100000",
+  fixFields: "Correct the highlighted fields",
+  paymentTotalBefore: "Payment percentages add up to ", paymentTotalAfter: "%. Please check.",
+  quotaExceeded: "You have used all 3 free contracts this month. Upgrade to Pro for unlimited contracts.", submitFailed: "Submission failed", aiPrefillBefore: "AI filled in ", aiPrefillAfter: " fields. Review each one before signing.", aiMissing: " Still missing: ", aiMissingEnd: ".",
   progress: "Progress", chooseTemplate: "Choose a contract template", legalBasis: "Legal basis for this template", required: "Required",
   riskSummaryRedBefore: "Found ", riskSummaryRedAfter: " high-risk issues. A lawyer review is strongly recommended.", riskSummaryYellowBefore: "Found ", riskSummaryYellowAfter: " cautionary issues. Adjust the terms or consult a lawyer.", riskSummaryGreen: "No rule-based red flags found. Consider a lawyer review for important transactions.",
   riskLoading: "Analyzing contract risks…", riskUnavailable: "Risk check unavailable: ", riskReloading: "Reanalyzing… Showing the previous result for now.", riskReloadFailed: "Reanalysis failed: ", riskReloadFailedEnd: ". Showing the previous result for now.", riskRed: "High risk", riskYellow: "Caution", riskGreen: "Low risk", riskTitle: "Risk check · ", riskCountRed: "High ", riskCountYellow: " · Caution ", riskDisclaimer: "This automated rules check highlights potential risks only and is not legal advice.", riskSuggestion: "Suggestion: ", riskNone: "No risks matched the rules.",
@@ -159,6 +168,29 @@ export function englishRiskFinding(f: RiskFindingCopy): { title: string; detail:
   };
 }
 
+const numberErrorKey: Record<NumberErrorCode, ContractNewStringKey> = {
+  positive: "numberPositive", negative: "numberNegative", minMonth: "numberMinMonth", dayOfMonth: "numberDayOfMonth", plainNumber: "numberPlain",
+};
+
+// 欄位下方的數字錯誤。
+export function numberErrorText(code: NumberErrorCode, locale: Locale): string {
+  return contractNewStrings[locale][numberErrorKey[code]];
+}
+
+// 網頁 API 的數字錯誤：加上欄位名稱（去掉括號裡的說明），例如「借款金額」要大於 0。
+export function numberSubmitError(templateId: string, fieldId: string, code: NumberErrorCode, locale: Locale = "zh-Hant"): string {
+  const zhLabel = getTemplate(templateId)?.fields.find((field) => field.id === fieldId)?.label ?? fieldId;
+  const label = locale === "en" ? getEnglishTemplateField(templateId, fieldId, "label", fieldId) : zhLabel;
+  const name = label.replace(/\s*[（(].*$/u, "");
+  return locale === "en" ? `${name}: ${numberErrorText(code, locale)}` : `「${name}」${numberErrorText(code, locale)}`;
+}
+
+const numberSubmitErrorEnglish: Record<string, string> = Object.fromEntries(TEMPLATES.flatMap((template) =>
+  template.fields.filter((field) => field.type === "number").flatMap((field) =>
+    ([numberRuleOf(field.id), "plainNumber"] as const).map((code) => [
+      numberSubmitError(template.id, field.id, code), numberSubmitError(template.id, field.id, code, "en"),
+    ]))));
+
 // Known error messages from POST /api/contracts (app/api/contracts/route.ts), mapped to English.
 export const contractSubmitErrorEnglish: Record<string, string> = {
   unauthorised: "Your session has expired. Refresh the page and try again.",
@@ -168,6 +200,7 @@ export const contractSubmitErrorEnglish: Record<string, string> = {
   "建立者身分只能是甲方或乙方": "Choose whether you are Party A or Party B, then try again.",
   "草稿連結無效、已過期或已使用": "The draft link is invalid, expired, or already used. You can still fill out the form manually.",
   "本月免費額度已用完": "You have used all free contracts for this month. Upgrade to Pro for unlimited contracts.",
+  ...numberSubmitErrorEnglish,
 };
 
 // buildContractDocument() throws `Unknown template: <id>`; route.ts returns the message as-is.
