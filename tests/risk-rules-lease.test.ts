@@ -625,3 +625,28 @@ it("冒房東名義、已領再領別的、遷入後不肯遷出、期滿不搬�
   expect(ids("住宅租賃契約。乙方不得以自己名義申請租金補貼。")).toContain(SUBSIDY);
   expect(ids("住宅租賃契約。乙方未遷入戶籍者，甲方得隨時進入屋內。")).toContain(ENTRY);
 });
+
+it("租金括號裡的管理費不是租金，後面的總額才是", () => {
+  for (const rent of ["每月租金（含管理費1000元）共15000元。", "每月租金含管理費1000元，共15000元。", "每月租金（含管理費）15000元。", "每月租金含管理費15000元。", "每月租金15000元（含管理費1000元）。"]) {
+    expect(ids(`住宅租賃契約。${rent}押金30000元。`), rent).not.toContain(OVER);
+    expect(ids(`住宅租賃契約。${rent}押金45000元。`), rent).toContain(OVER);
+  }
+});
+
+it("不准承租人擋房東進屋，等於房東可以進屋", () => {
+  for (const text of ["乙方不得拒絕甲方進入屋內，甲方無須事先通知。", "乙方不得阻止甲方隨時進入屋內。", "乙方不可妨礙甲方隨時進入房屋。"])
+    expect(ids("住宅租賃契約。" + text), text).toContain(ENTRY);
+  expect(ids("住宅租賃契約。甲方應於三日前通知乙方，乙方不得拒絕甲方進入屋內修繕。")).not.toContain(ENTRY);
+  expect(ids("住宅租賃契約。甲方不得隨時進入屋內。")).not.toContain(ENTRY);
+});
+
+it("「並非禁止」「不禁止」是保住承租人的權利", () => {
+  for (const text of ["本契約並非禁止乙方申請租金補貼。", "本契約不禁止乙方遷入戶籍。", "甲方並不禁止乙方申報租金支出。", "本條並非不得遷入戶籍。"])
+    expect(ids("住宅租賃契約。" + text), text).toEqual([]);
+  expect(ids("住宅租賃契約。禁止乙方申請租金補貼。")).toContain(SUBSIDY);
+});
+
+it("「不允許」和「不同意」一樣是禁止", () => {
+  expect(ids("住宅租賃契約。甲方不允許乙方遷入戶籍。")).toContain(HOUSEHOLD);
+  expect(ids("住宅租賃契約。甲方不得不允許乙方遷入戶籍。")).not.toContain(HOUSEHOLD);
+});

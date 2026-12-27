@@ -219,6 +219,9 @@ const RENT_ONLY_BEFORE = /(?<!押|[個])(?<!月)(?:租金|房租)([^元圓]{0,15
 const MONTHLY_AFTER = /^[元圓]整?(?:[,(]?(?:\/|每|按)個?月|,[^,元圓]{0,10}(?:每個?月|按月))/;
 const NOT_RENT = new RegExp(`${FOREIGN}|帳|匯|電話|手機|統編|統一編號|身分證|號碼|押|保證金|擔保|違約|罰|遲|逾|坪|年|季|費|調|漲|減|補貼|扣|%|倍|週|個月|美[金元]|人民幣|日[圓幣]|港[幣元]`, "i");
 
+const SUM_NEXT = /^[元圓]整?,?(?:一共|總共|共計?|合計|總計)/;
+const INCLUDED_FEE = /,?[內包]?含[^,()元圓]{0,20}[元圓]整?,?(?=一共|總共|共|合計|總計)/g;
+
 /** 每月租金。寫了好幾個（例如逐年調漲）就用最高的，寧可少報。讀不到回傳 null。 */
 function findMonthlyRent(sentences: string[], find: FindNumbers): number | null {
   let best: number | null = null;
@@ -227,7 +230,10 @@ function findMonthlyRent(sentences: string[], find: FindNumbers): number | null 
     for (const h of find(s)) {
       if (h.value <= (best ?? 0) || !isMoney(s, h)) continue;
       // 「每月租金15000元至20000元」：前一個金額的「元」不是斷句，範圍要看到高的那一頭。
-      const before = s.slice(Math.max(0, h.start - 50), h.start).replace(/[元圓](?=(?:至|到|~|～|-|–|—|或)(?:新[臺台]幣|NT\$?|\$)?$)/, "").split(/[元圓]/).pop() ?? "";
+      // 「每月租金(含管理費1000元)共15000元」：括號裡是其中一項，後面的總額才是租金。
+      const lead = s.slice(Math.max(0, h.start - 50), h.start).replace(/\([^()]*\)/g, "").replace(INCLUDED_FEE, "");
+      if (/\([^()]*含[^()]*$/.test(lead) || (/含[^,()元圓]*$/.test(lead) && SUM_NEXT.test(s.slice(h.end, h.end + 8)))) continue;
+      const before = lead.replace(/[元圓](?=(?:至|到|~|～|-|–|—|或)(?:新[臺台]幣|NT\$?|\$)?$)/, "").split(/[元圓]/).pop() ?? "";
       const m = before.match(RENT_BEFORE) ?? (MONTHLY_AFTER.test(s.slice(h.end, h.end + 20)) ? before.match(RENT_ONLY_BEFORE) : null);
       if (m && !(/\d{4}|\d,\d{3}/.test(m[1]) && !/[至到~～\-–—或]$/.test(m[1])) && !NOT_RENT.test(m[1].replace(/[不內包]?含[^,)為]{0,12}/g, ""))) best = h.value;
     }
@@ -289,7 +295,7 @@ function checkDeposit(sentences: string[], subject: Subject, find: FindNumbers):
 // ----- 禁止承租人報稅、遷戶籍、申請租金補貼 -----
 
 // 「未經甲方同意不得遷入戶籍」的「同意不」不是承諾不做，禁止詞是「不得」。
-const BAN = "(不得|不可|不能|不准|不許|無權|禁止|嚴禁|勿|不同意|不予同意|放棄|拋棄|(?:同意|承諾|保證|切結)(?:絕|均|皆)?不(?![得可能准許]))";
+const BAN = "(不得|不可|不能|不准|不許|無權|禁止|嚴禁|勿|不同意|不予同意|不允許|不予允許|放棄|拋棄|(?:同意|承諾|保證|切結)(?:絕|均|皆)?不(?![得可能准許]))";
 // 「不得拒絕承租人遷入戶籍」「不得轉租但得遷入戶籍」 are no ban on the tenant's right.
 // 「不得轉租且得申請租金補貼」：「且得」「並可」後面是准許，前面的禁止管不到。
 const ALLOWED_NEXT = "[且並而亦也](?:[甲乙]方|[承出]租[人方]|房[東客])?[仍亦也均皆]?(?:得|可|有權)";
@@ -398,7 +404,9 @@ function isBan(s: string, m: RegExpMatchArray, landlordOnly: RegExp, tenant: Reg
   const after = s.slice(start + m[0].length, start + m[0].length + 20);
   if (outsideLease(s, start, m[0]) || CONFIDENTIAL.test(m[0] + after.split(NEXT_DUTY)[0])) return false;
   // 「出租人不得禁止承租人…」「出租人不得約定承租人不得…」
-  if (/(?:不得|不可|不能|不應|不會|未|無)[^,]{0,6}$/.test(before) && /^(?:禁止|不同意|不予同意)/.test(m[0])) return false;
+  if (/(?:不得|不可|不能|不應|不會|未|無)[^,]{0,6}$/.test(before) && /^(?:禁止|不同意|不予同意|不允許|不予允許)/.test(m[0])) return false;
+  // 「並非禁止」「不禁止」「不是不得」
+  if (/(?:並非|絕非|不是)(?:要|在|意在|旨在)?$/.test(before) || (/不$/.test(before) && /^禁止/.test(m[0]))) return false;
   if (/(?:不得|不可|不能|不應|禁止)[^,]{0,20}(?:記載|約定|要求|限制|規定|使|令)[^,]{0,10}$/.test(before)) return false;
   // 「出租人不得申請…」 binds the landlord.
   if (/^(?:不得|不可|不能|無權)(?!(?:允許|同意|容許|准許|許可|答應|讓|供|配合|協助))/.test(m[0]) && landlordOnly.test(before)) return false;
@@ -513,7 +521,7 @@ function checkEntry(sentences: string[], { landlord, tenant }: Parties): RiskFin
       // 「甲方得於乙方…進入」：得字前面那個才是進屋的人；沒有得字就看最靠近的
       const last = parties.filter((p) => /^[^,不]{0,2}(?:得|可|有權)/.test(doer.slice(p.index + p[0].length))).pop() ?? parties.pop();
       if (last) byLandlord = last[1] !== undefined;
-      if (!enter || !byLandlord || NOT_ALLOWED.test(doer.slice(-40)) || /(?:不得|不可|禁止)[^,]{0,4}$/.test(doer)) continue;
+      if (!enter || !byLandlord || NOT_ALLOWED.test(doer.slice(-40)) || /(?:不得|不可|禁止)(?![^,]{0,4}(?:拒絕|阻|妨|異議|反對))[^,]{0,4}$/.test(doer)) continue;
       const near = clauses.slice(Math.max(0, i - 1), i + 2);
       if (AFTER_LEASE.test(clause.slice(0, enter.index)) || (i > 0 && (AFTER_LEASE.test(near[0]) || OVERSTAY.test(near[0])))) continue;
       if (COMMON_AREA.test(clause.slice((enter.index ?? 0) + enter[0].length))) continue;
