@@ -572,5 +572,26 @@ it("前一句只是提到火災，不算緊急才進屋；真的遇到緊急情�
 it("禁止的是租金補貼「以外」的補助，不是禁止租金補貼", () => {
   expect(ids("住宅租賃契約。乙方得申請租金補貼，但不得申請租金補貼以外之政府補助。")).not.toContain(SUBSIDY);
   expect(ids("住宅租賃契約。乙方不得申請租金補貼之外的補助。")).not.toContain(SUBSIDY);
+  expect(ids("住宅租賃契約。乙方不得將申請租金補貼之義務轉嫁甲方。")).not.toContain(SUBSIDY);
   expect(ids("住宅租賃契約。乙方不得申請租金補貼及其他政府補助。")).toContain(SUBSIDY);
+});
+
+it("「且得」「並可」後面是准許，前面的禁止管不到；兩個都禁止時照樣提醒", () => {
+  expect(ids("住宅租賃契約。乙方不得轉租且得依法申請租金補貼。")).not.toContain(SUBSIDY);
+  expect(ids("住宅租賃契約。乙方不得飼養寵物並可遷入戶籍。")).not.toContain(HOUSEHOLD);
+  expect(ids("住宅租賃契約。乙方不得轉租並得依法申報租金支出。")).not.toContain(TAX);
+  expect(ids("住宅租賃契約。乙方不得轉租且不得申請租金補貼。")).toContain(SUBSIDY);
+  expect(ids("住宅租賃契約。乙方不得轉租並遷入戶籍。")).toContain(HOUSEHOLD);
+});
+
+it("只限制還不符合資格的時候，不算禁止申請租金補貼", () => {
+  expect(ids("住宅租賃契約。乙方得依法申請租金補貼，但不得於尚未符合申請資格時申請租金補貼。")).not.toContain(SUBSIDY);
+  expect(ids("住宅租賃契約。乙方未符合資格前不得申請租金補貼。")).not.toContain(SUBSIDY);
+  expect(ids("住宅租賃契約。乙方不論是否符合資格均不得申請租金補貼。")).toContain(SUBSIDY);
+});
+
+it("不是租約就不查租約條款", () => {
+  for (const text of ["勞動契約。員工不得將戶籍遷入公司登記地址。", "聘僱契約。公司提供租屋補助，員工不得將戶籍遷入宿舍。", "借名登記協議。乙方不得將戶籍遷入。"])
+    expect(ids(text), text).toEqual([]);
+  expect(ids("員工宿舍租約。乙方不得將戶籍遷入。")).toContain(HOUSEHOLD);
 });
