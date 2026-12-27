@@ -476,7 +476,9 @@ const OVERSTAY = /(?:終止|屆滿|期滿|到期|解除|結束)[^,前]{0,8}?(?:�
 const COMMON_AREA = /^[^,屋房室]{0,4}(?:公共|公設|共用|社區|頂樓|樓梯|走廊|機房|庭院|停車場|大樓|大廳)(?![^,]{0,12}(?:屋|房間|套房|雅房|臥室|室內|租賃|承租|專有|住[處家宅所]))/;
 // 「甲方保證不隨時進入」「甲方同意未經乙方許可不進入」：房東承諾不進去；「同意不通知即進入」不是
 const PROMISED_NOT = /(?:承諾|保證|同意|切結)[^,]{0,16}不(?![通告知經須需必用預先事另])[^,得]{0,3}$/;
-const NOT_ALLOWED = /(?:不得|不可|不能|不應|不會|禁止)(?!.{0,12}(?:拒絕|阻|妨|異議|反對))/;
+const NO_ENTRY = "(?:不得|不可|不能|不應|不會|不准|不許|不予|不宜|無權|無法|禁止|嚴禁|切勿|(?:並|亦|也)?(?:無|沒有|未(?:享|具)?有)(?=(?:隨時|任意|逕行|逕自|自由|自行)?$))";
+const NOT_ALLOWED = new RegExp(`${NO_ENTRY}(?!.{0,12}(?:拒絕|阻|妨|異議|反對))`);
+const NOT_ALLOWED_NEAR = new RegExp(`${NO_ENTRY}(?![^,]{0,4}(?:拒絕|阻|妨|異議|反對))[^,]{0,4}$`);
 
 const ENTRY: RiskFinding = {
   id: "lease-landlord-enters-anytime",
@@ -525,7 +527,7 @@ function checkEntry(sentences: string[], { landlord, tenant }: Parties): RiskFin
       // 「甲方得於乙方…進入」：得字前面那個才是進屋的人；沒有得字就看最靠近的
       const last = parties.filter((p) => /^[^,不]{0,2}(?:得|可|有權)/.test(doer.slice(p.index + p[0].length))).pop() ?? parties.pop();
       if (last) byLandlord = last[1] !== undefined;
-      if (!enter || !byLandlord || NOT_ALLOWED.test(doer.slice(-40)) || PROMISED_NOT.test(doer.slice(-40)) || /(?:不得|不可|禁止)(?![^,]{0,4}(?:拒絕|阻|妨|異議|反對))[^,]{0,4}$/.test(doer)) continue;
+      if (!enter || !byLandlord || NOT_ALLOWED.test(doer.slice(-40)) || PROMISED_NOT.test(doer.slice(-40)) || NOT_ALLOWED_NEAR.test(doer)) continue;
       const near = clauses.slice(Math.max(0, i - 1), i + 2);
       if (AFTER_LEASE.test(clause.slice(0, enter.index)) || (i > 0 && (AFTER_LEASE.test(near[0]) || OVERSTAY.test(near[0])))) continue;
       if (COMMON_AREA.test(clause.slice((enter.index ?? 0) + enter[0].length))) continue;
