@@ -433,6 +433,8 @@ function isBan(s: string, m: RegExpMatchArray, landlordOnly: RegExp, tenant: Reg
   const start = m.index ?? 0;
   const before = s.slice(Math.max(0, start - 30), start).split(",").pop() ?? "";
   const after = s.slice(start + m[0].length, start + m[0].length + 20);
+  // 「不得繼續設籍,但僅限租約終止後」：條件寫在最後面，後面沒有別的事。
+  if (LIMITED_TO_AFTER.test(s.slice(start + m[0].length, start + m[0].length + 40))) return false;
   if (outsideLease(s, start, m[0]) || CONFIDENTIAL.test(m[0] + ownObject(after.split(NEXT_DUTY)[0]))) return false;
   // 「出租人不得禁止承租人…」「出租人不得約定承租人不得…」
   if (/(?:不得|不可|不能|不應|不會|未|無)[^,]{0,6}$/.test(before) && /^(?:禁止|不同意|不予同意|不允許|不予允許)/.test(m[0])) return false;
@@ -515,6 +517,7 @@ const otherPurpose = (notice: string, entry: string) => {
   const named = PURPOSES.filter((p) => p.test(notice));
   return !named.some((p) => p.test(entry));
 };
+const LIMITED_TO_AFTER = new RegExp(`^[^,]{0,6},?(?:但|惟|並|且)?(?:以|僅|只|限)[^,前]{0,8}?${AFTER_LEASE.source}(?:始|才|方)?(?:適用|為限|為準|有效|生效)?(?:$|,)`);
 const COMMON_AREA = /^[^,屋房室]{0,4}(?:公共|公設|共用|社區|頂樓|樓梯|走廊|機房|庭院|停車場|大樓|大廳)(?![^,]{0,12}(?:屋|房間|套房|雅房|臥室|室內|租賃|承租|專有|住[處家宅所]))/;
 // 「甲方保證不隨時進入」「甲方同意未經乙方許可不進入」：房東承諾不進去；「同意不通知即進入」不是
 const PROMISED_NOT = /(?:承諾|保證|同意|切結)[^,]{0,16}不(?![通告知經須需必用預先事另])[^,得]{0,3}$/;
@@ -538,6 +541,7 @@ const NOT_WITHOUT =
 
 function checkEntry(sentences: string[], { landlord, tenant }: Parties): RiskFinding | null {
   const actors = new RegExp(`(${landlord})|${tenant}`, "g");
+  const toLandlord = new RegExp(`(?:事先|事前|預先|先)*(?:通知|告知|知會)(?:${landlord})`, "g");
   const tellsLandlord = new RegExp(`(?:通知|告知|知會)(?:${landlord})`);
   // 「乙方須經甲方同意始得更換門鎖」要的是房東的同意，不是進屋前要乙方同意。
   const tenantAsks = new RegExp(
@@ -578,7 +582,8 @@ function checkEntry(sentences: string[], { landlord, tenant }: Parties): RiskFin
       if (COMMON_AREA.test(clause.slice((enter.index ?? 0) + enter[0].length))) continue;
       if (isUrgent(clause) || (i > 0 && isUrgent(near[0]) && WHEN_URGENT.test(near[0]) && !/除/.test(near[0]))) continue;
       const calm = near.filter((c) => !isUrgent(c) && (c === clause || !(tenantNeedNot.test(c) || tellsLandlord.test(c)))).join(",");
-      const ownNotice = asksFirst(clause);
+      // 「得隨時進入屋內且乙方應事先通知甲方外出行程」：同一句裡通知的對象是房東，不是進屋前要通知承租人。
+      const ownNotice = asksFirst(clause.replace(toLandlord, "").replace(new RegExp(tenantAsks.source, "g"), ""));
       const covers = (k: number) => notices[k] && !otherPurpose(clauses[k], clauses.slice(Math.max(0, i - 1), i + 1).join(","));
       // 「…隨時進入屋內查看,乙方應配合,但甲方應於三日前通知乙方」：通知寫在更後面。承租人通知房東的不算
       const noticed = ownNotice || covers(i - 1) || (lastNotice > i && clauses.some((_, k) => k > i && covers(k)));

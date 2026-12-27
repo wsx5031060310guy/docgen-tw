@@ -769,3 +769,10 @@ it("用「另有」「及」接的第二筆押金要加總；同一筆的別名�
   for (const text of ["押金及保證金共30000元。", "押金（即保證金）30000元。", "押金30000元及押金收據一紙。", "押金30000元，或保證金30000元。", "押金15000元及擔保金15000元。", "押金30000元，乙方另有鑰匙押金1000元。", "押金30000元。退還押金30000元時，應扣除欠費。"])
     expect(ids(rent + text), text).not.toContain(OVER);
 });
+
+it("同一句裡通知的是房東：照樣提醒；禁止只限租約結束後（寫在後面）：不提醒", () => {
+  for (const text of ["甲方得隨時進入屋內且乙方應事先通知甲方外出行程。", "甲方得隨時進入屋內且乙方須經甲方同意始得更換門鎖。"]) expect(leaseIds(text), text).toEqual([ENTRY]);
+  for (const text of ["甲方得隨時進入屋內且應事先通知乙方。", "甲方得進入屋內但應事先通知乙方且乙方應通知甲方外出行程。"]) expect(leaseIds(text), text).toEqual([]);
+  for (const text of ["乙方不得繼續設籍，但僅限租約終止後。", "乙方不得設籍，惟以租賃期滿後為限。"]) expect(leaseIds(text), text).toEqual([]);
+  for (const text of ["乙方不得設籍，且僅得於租約終止後領回押金。", "乙方不得設籍，僅限租賃期間適用。"]) expect(leaseIds(text), text).toEqual([HOUSEHOLD]);
+});
