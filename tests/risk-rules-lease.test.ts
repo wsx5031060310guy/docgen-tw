@@ -516,3 +516,15 @@ it("同一句寫很多次進入屋內，不會越算越慢", () => {
   runTextOnlyRiskCheck("住宅租賃契約。" + "未經乙方同意，".repeat(7000));
   expect(performance.now() - started).toBeLessThan(2000);
 });
+
+it("不得放棄權利是保護承租人，不是禁止；真的放棄或另有禁令照樣提醒", () => {
+  const lease = "住宅租賃契約。每月租金新臺幣20,000元整。";
+  for (const right of ["申請租金補貼", "申報租金支出", "遷入戶籍"]) {
+    for (const text of [`乙方不得放棄${right}之權利。`, `乙方不得拋棄${right}之權利。`, `不得要求乙方放棄${right}之權利。`, `禁止以任何方式使乙方放棄${right}之權利。`]) {
+      expect(ids(lease + text).filter((id) => [SUBSIDY, TAX, HOUSEHOLD].includes(id)), text).toEqual([]);
+    }
+  }
+  expect(ids(`${lease}乙方同意放棄申請租金補貼之權利。`)).toContain(SUBSIDY);
+  expect(ids(`${lease}乙方不得放棄申請租金補貼之權利，但不得遷入戶籍。`)).toContain(HOUSEHOLD);
+  expect(ids(`${lease}乙方不得申請租金補貼並放棄遷入戶籍。`)).toEqual(expect.arrayContaining([SUBSIDY, HOUSEHOLD]));
+});

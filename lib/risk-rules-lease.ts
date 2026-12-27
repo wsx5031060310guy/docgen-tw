@@ -378,6 +378,8 @@ function isBan(s: string, m: RegExpMatchArray, landlordOnly: RegExp, tenant: Reg
   if (m.groups?.who && landlordOnly.test(m.groups.who) && /不得|不可|不能|無權/.test(m[0])) return false;
   // 「乙方並未放棄申請租金補貼之權利」是保住權利。
   if (/^(?:同意)?(?:放棄|拋棄)/.test(m[0]) && /(?:未|沒有?|非|不|無須|不必)[^,]{0,8}$/.test(before)) return false;
+  // 「乙方不得放棄…之權利」「不得要求乙方放棄…」也是；「不得主張…並放棄設籍」後半仍是禁令。
+  if (/^(?!放棄|拋棄)[^,並且及或而與和]{2,14}(?:放棄|拋棄)/.test(m[0]) && !/^(?:同意|承諾|保證|切結)(?!(?:絕|均|皆)?不)/.test(m[0])) return false;
   // 「不得持偽造收據報稅」「不得重複申請」只禁止造假；「不得因承租人申請補貼而調漲租金」是保護承租人。
   // 「不得以本租約為由申請租金補貼」後面沒有接漲租、終止，禁止的就是申請本身。
   if (ABUSE_ONLY.test(m[0]) || (/^(?:不得|不可|不能|不准)(?:因|藉|以)/.test(m[0]) && RETALIATE.test(after))) return false;
