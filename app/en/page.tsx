@@ -1,3 +1,4 @@
+import type { Metadata } from "next";
 import Link from "next/link";
 import { TopNav } from "@/components/TopNav";
 import { Footer } from "@/components/Footer";
@@ -10,6 +11,10 @@ import { TEMPLATES } from "@/lib/templates";
 import { t } from "@/lib/i18n/dict";
 
 const L = "en" as const;
+
+export const metadata: Metadata = {
+  alternates: { canonical: "/en", languages: { "zh-Hant": "/", en: "/en" } },
+};
 
 export default function HomeEn() {
   return (
