@@ -517,6 +517,7 @@ const otherPurpose = (notice: string, entry: string) => {
   const named = PURPOSES.filter((p) => p.test(notice));
   return !named.some((p) => p.test(entry));
 };
+const onlyAfter = (text: string) => AFTER_LEASE.test(text) && !BOTH_TERMS.test(text);
 const LIMITED_TO_AFTER = new RegExp(`^[^,]{0,6},?(?:但|惟|並|且)?(?:以|僅|只|限)[^,前]{0,8}?${AFTER_LEASE.source}(?:始|才|方)?(?:適用|為限|為準|有效|生效)?(?:$|,)`);
 const COMMON_AREA = /^[^,屋房室]{0,4}(?:公共|公設|共用|社區|頂樓|樓梯|走廊|機房|庭院|停車場|大樓|大廳)(?![^,]{0,12}(?:屋|房間|套房|雅房|臥室|室內|租賃|承租|專有|住[處家宅所]))/;
 // 「甲方保證不隨時進入」「甲方同意未經乙方許可不進入」：房東承諾不進去；「同意不通知即進入」不是
@@ -577,7 +578,7 @@ function checkEntry(sentences: string[], { landlord, tenant }: Parties): RiskFin
       const grant = doer.slice(Math.max(0, ...[...doer.matchAll(/[且並但](?:仍|亦|另)?(?:得|可|有權)/g)].map((g) => g.index)));
       if (!enter || !byLandlord || NOT_ALLOWED.test(grant.slice(-40)) || PROMISED_NOT.test(grant.slice(-40)) || NOT_ALLOWED_NEAR.test(grant)) continue;
       const near = clauses.slice(Math.max(0, i - 1), i + 2);
-      if ((AFTER_LEASE.test(clause.slice(0, enter.index)) && !BOTH_TERMS.test(clause.slice(0, enter.index))) || (i > 0 && (AFTER_LEASE.test(near[0]) || OVERSTAY.test(near[0])))) continue;
+      if (onlyAfter(clause.slice(0, enter.index)) || (i > 0 && (onlyAfter(near[0]) || OVERSTAY.test(near[0])))) continue;
       if (ONLY_AFTER_LEASE.test(`${clause.slice(enter.index)},${clauses[i + 1] ?? ""}`)) continue;
       if (COMMON_AREA.test(clause.slice((enter.index ?? 0) + enter[0].length))) continue;
       if (isUrgent(clause) || (i > 0 && isUrgent(near[0]) && WHEN_URGENT.test(near[0]) && !/除/.test(near[0]))) continue;

@@ -776,3 +776,8 @@ it("同一句裡通知的是房東：照樣提醒；禁止只限租約結束後�
   for (const text of ["乙方不得繼續設籍，但僅限租約終止後。", "乙方不得設籍，惟以租賃期滿後為限。"]) expect(leaseIds(text), text).toEqual([]);
   for (const text of ["乙方不得設籍，且僅得於租約終止後領回押金。", "乙方不得設籍，僅限租賃期間適用。"]) expect(leaseIds(text), text).toEqual([HOUSEHOLD]);
 });
+
+it("期間與終止後都能進屋、條件和進屋之間有逗號：照樣提醒；只寫終止後：不提醒", () => {
+  for (const text of ["甲方於租賃期間及租約終止後，均得隨時進入屋內。", "租賃期間內或租約期滿後，甲方得隨時進入屋內。"]) expect(leaseIds(text), text).toEqual([ENTRY]);
+  expect(leaseIds("租約終止後，甲方得隨時進入屋內。")).toEqual([]);
+});
