@@ -367,13 +367,25 @@ const ENTRY: RiskFinding = {
   referLawyer: false,
 };
 
+// 「未經乙方同意,不得進入」「未通知乙方者,乙方得拒絕其進入」：說的是要先同意，不是不用同意。
+const NOT_WITHOUT =
+  /(未[^,未]{0,14}?(?:同意|許可|允許|預約|(?:通知|告知|知會)(?:[甲乙]方|[出承]租[人方]|房[東客])?)者?),?([^,未]{0,6}?)(?:(?:不得|不可|不能|不應|禁止)[^,]{0,8}?(?:進|入內|入屋|為之)|(得(?:拒絕|終止|解除)))[^,]{0,8}/g;
+
 function checkEntry(sentences: string[], { landlord, tenant }: Parties): RiskFinding | null {
   const actors = new RegExp(`(${landlord})|${tenant}`, "g");
   const tellsLandlord = new RegExp(`(?:通知|告知|知會)(?:${landlord})`);
   const tenantAway = new RegExp(`[於在趁]?(?:${tenant})[^,得可]{0,6}?(?:外出|不在|未在|出差|上班|出國|缺席)[^,得可]{0,4}?(?:時|期間|之際|中)`, "g");
-  for (const s of sentences) {
-    if (!ENTER.test(s)) continue;
+  const byTenant = new RegExp(tenant);
+  const byLessor = new RegExp(landlord);
+  for (const raw of sentences) {
+    if (!ENTER.test(raw)) continue;
+    const s = raw.replace(NOT_WITHOUT, (all, asked: string, doer: string, refuse?: string) =>
+      byLessor.test(asked) || byTenant.test(doer) !== Boolean(refuse) ? all : "應經同意",
+    );
     const clauses = s.split(",");
+    // 哪幾句在講進屋前要通知。先算好，不要每遇到一次「進入」就整段重看一遍。
+    const notices = clauses.map((c) => NOTICE.test(c.replace(NO_NOTICE, "")) && !tellsLandlord.test(c) && !isUrgent(c) && !OTHER_TOPIC.test(c));
+    const lastNotice = notices.lastIndexOf(true);
     let byLandlord = true; // 沒寫是誰進屋，當作房東
     for (const [i, clause] of clauses.entries()) {
       const enter = clause.match(ENTER);
@@ -390,7 +402,7 @@ function checkEntry(sentences: string[], { landlord, tenant }: Parties): RiskFin
       const calm = near.filter((c) => !isUrgent(c)).join(",");
       const ownNotice = NOTICE.test(clause.replace(NO_NOTICE, ""));
       // 「…隨時進入屋內查看,乙方應配合,但甲方應於三日前通知乙方」：通知寫在更後面。承租人通知房東的不算
-      const noticed = ownNotice || clauses.some((c, k) => k !== i && k >= i - 1 && NOTICE.test(c.replace(NO_NOTICE, "")) && !tellsLandlord.test(c) && !isUrgent(c) && !OTHER_TOPIC.test(c));
+      const noticed = ownNotice || notices[i - 1] || lastNotice > i;
       const noNotice = calm.search(NO_NOTICE) >= 0 || MAY_NOT_ASK.test(calm);
       if (noNotice || (ANY_TIME.test(clause) && !noticed)) return { ...ENTRY };
     }
@@ -401,6 +413,8 @@ function checkEntry(sentences: string[], { landlord, tenant }: Parties): RiskFin
 /** 快檢：`text` 要先經過 risk-rules-text.ts 的 normalize()。 */
 export function checkLeaseText(text: string, find: FindNumbers): RiskFinding[] {
   if (!/租|房東|房客|押金|戶籍/.test(text)) return [];
+  // 房屋買賣「買方於交屋前不得遷入戶籍」不是租約。
+  if (/買方|賣方|買受人|出賣人|買賣(?:契約|合約)/.test(text) && !/承租|出租人|房東|房客|租賃(?:契約|合約)/.test(text)) return [];
   const sentences = text.split(/[。;!?\r\n]+/);
   const subject = subjectOf(text);
   const parties = partiesOf(text);
