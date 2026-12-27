@@ -413,11 +413,17 @@ function outsideLease(s: string, start: number, ban: string): boolean {
   return ENDED.test(own) || new RegExp(`${ENDED.source}$`).test(said[said.length - 1] ?? "") || (/繼續|仍/.test(ban) && said.some((c) => ENDED.test(c)));
 }
 
+// 「不得申請租金補貼或公開本契約內容」是兩件事，後半的保密蓋不掉前半；「…登記資料複製或提供他人」才是同一件。
+function ownObject(rest: string): string {
+  const first = rest.split(/[或及與和且並](?=公開|洩|揭露|散[布佈播]|提供|透露|外流)/)[0];
+  return /資料|資訊|內容|文件|個資|紀錄|情形/.test(first) ? rest : first;
+}
+
 function isBan(s: string, m: RegExpMatchArray, landlordOnly: RegExp, tenant: RegExp): boolean {
   const start = m.index ?? 0;
   const before = s.slice(Math.max(0, start - 30), start).split(",").pop() ?? "";
   const after = s.slice(start + m[0].length, start + m[0].length + 20);
-  if (outsideLease(s, start, m[0]) || CONFIDENTIAL.test(m[0] + after.split(NEXT_DUTY)[0])) return false;
+  if (outsideLease(s, start, m[0]) || CONFIDENTIAL.test(m[0] + ownObject(after.split(NEXT_DUTY)[0]))) return false;
   // 「出租人不得禁止承租人…」「出租人不得約定承租人不得…」
   if (/(?:不得|不可|不能|不應|不會|未|無)[^,]{0,6}$/.test(before) && /^(?:禁止|不同意|不予同意|不允許|不予允許)/.test(m[0])) return false;
   // 「並非禁止」「不禁止」「不是不得」
@@ -455,7 +461,7 @@ function checkBans(sentences: string[], { landlord, tenant }: Parties): RiskFind
 // ----- 房東隨時進屋、不必通知 -----
 
 const ENTER =
-  /進入(?!訴訟|仲裁|程序|調解|強制|第|下一|[^,]{0,6}(?:階段|程序))|入內|進屋|入屋|入室|進出|進到|進房|(?:查看|察看|檢查|檢視|巡視|查訪|帶看)(?=[^,]{0,8}(?:屋|房|租賃物|租賃標的|標的物|現場)(?![^,]{0,12}(?:照片|相片|影片|影像|圖|報價|估價|單據|帳單|清單|明細|收據|發票|文件|資料|紀錄|記錄|契約|合約|權狀|謄本|證明|證書|保單|報告)))/;
+  /進入(?!訴訟|仲裁|程序|調解|強制|第|下一|[^,]{0,6}(?:階段|程序)|[^,屋房室查檢修裝]{0,10}(?:系統(?!櫃)|平[台臺]|網站|網頁|帳[號戶]|群組|頁面|程式|資料庫|後台|會議|辦公|公司))|入內|進屋|入屋|入室|進出|進到|進房|(?:查看|察看|檢查|檢視|巡視|查訪|帶看)(?=[^,]{0,8}(?:屋|房|租賃物|租賃標的|標的物|現場)(?![^,]{0,12}(?:照片|相片|影片|影像|圖|報價|估價|單據|帳單|清單|明細|收據|發票|文件|資料|紀錄|記錄|契約|合約|權狀|謄本|證明|證書|保單|報告)))/;
 const ANY_TIME = /隨時|任何時[間候]|任意|逕行|逕自|自由(?=進)|自行(?=進|入|開門)/;
 const NO_NOTICE =
   /(?:無須|無需|不須|不需|不必|不用|毋須|毋需|無庸|毋庸|免|未|不經|不(?=另|再|[事先預]*[通告]))(?:另行?|事先|事前|預先|先|再|經|得|徵得|取得|獲得)*(?:甲方|乙方|承租人|承租方|房客)?[之的]?(?:事先|事前|書面)*(?:通知|告知|知會|同意|許可|允許|准許|預約)/g;

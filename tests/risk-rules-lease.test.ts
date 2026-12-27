@@ -733,3 +733,17 @@ it("同一段塞滿進屋與通知也很快", () => {
   ids("住宅租賃契約。" + "甲方得隨時進入屋內檢查,惟修繕時應事先通知乙方,".repeat(250));
   expect(performance.now() - started).toBeLessThan(1500);
 });
+
+it("後半是保密、前半仍是禁止申請：照樣提醒；整句都是保密：不提醒", () => {
+  for (const text of ["乙方不得申請租金補貼或公開本契約內容。", "乙方不得申請租金補貼及洩漏甲方個人資料。", "乙方不得遷入戶籍或提供本契約予他人。"])
+    expect(leaseIds(text), text).not.toEqual([]);
+  for (const text of ["甲方不得將乙方戶籍登記資料複製或提供他人。", "甲方不得將乙方申請租金補貼或報稅之資料提供他人。", "雙方不得洩漏申請租金補貼之個人資料。"])
+    expect(leaseIds(text), text).toEqual([]);
+});
+
+it("進入的是線上系統、群組、辦公室：不提醒；進屋檢查網路、系統櫃：照樣提醒", () => {
+  for (const text of ["甲方得隨時進入線上管理系統查詢繳租紀錄。", "甲方得隨時進入社區 LINE 群組公告。", "乙方得於上班時間進入甲方辦公室繳納租金，無須預約。", "甲方得隨時進入租賃管理平台更新資料。"])
+    expect(leaseIds(text), text).toEqual([]);
+  for (const text of ["甲方得隨時進入檢查網路設備。", "甲方得隨時進入維修系統櫃。", "甲方得隨時進入屋內，並於管理系統登記。", "甲方得隨時進入。"])
+    expect(leaseIds(text), text).toEqual([ENTRY]);
+});
