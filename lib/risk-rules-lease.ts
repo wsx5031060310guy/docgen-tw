@@ -260,7 +260,14 @@ function checkDeposit(sentences: string[], subject: Subject, find: FindNumbers):
       // 「另收擔保金20000元。擔保金20000元於退租時返還」：再提到另收的那一筆，不是主押金
       const again = more.get(m[0]);
       if (d && again && (d.months ?? 0) === again.months && (d.amount ?? 0) === again.amount) return;
-      if (d && NOW_REVISED.test(s.slice(m.index + m[0].length, m.index + m[0].length + 12)) && !REVISED_LATER.test(s.slice(Math.max(0, m.index - 30), m.index))) months = amount = 0;
+      if (d && NOW_REVISED.test(s.slice(m.index + m[0].length, m.index + m[0].length + 12)) && !REVISED_LATER.test(s.slice(Math.max(0, m.index - 30), m.index))) {
+        // 「另收擔保金15000元,擔保金調降為5000元」：調降的是另收的那一筆，主押金不變
+        if (again) {
+          more.set(m[0], { months: d.months ?? 0, amount: d.amount ?? 0 });
+          return;
+        }
+        months = amount = 0;
+      }
       months = Math.max(months, d?.months ?? 0);
       amount = Math.max(amount, d?.amount ?? 0);
     });
@@ -281,7 +288,8 @@ function checkDeposit(sentences: string[], subject: Subject, find: FindNumbers):
 
 // ----- 禁止承租人報稅、遷戶籍、申請租金補貼 -----
 
-const BAN = "(不得|不可|不能|不准|不許|無權|禁止|嚴禁|勿|不同意|不予同意|放棄|拋棄|(?:同意|承諾|保證|切結)(?:絕|均|皆)?不)";
+// 「未經甲方同意不得遷入戶籍」的「同意不」不是承諾不做，禁止詞是「不得」。
+const BAN = "(不得|不可|不能|不准|不許|無權|禁止|嚴禁|勿|不同意|不予同意|放棄|拋棄|(?:同意|承諾|保證|切結)(?:絕|均|皆)?不(?![得可能准許]))";
 // 「不得拒絕承租人遷入戶籍」「不得轉租但得遷入戶籍」 are no ban on the tenant's right.
 // 「不得轉租且得申請租金補貼」：「且得」「並可」後面是准許，前面的禁止管不到。
 const ALLOWED_NEXT = "[且並而亦也](?:[甲乙]方|[承出]租[人方]|房[東客])?[仍亦也均皆]?(?:得|可|有權)";
@@ -345,7 +353,8 @@ addBan(
 // 「承租人應向甲方繳納租金」只是提到甲方，不是在定義身分。
 const isPartyA = (role: string, verb: string) =>
   new RegExp(`(?:${role})(?:[(「:]*(?:即|為)?|[^乙。;\\n]{0,25}(?:簡稱|稱為?|即|為)[(「:]*|[^乙。;,\\n]{0,25}\\()甲方|甲方[(:]?(?:即|為)?(?:${verb})`);
-const TENANT_IS_A = isPartyA("承租人|承租方|房客", "承租|房客");
+// 「甲方承租本房屋後轉租予乙方」：甲方是二房東，在這份約裡是出租的一方。
+const TENANT_IS_A = isPartyA("承租人|承租方|房客", "承租(?![^。;\\n]{0,30}(?:轉租|分租|出租)[^。;\\n]{0,8}乙方)|房客");
 const LANDLORD_IS_A = isPartyA("出租人|出租方|房東", "出租|房東");
 
 interface Parties {
@@ -357,7 +366,7 @@ function partiesOf(text: string): Parties {
   return { landlord: `出租人|出租方|房東|${a}`, tenant: `承租人|承租方|房客|${b}` };
 }
 
-const ABUSE_ONLY = /虛設|偽造|變造|虛偽|虛假|不實|造假|重複|重覆|冒名|冒用|詐|浮報|虛報|溢報|超額|逾越/;
+const ABUSE_ONLY = /虛設|偽造|變造|虛偽|虛假|不實|造假|重複|重覆|冒名|冒用|詐|浮報|虛報|溢報|超額|逾越|再(?:申請|請領|申領)其他/;
 // 「不得於尚未符合申請資格時申請」：只限制還不符合資格的時候。
 const NOT_ELIGIBLE = /(?:未|不)(?:符合?|具備?|合於?|達)[^,]{0,10}?(?:資格|條件|要件|規定)/;
 // 「不得洩漏承租人申請租金補貼之個人資料」「不得將戶籍登記資料提供他人」是保密，不是不准申請、不准遷入。
@@ -405,6 +414,8 @@ function isBan(s: string, m: RegExpMatchArray, landlordOnly: RegExp, tenant: Reg
   if (ABUSE_ONLY.test(m[0]) || NOT_ELIGIBLE.test(before + m[0]) || (/^(?:不得|不可|不能|不准)(?:因|藉|以)/.test(m[0]) && RETALIATE.test(after))) return false;
   // 「不得將未實際居住者之戶籍遷入」「不得以他人名義申請」限制的是別人，不是承租人自己。
   if (THIRD_PARTY.test(m[0].replace(/非(?:承租人|承租方|乙方|房客|本人)/g, "他人")) && !/(?:自己|本人|承租人|承租方|乙方|房客)[^,]{0,3}(?:或|及|與|和|、)/.test(m[0])) return false;
+  // 「不得以甲方名義申請」：不准的是冒房東的名；「不得將戶籍遷入後拒絕遷出」：遷入本身可以
+  if (landlordOnly.test(m[0].split(/[之的]?名義/)[0]) || /^後(?:拒|不|未|仍)/.test(after)) return false;
   // 「不得申請租金補貼以外之政府補助」：不准的是別的補助；「不得將申請租金補貼之義務轉嫁甲方」：不准的是轉嫁
   if (/^[之的]?(?:以外|之外|外[之的])|^[之的](?:義務|責任)/.test(after)) return false;
   // 「禁止遷入戶籍之約定無效」「不得以未申請租金補貼為由」
@@ -450,6 +461,8 @@ const WHEN_URGENT = /如|若|倘|遇|於|因|為|發生|情[況形]|狀況|之�
 // 租約結束、房子還了以後才進去，不是租期中。「屆滿前」還在租期內。
 // 「房屋點交後」多半是剛交屋；乙方點交（把房子還回去）才是租約結束。
 const AFTER_LEASE = /(?:終止|屆滿|期滿|到期|解除|結束|消滅|返還|歸還|遷出|遷離|搬離|搬遷|退租|交還|(?:乙方|承租人|房客)[^,前甲出]{0,8}點交)[^,前]{0,10}?(?:後|時|之日起|日起)/;
+// 「租期屆滿乙方仍未搬離者」：沒寫「後」，也是租約結束之後。
+const OVERSTAY = /(?:終止|屆滿|期滿|到期|解除|結束)[^,前]{0,8}?(?:未|不|拒)[^,]{0,4}?(?:搬|遷|返還|歸還|騰空|點交)/;
 const COMMON_AREA = /^[^,屋房室]{0,4}(?:公共|公設|共用|社區|頂樓|樓梯|走廊|機房|庭院|停車場|大樓|大廳)(?![^,]{0,12}(?:屋|房間|套房|雅房|臥室|室內|租賃|承租|專有|住[處家宅所]))/;
 const NOT_ALLOWED = /(?:不得|不可|不能|不應|不會|禁止)(?!.{0,12}(?:拒絕|阻|妨|異議|反對))/;
 
@@ -502,7 +515,7 @@ function checkEntry(sentences: string[], { landlord, tenant }: Parties): RiskFin
       if (last) byLandlord = last[1] !== undefined;
       if (!enter || !byLandlord || NOT_ALLOWED.test(doer.slice(-40)) || /(?:不得|不可|禁止)[^,]{0,4}$/.test(doer)) continue;
       const near = clauses.slice(Math.max(0, i - 1), i + 2);
-      if (AFTER_LEASE.test(clause.slice(0, enter.index)) || (i > 0 && AFTER_LEASE.test(near[0]))) continue;
+      if (AFTER_LEASE.test(clause.slice(0, enter.index)) || (i > 0 && (AFTER_LEASE.test(near[0]) || OVERSTAY.test(near[0])))) continue;
       if (COMMON_AREA.test(clause.slice((enter.index ?? 0) + enter[0].length))) continue;
       if (isUrgent(clause) || (i > 0 && isUrgent(near[0]) && WHEN_URGENT.test(near[0]) && !/除/.test(near[0]))) continue;
       const calm = near.filter((c) => !isUrgent(c) && (c === clause || !(tenantNeedNot.test(c) || tellsLandlord.test(c)))).join(",");

@@ -595,3 +595,33 @@ it("不是租約就不查租約條款", () => {
     expect(ids(text), text).toEqual([]);
   expect(ids("員工宿舍租約。乙方不得將戶籍遷入。")).toContain(HOUSEHOLD);
 });
+
+it("「未經甲方同意不得…」是要房東點頭才行，照樣提醒；房東自己承諾不做則不提醒", () => {
+  expect(ids("住宅租賃契約。未經甲方同意不得遷入戶籍。")).toContain(HOUSEHOLD);
+  expect(ids("住宅租賃契約。未經甲方同意不得申請租金補貼。")).toContain(SUBSIDY);
+  expect(ids("住宅租賃契約。乙方同意不得申請租金補貼。")).toContain(SUBSIDY);
+  expect(ids("住宅租賃契約。乙方同意不申請租金補貼。")).toContain(SUBSIDY);
+  expect(ids("住宅租賃契約。甲方承諾不申請租金補貼。")).not.toContain(SUBSIDY);
+});
+
+it("調降的是另收的那一筆，主押金照原本的金額看", () => {
+  const rent = "住宅租賃契約。每月租金15000元。";
+  expect(ids(rent + "押金為60000元。另收擔保金15000元，擔保金調降為5000元。")).toContain(OVER);
+  expect(ids(rent + "押金為20000元。另收擔保金15000元，擔保金調降為5000元。")).not.toContain(OVER);
+  expect(ids(rent + "押金為60000元。雙方同意將押金調降為30000元。")).not.toContain(OVER);
+});
+
+it("甲方承租後轉租給乙方：甲方是出租的一方", () => {
+  const sub = ids("住宅租賃契約。甲方承租本房屋後轉租予乙方。乙方不得申請租金補貼。甲方得隨時進入屋內。");
+  expect(sub).toContain(SUBSIDY);
+  expect(sub).toContain(ENTRY);
+  // 甲方就是房客，只是約定不能轉租
+  expect(ids("住宅租賃契約。甲方承租乙方之房屋，不得轉租他人。甲方不得申請租金補貼。")).toContain(SUBSIDY);
+});
+
+it("冒房東名義、已領再領別的、遷入後不肯遷出、期滿不搬：都不是禁止承租人的權利", () => {
+  for (const text of ["乙方不得以甲方名義申請租金補貼。", "承租人已享有租金補助者，不得再申請其他租金補貼。", "乙方於租賃期間內不得將戶籍遷入後拒絕遷出。", "租期屆滿乙方仍未搬離者，甲方得逕行進入清空。"])
+    expect(ids("住宅租賃契約。" + text), text).toEqual([]);
+  expect(ids("住宅租賃契約。乙方不得以自己名義申請租金補貼。")).toContain(SUBSIDY);
+  expect(ids("住宅租賃契約。乙方未遷入戶籍者，甲方得隨時進入屋內。")).toContain(ENTRY);
+});
