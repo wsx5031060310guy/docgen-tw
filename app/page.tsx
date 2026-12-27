@@ -21,7 +21,7 @@ const HOME_PLANS: { plan: Plan; href: string; featured: boolean }[] = [
         "每月 3 份合約",
         "10 種台灣法律範本",
         "雙方電子簽署 + PDF",
-        "規則式風險檢查（15 條）",
+        "規則式風險檢查",
         "AI 填寫與風險檢查合計每天 30 次",
         "案件資料夾 + milestone 追蹤",
       ],

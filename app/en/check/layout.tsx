@@ -3,7 +3,7 @@ import type { ReactNode } from "react";
 
 const title = "Quick contract risk check · DocGen TW";
 const description =
-  "Paste a contract, see red flags in 30 seconds. 15 keyword and heuristic rules for Taiwan law, including the Civil Code §205 interest cap, excessive penalties and unlimited confidentiality. Free, no signup.";
+  "Paste a contract, see red flags in 30 seconds. Keyword and heuristic rules for Taiwan law, including the Civil Code §205 interest cap, excessive penalties and unlimited confidentiality. Free, no signup.";
 
 // page.tsx is a client component and cannot export metadata, so it lives here.
 export const metadata: Metadata = {
