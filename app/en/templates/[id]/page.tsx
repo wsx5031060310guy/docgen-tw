@@ -8,6 +8,7 @@ import { JsonLd } from "@/components/JsonLd";
 import { TEMPLATES, getTemplate } from "@/lib/templates";
 import { TEMPLATE_CATALOG_EN } from "@/lib/i18n/template-catalog-en";
 import { TEMPLATE_COPY_EN } from "@/lib/i18n/template-copy-en";
+import { SHARE_IMAGES } from "@/lib/share-image";
 
 const SITE_URL = process.env.NEXT_PUBLIC_APP_URL || "https://docgen-tw.vercel.app";
 const L = "en" as const;
@@ -33,6 +34,7 @@ export async function generateMetadata({ params }: { params: Promise<{ id: strin
       },
     },
     openGraph: {
+      ...SHARE_IMAGES.en,
       title: `${name} · Taiwan-law contract generator`,
       description: TEMPLATE_COPY_EN[id]?.intent ?? catalog?.description ?? tpl.description,
       locale: "en_US",
