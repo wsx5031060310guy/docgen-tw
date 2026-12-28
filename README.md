@@ -216,6 +216,7 @@ AI Gateway 在 Vercel 使用 OIDC 自動驗證。本機開發、測試與建置�
    ```
 
    `build` script 會自動 `prisma generate` + `prisma migrate deploy` + `next build`。
+6. **預覽站**：派工分支（`codex/…`、`claude/…`）沒有預覽站；要看預覽就把分支取名 `preview/…`。
 
 部署後驗證清單（範本畫廊、建立合約寫入 DB、簽名圖 URL、結帳導向、雙方簽署達 `FULLY_SIGNED` 等）見 `DEPLOY.md` §6。
 

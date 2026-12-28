@@ -207,11 +207,11 @@ describe("分享頁", () => {
     text: SECRET, createdAt, findings: [],
     summary: { level: "green-info", reds: 0, yellows: 0, needsLawyer: false, oneliner: "虛構摘要" },
   };
-  const render = async (expiresAt: string) => {
+  const render = async (expiresAt: string, findings: object[] = []) => {
     vi.stubEnv("DATABASE_URL", "postgres://fake");
     vi.stubEnv("TZ", "UTC");
     expect(new Date().getTimezoneOffset()).toBe(0);
-    db.findUnique.mockResolvedValue({ ...row, expiresAt: new Date(expiresAt) });
+    db.findUnique.mockResolvedValue({ ...row, findings, expiresAt: new Date(expiresAt) });
     const { default: Page } = await import("../app/shared/check/[id]/page");
     return renderToStaticMarkup(await Page({ params: Promise.resolve({ id: "abc" }) }));
   };
@@ -222,6 +222,15 @@ describe("分享頁", () => {
     expect(page).toContain("2999/1/26");
     expect(page).toContain("這份內容會在到期日後刪除");
     expect(page).not.toContain("不儲存內容");
+    expect(page).toContain("沒有提醒不代表沒有問題");
+  });
+
+  it("有列出提醒時，也講明沒列出的條款不代表沒有問題", async () => {
+    const finding = { id: "x", level: "yellow", title: "虛構提醒", detail: "虛構說明", suggestion: "虛構建議", legalBasis: [], referLawyer: false };
+    const page = await render("2999-01-25T17:30:00Z", [finding]);
+    expect(page).toContain("虛構提醒");
+    expect(page).toContain("沒有列出的條款，不代表沒有問題");
+    expect(page).not.toContain("沒有查到已知的高風險寫法");
   });
 
   it("過期頁的建立日期是台灣日期，而且不顯示合約", async () => {

@@ -6,6 +6,18 @@ import type { Locale } from "./i18n/dict";
 /** 一次最多可以檢查的字數（接口與畫面共用）。 */
 export const TEXT_MAX_CHARS = 50_000;
 
+/** 沒有任何提醒時的說明：規則只認得固定寫法，不能讓人以為合約就沒問題。 */
+export const NO_HIT_NOTE = {
+  zh: "沒有查到已知的高風險寫法。這裡是用固定規則比對字句，換一種寫法可能查不出來，沒有提醒不代表沒有問題；重要合約請找律師看過。",
+  en: "No known risky wording was found. This check matches fixed rules, so a clause worded another way can slip through. No warning does not mean the contract is safe; have a lawyer review anything important.",
+} as const;
+
+/** 有列出提醒時接在清單後面：只列出查得到的，沒列出的條款不能當成沒問題。 */
+export const SOME_HIT_NOTE = {
+  zh: "這裡只列出固定規則查得到的寫法；沒有列出的條款，不代表沒有問題。",
+  en: "Only wording that matches our fixed rules is listed. A clause that is not listed may still be a problem.",
+} as const;
+
 export type CheckFailure =
   | { kind: "network" }
   | { kind: "http"; status: number; retryAfter?: number };
