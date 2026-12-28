@@ -545,6 +545,20 @@ describe("另外出題的日常寫法", () => {
     ["勞保由乙方自行辦理", INSURANCE],
     ["勞保請員工自行投保", INSURANCE],
     ["乙方須因懷孕而離職", PREGNANCY],
+    ["乙方在職期間，甲方不辦理勞保退保", null],
+    ["甲方不提供勞保投保證明", null],
+    ["甲方不代為申請勞保理賠", null],
+    ["甲方不辦理勞保", INSURANCE],
+    ["甲方不提供勞健保", INSURANCE],
+    ["試用期甲方不辦理勞保加保", INSURANCE],
+    ["乙方任職未滿三個月者，自願放棄加班費", OVERTIME],
+    ["乙方月薪不足四萬元者，同意放棄加班費", OVERTIME],
+    ["年資未滿一年之員工，加班不給加班費", OVERTIME],
+    ["加班未滿三十分鐘者，不給加班費", null],
+    ["超時工作不足半小時，不計加班費", null],
+    ["任職未滿三個月者，公司不投保勞保", INSURANCE],
+    ["到職未滿三個月者，遲到一次扣薪五百元", LATE],
+    ["任職未滿一年者，懷孕應自請離職", PREGNANCY],
   ])("%s", (clause, expected) => expect(idsOf(clause)).toEqual(expected ? [expected] : []));
 });
 
@@ -569,6 +583,7 @@ describe("同一句寫到不相干的事，照樣判斷", () => {
     "乙方不得從事違法行為", "甲方不得洩漏乙方個資", "乙方得拒絕違法指示", "禁止酒後上班", "公司不得任意調動職務", "甲方如未準時發薪應付利息", "甲方應尊重乙方宗教信仰"];
   it.each(violations)("%s", (clause, id) => {
     for (const other of others) for (const text of [`${clause},${other}`, `${other},${clause}`]) expect([text, idsOf(text)]).toEqual([text, [id]]);
+    for (const who of ["任職未滿三個月者", "月薪不足四萬元者", "試用期間", "兼職人員", "未通過考核者", "於專案期間內", "經雙方同意", "因公司規模較小"]) expect([who, idsOf(`${who},${clause}`)]).toEqual([who, [id]]);
   });
 });
 
