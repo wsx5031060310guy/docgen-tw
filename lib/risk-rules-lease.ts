@@ -159,7 +159,9 @@ function keepTicked(text: string): string {
       const matches = [...group.matchAll(BOX)];
       let kept = group.slice(0, matches[0].index);
       matches.forEach((m, k) => {
-        if (TICKED.test(m[0])) kept += group.slice(m.index + m[0].length, matches[k + 1]?.index ?? group.length).replace(/^\n/, "");
+        const option = group.slice(m.index + m[0].length, matches[k + 1]?.index ?? group.length);
+        // 沒勾的只丟掉選項本身；「□三個月租金。乙方不得申請租金補貼。」句號後面是別的條款
+        kept += TICKED.test(m[0]) ? option.replace(/^\n/, "") : option.match(/[。;][^。;]*[\u4e00-\u9fff]{4}[\s\S]*$/)?.[0] ?? "";
       });
       result.push(kept);
     }
@@ -286,7 +288,7 @@ const WAIVED = /(?:免(?:除|收|付|繳|予|再|另)*(?:收取|支付|繳[付�
 const WAIVED_AFTER =
   /^(?:[元圓]整?|半?倍|%|個半?月(?:的?(?:租金|房租))?)?[,(]?(?:但|惟|然|而)?(?:雙方|[甲乙]方|出租人|承租人|房東|房客|同意|約定|現|已|本次|此次|茲)*(?:全[數額部]?|一律|均)?(?:予以)?(?:免(?:予|除|於|再)*(?:收取?|支?付|繳[納交付]?|交付|給付)?|(?:不|無須|無需|毋須|毋庸)(?:予|另|再)*(?:收取?|支付|繳[納交付]?|交付|給付))(?:押租保證金|押租金|租賃保證金|履約保證金|押金|押租|保證金|擔保金)?(?:$|[,()])/;
 // 「押金以三個月租金為上限」「不超過…三個月以內」說的是上限，不是這次收多少；「60,000 元應於七日內繳付」說的是期限，不是上限。
-const CEILING_AFTER = /^(?:個半?月|倍|[元圓]整?)[^,\d日天週周於]{0,8}?(?:上限|為限|以下|以內|之內|內)/;
+const CEILING_AFTER = /^(?:個半?月|倍|%|[元圓]整?)[^,\d日天週周於]{0,8}?(?:上限|為限|以下|以內|之內|內)/;
 
 // 「押金由 60,000 元調降為 30,000 元」：後面那個才是現在的押金。
 const REVISED = /^(?:[元圓]整?|個半?月半?(?:份)?(?:租金|房租)?),?(?:現|今|嗣|後|經|雙方|合意|同意|協議|約定)*(?:調[降整升高漲]?|降|減|改|變更|修[正改])[低少]?(?:為|至|成|到|收)/;
@@ -419,7 +421,7 @@ function depositAt(text: string, from: number, to: number, nextLabel: number, fi
     const gap = slice.slice(ceilingEnd, h.start).replace(/^,(?=.)/, ceilingEnd ? "" : ",");
     const after = s.slice(end + h.end, end + h.end + 16);
     if (WAIVED_AFTER.test(s.slice(end + h.end, end + h.end + 40))) return null;
-    const ceiling = after.match(CEILING_AFTER) ?? (CHANGES_LATER.test(gap) ? null : after.match(REVISED)) ?? (NOT_THIS_MUCH.test(gap) || (CAP.test(gap) && ACTUAL_NEXT.test(s.slice(end + h.end, end + h.end + 40))) ? after.match(/^[^,]*/) : null);
+    const ceiling = after.match(CEILING_AFTER) ?? (/百分之$/.test(gap) ? after.match(/^[^,\d]{0,4}?(?:上限|為限|以下|以內|之內)/) : null) ?? (CHANGES_LATER.test(gap) ? null : after.match(REVISED)) ?? (NOT_THIS_MUCH.test(gap) || (CAP.test(gap) && ACTUAL_NEXT.test(s.slice(end + h.end, end + h.end + 40))) ? after.match(/^[^,]*/) : null);
     if (ceiling) {
       ceilingEnd = h.end + ceiling[0].length; // 上限、調整前的金額後面才是實收：「…為上限,本次收取 30000 元」
       continue;
@@ -933,7 +935,7 @@ function canonicalBan(s: string): string {
     .replace(/(?:房東|屋主|甲方|出租人)不讓(?:房客|租客|承租人|乙方)(?:拿|用|持)(?:本)?(?:租約|契約)報稅/g, "房客不得持本契約報稅")
     .replace(/(?:租金|房租|租屋|住宅)補[貼助]不能(?:送件|申辦|提出申請)/g, "不得申請租金補貼")
     .replace(/(?:租金|房租|租屋)補[貼助](?:是否)?開放申請[:：]?否/g, "不得申請租金補貼")
-    .replace(/(?:必須|須|應)(?:撤回|取消)(?:本屋|本房|本址)?(?:[之的])?(?:租金|房租|租屋)補[貼助]申請/g, "不得申請租金補貼")
+    .replace(/(?<![無毋不免沒])(?:必須|須|應)(?:撤回|取消)(?:本屋|本房|本址)?(?:[之的])?(?:租金|房租|租屋)補[貼助]申請/g, "不得申請租金補貼")
     .replace(/(?:戶籍|戶口)不(?:可以?|能|得)(?:掛|設|登記)在?(?:這裡|本屋|本址|此處)/g, "不得設籍")
     .replace(/(報稅|設籍)要(甲方|房東|屋主|出租人)同意/g, "$1須經$2同意")
     .replace(/不(?:可以?|能|得)(?:將)?(?:戶籍|戶口)?遷(?:到|入|進)(?:本屋|本房|本址|這[間棟]房子)/g, "不得遷入戶籍")
