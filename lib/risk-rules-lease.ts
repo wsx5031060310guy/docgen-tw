@@ -1240,6 +1240,9 @@ const PURPOSE = /^(?:不得|不可以?|不能|不准|禁止)為/;
 const DEPOSIT_AS_IT = /^(?:不得|不可以?|不能|不准|禁止)(?:把|將)(?:它|其|之)/;
 const PERMIT = /^(?:如|若|倘|是否|即使)|(?:如|若|倘|是否)[^,]{0,8}$/;
 
+// A prohibition quoted alongside an affirmative removal is not evidence of a live restriction.
+const REMOVED_CLAUSE = /^\s*(?:本|此|該|前述|上述|本項|前項)(?:一|項|條|款)*(?:約定|條款|記載|規定|特約)?(?:業|已|經|為|由|雙方|當事人|合意|同意|共同|協議){1,7}(?:刪除|撤銷|作廢)(?:$|[，,]|生效)/;
+
 function isBan(s: string, m: RegExpMatchArray, landlordOnly: RegExp, tenant: RegExp): boolean {
   const start = m.index ?? 0;
   const before = s.slice(Math.max(0, start - 30), start).split(",").pop() ?? "";
@@ -1266,6 +1269,8 @@ function isBan(s: string, m: RegExpMatchArray, landlordOnly: RegExp, tenant: Reg
   if (/^(?:不得|不可|不能|不准|禁止|嚴禁|無權)/.test(m[0]) && /(?:代|替)(?:親友|朋友|他人|別人)/.test(m[0]) && /本人(?:可|得|可以|有權)/.test(s)) return false;
   if (/(?:本租約|本契約)[^,]{0,4}?(?:沒有|並無)$/.test(before)) return false;
   if (/^(?:禁止|不得|不可|不能)/.test(m[0]) && /[之的](?:約定|條款)[已經]*(?:刪除|撤銷|作廢)/.test(after)) return false;
+  const nextClause = s.slice(start + m[0].length).split(",")[1];
+  if (nextClause && REMOVED_CLAUSE.test(nextClause)) return false;
   if (/(?:其他|別的|外)(?:地址|房屋|租屋)[之的]?租約[^,]{0,5}$/.test(before)) return false;
   if (/^(?:不得|不可|不能|禁止)/.test(m[0]) && /(?:代|替)(?:親友|朋友|他人|別人)[^,]{0,4}$/.test(before)) return false;
   // 「不得繼續設籍,但僅限租約終止後」：條件寫在最後面，後面沒有別的事。
@@ -1383,6 +1388,9 @@ interface Restrictions {
   nextConsequence: RegExp;
   actor: RegExp;
 }
+// Bare consequence verbs cannot establish that the tenancy or premises are affected.
+const TENANCY_SUBJECT_END = "(?:本?租約|本?契約|本約|租賃關係)(?:即|就|則|自動|當然)(?:行)?(?:終止|解除|失效)(?![時後前])";
+const TENANCY_END = "(?:(?:終止|解除)(?:本|此|該)?(?:租約|契約|租賃(?:關係|契約)?|本約)|解約|收回(?:本|此|該)?(?:房屋|住宅|房子|租賃(?:物|標的)|標的物|房間|屋))";
 const CONDITIONAL_FEE = "(?:收取|收受|繳納|繳交|支付|給付)[^,]{0,8}?(?:手續|行政|申辦|辦理|處理|代辦|服務|額外)費(?:用)?";
 function restrictionsOf(landlord: string, tenant: string): Restrictions {
   const who = `(?:(?:向|跟)?(?:${landlord})[之的]?)?`;
@@ -1396,11 +1404,11 @@ function restrictionsOf(landlord: string, tenant: string): Restrictions {
     asksThenAct: new RegExp(`${must}後?,?(?:${tenant})?(?:始|才|方)?[得可能]?以?[^,不]{0,8}$`),
     asksNext: new RegExp(`^(?:但|惟|並)?(?:${tenant})?(?:仍|均|皆|一律){0,3}(?:${must}${then}(?:$|[^,]{0,2}$)|${never})`),
     // 「甲方得終止租約」「租金調漲兩千元」「押金全數沒收」；「不視為違約」「不得終止」由 punishes() 排除
-    punished: new RegExp(String.raw`${CONDITIONAL_FEE}|(?<!戶籍[^,]{0,6})(?:(?:要求|通知|請求?|命|令|叫)[^,]{0,6}|(?:應|須|需|即|就)(?:立即|即刻|馬上|無條件|隨即){0,3})(?:搬[離出走遷]|遷離|遷出(?![^,]{0,3}戶)|騰空)|(?:視同|視為|即為|即屬|就是|算是?|構成|屬|以)違約|(?:得|可以?|有權|即|就|將|應|須)(?:立即|隨時|逕行|提前|無條件|行|自動|當然|告){0,3}(?:終止|解除|解約|收回)(?!時|後|前)|(?:漲|加收|另收|再收|外加|調高|提高|加計|多[付繳交收]|加[付繳交])[^,]{0,8}(?:租|[元圓]|成|%)|(?:月租|租金|房租)[^,]{0,8}?(?:漲|加|調高|提高|改收|改為)|沒收|扣(?:除|抵|減|罰|留)?[^,]{0,4}?(?:押租?金|保證金)|(?:押租?金|保證金)[^,]{0,6}?(?:不(?:予)?退|扣(?:除|抵|減|罰|留)(?!後))|(?:拒絕|不同意|不與(?:${TENANT})?|不(?:予|再)?)(?:續[租約]|出租)|(?:租金|房租|租賃費用)[^,]{0,4}調整為(?!(?:原(?:本|來|有)?(?:之|的)?)?(?:月?租金額?|房租)?(?:之|的)?(?:百分之(?:[一二三四五六七八九]?十[一二三四五六七八九]?|[1-9]?\d(?!\d))|[1-9]?\d(?:\.\d+)?%|[1-9一二三四五六七八九][\d一二三四五六七八九]?[成折]))|(?:${COMPENSATE})(?:${LANDLORD})|(?:補貼|負擔|吸收|承擔|支付)(?:${LANDLORD})[^,]{0,8}稅|(?:應|須|需)補繳(?:${LANDLORD})[之的]?稅金|(?:稅金|稅額|稅負)[^,]{0,12}(?:乙方|承租人|房客|租客)[^,]{0,4}(?:負擔|吸收|承擔|支付)|(?:乙方|承租人|房客|租客)[^,]{0,6}(?:負擔|吸收|承擔|補償|支付)[^,]{0,10}稅|(?:請勿|不(?:予)?)(?:承租|出租|簽約)|罰款|違約金|罰[\d一二兩三四五六七八九十]`),
+    punished: new RegExp(String.raw`${CONDITIONAL_FEE}|${TENANCY_SUBJECT_END}|(?<!戶籍[^,]{0,6})(?:(?:要求|通知|請求?|命|令|叫)[^,]{0,6}|(?:應|須|需|即|就)(?:立即|即刻|馬上|無條件|隨即){0,3})(?:搬[離出走遷]|遷離|遷出(?![^,]{0,3}戶)|騰空)|(?:視同|視為|即為|即屬|就是|算是?|構成|屬|以)違約|(?:得|可以?|有權|即|就|將|應|須)(?:立即|隨時|逕行|提前|無條件|行|自動|當然|告){0,3}${TENANCY_END}(?!時|後|前)|(?:漲|加收|另收|再收|外加|調高|提高|加計|多[付繳交收]|加[付繳交])[^,]{0,8}(?:租|[元圓]|成|%)|(?:月租|租金|房租)[^,]{0,8}?(?:漲|加|調高|提高|改收|改為)|沒收|扣(?:除|抵|減|罰|留)?[^,]{0,4}?(?:押租?金|保證金)|(?:押租?金|保證金)[^,]{0,6}?(?:不(?:予)?退|扣(?:除|抵|減|罰|留)(?!後))|(?:拒絕|不同意|不與(?:${TENANT})?|不(?:予|再)?)(?:續[租約]|出租)|(?:租金|房租|租賃費用)[^,]{0,4}調整為(?!(?:原(?:本|來|有)?(?:之|的)?)?(?:月?租金額?|房租)?(?:之|的)?(?:百分之(?:[一二三四五六七八九]?十[一二三四五六七八九]?|[1-9]?\d(?!\d))|[1-9]?\d(?:\.\d+)?%|[1-9一二三四五六七八九][\d一二三四五六七八九]?[成折]))|(?:${COMPENSATE})(?:${LANDLORD})|(?:補貼|負擔|吸收|承擔|支付)(?:${LANDLORD})[^,]{0,8}稅|(?:應|須|需)補繳(?:${LANDLORD})[之的]?稅金|(?:稅金|稅額|稅負)[^,]{0,12}(?:乙方|承租人|房客|租客)[^,]{0,4}(?:負擔|吸收|承擔|支付)|(?:乙方|承租人|房客|租客)[^,]{0,6}(?:負擔|吸收|承擔|補償|支付)[^,]{0,10}稅|(?:請勿|不(?:予)?)(?:承租|出租|簽約)|罰款|違約金|罰[\d一二兩三四五六七八九十]`),
     protectedAct: new RegExp(`(?:不得|不可|不能|不應|不因|不以|拒絕|禁止|妨|阻|限制|干涉|刁難|不同意|不願|未|沒有?)[^,]{0,10}$|不(?:再|另|去|(?:拿|用|持|使用)[^,]{0,8})?$|(?:${landlord})(?:如|若|倘)?$`),
     // 「甲方應返還押金」「甲方不得不續租」是保護承租人；「甲方不予續租」「甲方應沒收押金」是處罰，不能一起排除。
     tenantMay: new RegExp(
-      `(?:${tenant})(?:得|可|有權)|(?:${landlord})(?:不(?!(?:予|再)?(?:續[租約]|出租|簽約))|(?:應|須|需)(?!(?:(?!負擔|返還|停止|避免|受|賠償|補償|給付|支付|提供|協助|配合|同意|[^不予]退還)[^,]){0,12}?(?:${CONDITIONAL_FEE}|沒收|終止|解除|解約|收回|漲|調高|提高|加收|加計|不(?:予|再)?[續退]|罰款|違約金|扣(?:除|抵|減|罰|留)?(?:其|乙方|承租[人方]|房客|全部|部分|全額)?[之的]?(?:押租?金|保證金)|搬[離出走遷]|遷離|騰空)))`,
+      `(?:${tenant})(?:得|可|有權)|(?:${landlord})(?:不(?!(?:予|再)?(?:續[租約]|出租|簽約))|(?:應|須|需)(?!(?:(?!負擔|返還|停止|避免|受|賠償|補償|給付|支付|提供|協助|配合|同意|[^不予]退還)[^,]){0,12}?(?:${CONDITIONAL_FEE}|沒收|${TENANCY_END}|漲|調高|提高|加收|加計|不(?:予|再)?[續退]|罰款|違約金|扣(?:除|抵|減|罰|留)?(?:其|乙方|承租[人方]|房客|全部|部分|全額)?[之的]?(?:押租?金|保證金)|搬[離出走遷]|遷離|騰空)))`,
     ),
     // 「若甲方因乙方申請租金補貼而調漲租金」：說的是房東報復時怎麼辦
     landlordReacts: new RegExp(`(?:${landlord})(?![^,不]{0,3}(?:得|可以?|有權)[因以])[^,]{0,3}(?:因|以)|(?:不得|不可|不能|不應|禁止)[^,]{0,6}(?:約定|記載|要求|規定|限制)`),
@@ -1752,7 +1760,14 @@ function withoutOutsiders(tenant: string): (clause: string) => string {
 
 function needsEntryConsentReview(sentences: string[]): boolean {
   return sentences.some((s) => {
-    if (!ENTER.test(s) || !unclearConsent(s)) return false;
+    if (!ENTER.test(s)) return false;
+    // A notice reference is not evidence of advance notice to the tenant: a conflict
+    // about timing or a qualified recipient only supports reading the original clause.
+    const notice = /(?:通知|告知|知會)/;
+    const waivedTiming = /(?:不必|不需|不用|無須|無需|免)(?:在|於)?(?:事先|事前|預先|提前|先)(?:通知|告知|知會)/;
+    const qualifiedRecipient = new RegExp(`${notice.source}(?:${TENANT})[之的](?!本人)`);
+    if (ANY_TIME.test(s) && (qualifiedRecipient.test(s) || (waivedTiming.test(s) && notice.test(s.replace(waivedTiming, ""))))) return true;
+    if (!unclearConsent(s)) return false;
     return s.split(",").some((clause, i, clauses) =>
       unclearConsent(clause) && [clauses[i - 1], clause, clauses[i + 1]].some((part) => part && ENTER.test(part)));
   });
