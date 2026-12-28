@@ -372,6 +372,8 @@ function paidAfterLabel(slice: string, find: FindNumbers): StatedDeposit | null 
   return null;
 }
 
+// 「各付20000元,合計60000元,但免予收取」：中間重講一次總額，後面的免收、上限仍管整筆。
+const RESTATED_SUM = /^([元圓]整?),?(?:合計|共計?|總計|總共|一共)為?(?:新[臺台]幣|NT\$?)?[\d一二兩三四五六七八九十百千萬,]{1,12}[元圓]整?/;
 /** 分次繳付的總額：每次的上限、調整前的金額都不算實收。讀不出實收多少回傳 null。 */
 function installmentTotal(slice: string, parts: RegExpMatchArray, find: FindNumbers): StatedDeposit | "waived" | null {
   const times = find(parts[1])[0]?.value ?? 0;
@@ -455,11 +457,18 @@ function depositAt(text: string, from: number, to: number, nextLabel: number, fi
   if (splitPayments && !barred(splitPayments.index)) {
     const upTo = (splitPayments.index ?? 0) + splitPayments[0].length;
     if (IN_FOREIGN.test(slice.slice(0, upTo).replace(/\(約[^()]*\)/g, "")) || FOREIGN_AFTER.test(s.slice(end + upTo, end + upTo + 14))) return null;
-    return { amount: (find(splitPayments[1])[0]?.value ?? 0) * (find(splitPayments[2])[0]?.value ?? 0) };
+    // 換成「分三次,每次20000元…」交給 installmentTotal：免收、上限、調整前的金額都不是實收。
+    const lead = splitPayments[0].slice(0, -1 - splitPayments[2].length);
+    const limit = lead.split(",").pop() ?? "";
+    const tail = s.slice(end + upTo - 1, Math.min(next, end + upTo + 100)).replace(RESTATED_SUM, "$1").replace(/每筆|各(?=[付繳交給收])/g, "每次");
+    const each = `分${splitPayments[1]}次,每次${CAP.test(limit) || NOT_THIS_MUCH.test(limit) ? "最高" : ""}${splitPayments[2].replace(/^,+/, "")}${tail}`;
+    const parts = each.match(EACH_TIME);
+    const paid = parts && installmentTotal(each, parts, find);
+    return paid === "waived" ? null : paid;
   }
   // 押金三個月分期繳清：三個月是總額，不是三個月後才支付。
   const totalMonths = slice.match(/^\s*([\d一二兩三四五六七八九十]{1,3})個月(?:租金)?分(?:期|[\d一二兩三四五六七八九十]{1,2}[次期])(?:繳|付|交)(?:清|完)/);
-  if (totalMonths && !barred()) return { months: find(totalMonths[1])[0]?.value ?? 0 };
+  if (totalMonths && !barred()) return WAIVED_AFTER.test(slice.slice(totalMonths[0].length)) ? null : { months: find(totalMonths[1])[0]?.value ?? 0 };
   // 保管期限之後明訂金額；日後退租才返還，不是已退還。
   const keptAmount = slice.match(/^(?:由|交由)[^,]{0,16}?(?:保管|留存)[^,]{0,25}?,?(?:金額|數額)(?:約定)?為(?:新[臺台]幣|NT\$?)?/);
   if (keptAmount) {
@@ -475,6 +484,11 @@ function depositAt(text: string, from: number, to: number, nextLabel: number, fi
     const inForeign = payments.some((p, i) => IN_FOREIGN.test(p[0].replace(/\(約[^()]*\)/g, "")) || FOREIGN_AFTER.test(s.slice(end + p.index + p[0].length, end + p.index + p[0].length + 14))
       || (i === 0 && IN_FOREIGN.test(s.slice(end, end + p.index).replace(/\(約[^()]*\)/g, ""))));
     if (count === payments.length && count > 1 && inForeign) return null;
+    const last = payments.at(-1);
+    const afterLast = last ? s.slice(end + last.index + last[0].length - 1, Math.min(next, end + last.index + last[0].length + 100)).replace(RESTATED_SUM, "$1") : "";
+    if (count === payments.length && count > 1 && WAIVED_AFTER.test(afterLast)) return null;
+    // 「…第二期繳納30000元為上限,實收合計30000元」：各期只是上限，後面才是實收。
+    if (count === payments.length && count > 1 && CEILING_AFTER.test(afterLast)) return paidAfterLabel(afterLast.slice(1), find);
     if (count === payments.length && count > 1) return { amount: payments.reduce((sum, p) => sum + (find(p[0]).at(-1)?.value ?? 0), 0) };
   }
   // 「三位室友平均分擔,每人各出一個月（15000元）」「三位室友各付15000元作為押金」：人數乘上每人那份。
@@ -618,7 +632,7 @@ function findMonthlyRent(sentences: string[], find: FindNumbers): number | null 
   let revisedRent: number | null = null;
   let rentJustRevised = false;
   for (const written of sentences) {
-    const cutLater = written.search(REVISED_LATER);
+    const cutLater = settled(written).search(REVISED_LATER);
     const raiseLater = written.search(RAISED_LATER);
     // 記下這次改成多少，回傳金額後面的位置；讀不到金額回傳 null。
     const apply = (m: RegExpMatchArray, at: number): number | null => {
@@ -644,7 +658,7 @@ function findMonthlyRent(sentences: string[], find: FindNumbers): number | null 
     // 已調租時，舊金額不再是換算押金的分母；新金額常省略「月租」。「月租金15000元,管理費改為1000元」改的是管理費。
     const s = written.replace(/(?:月租金?|每月房租|房租每月|每月租金)[^押保。;]{0,40}?(?:(?:調[整高漲升]|提高|漲|升|改|變更)(?:為|成|至|到)|改收)/, (cut) => (cut.split(",").length > 2 || NAMED_FEE.test(cut) || NOT_REVISED.test(cut) ? cut : "月租金"))
       // 調降只認已經講定的；「若續約」「第二年起」才降的，現在還是原本的租金。
-      .replace(/(?:月租金?|每月房租|房租每月|每月租金)[^押保。;]{0,40}?(?:調降|降|減|調減)(?:為|成|至|到)/, (cut) => (cut.split(",").length > 2 || REVISED_LATER.test(cut) || NAMED_FEE.test(cut) || NOT_REVISED.test(cut) ? cut : "月租金"));
+      .replace(/(?:月租金?|每月房租|房租每月|每月租金)[^押保。;]{0,40}?(?:調降|降|減|調減)(?:為|成|至|到)/, (cut) => (cut.split(",").length > 2 || REVISED_LATER.test(settled(cut)) || NAMED_FEE.test(cut) || NOT_REVISED.test(cut) ? cut : "月租金"));
     if (!/租/.test(s)) continue;
     for (const h of find(s)) {
       if (h.value <= (best ?? 0) || !isMoney(s, h)) continue;
@@ -686,6 +700,14 @@ const WAIVED_AFTER_NAME = new RegExp(`^${WAIVER_DECIDED}${NO_LONGER}(?:,|$)`);
 const waivedInFull = (s: string, start: number, end: number) =>
   !/者|時/.test(s.slice(0, start)) && !REVISED_LATER.test(s.slice(0, start))
   && (WAIVED_AFTER_NAME.test(s.slice(end, end + 30)) || (WAIVED_BEFORE_NAME.test(s.slice(Math.max(0, start - 30), start)) && /^(?:,|$)/.test(s.slice(end, end + 1))));
+
+// 「雙方嗣後已同意…調降」「簽約後雙方業經協議…」：「後」說的是過去，事情已經講定，不是還沒發生的條件。
+const SETTLED_AFTER = new RegExp(
+  "後(?=[^。;調降減改]{0,20}?(?:已經?|業[已經])(?:經|由|甲乙|雙方|兩造|書面|共同|達成){0,3}(?:同意|合意|協議|議定|約定|調|降|減|改|將?月?租|將?房租|將?押金))"
+  + "|(?<=嗣|其)後(?=(?:甲乙|雙方|兩造|又|再|另){0,3}(?:同意|合意|協議|議定)|[^。;]{0,40}?即日起)", "g");
+const STILL_AHEAD = /明年|來年|隔年|下個?[月期年]|屆|日後|將來|未來/;
+/** 把說過去的「後」換掉（長度不變），剩下的才拿去比 REVISED_LATER。 */
+const settled = (s: string) => (STILL_AHEAD.test(s) ? s : s.replace(SETTLED_AFTER, "_"));
 
 /** 分期或分攤先算出總額，再扣同一筆押金已退的部分。 */
 function afterRefund(d: StatedDeposit | null, portion: string, find: FindNumbers): StatedDeposit | null {
@@ -828,7 +850,7 @@ function checkDeposit(written: string[], subject: Subject, find: FindNumbers): R
       if (d && again && (d.months ?? 0) === again.months && (d.amount ?? 0) === again.amount) return;
       if (d && /(?:目前|現|實際)[^,]{0,6}(?:續留|留存|剩餘|尚存)$/.test(lead)) clearMain();
       if (d && /(?:本次|此次|現在|現已|雙方)[^,]{0,22}(?:合意|同意|協議)?(?:改收|調整|改為)[^,]{0,12}$/.test(s.slice(Math.max(0, m.index - 50), m.index))) clearMain();
-      if (d && NOW_REVISED.test(s.slice(m.index + m[0].length, m.index + m[0].length + 12)) && !REVISED_LATER.test(s.slice(Math.max(0, m.index - 30), m.index))) {
+      if (d && NOW_REVISED.test(s.slice(m.index + m[0].length, m.index + m[0].length + 12)) && !REVISED_LATER.test(settled(s.slice(0, m.index + m[0].length)).slice(Math.max(0, m.index - 30), m.index))) {
         // 「另收擔保金15000元,擔保金調降為5000元」：調降的是另收的那一筆，主押金不變
         if (again) {
           more.set(m[0], { months: d.months ?? 0, amount: d.amount ?? 0, additive: Boolean(d.additive) });
@@ -1043,6 +1065,21 @@ const landlordFirst = (text: string) =>
     ? text.replace(/[甲乙](?=方)/g, (c) => (c === "甲" ? "乙" : "甲")) : text;
 
 const ABUSE_ONLY = /修改|塗改|竄改|更改|空白|虛列|高報|多報|代(?:為|替)?(?:[甲乙]方|[出承]租|房[東客])|(?:他人|別人|第三人)[^,]{0,4}(?:支付|繳|負擔)|未(?:實際|曾)[^,]{0,4}(?:支?付|繳)|虛設|偽造|變造|虛偽|虛假|假(?:資料|收據|發票|憑證)|別人[之的]租約|不實|造假|重複|重覆|冒名|冒用|冒充|詐|浮報|虛報|溢報|超額|逾越|再(?:申請|請領|申領)其他/;
+// 「不得使用偽造文件或申請租金補貼」：造假是「或」前面另一件完整的事，後面的申請、遷入本身也被禁止。
+// 「不得偽造收據或契約申請」「不得冒名申請或領取」「不得以偽造文件…」造假管的還是申請，不拆。
+const RIGHT_WORDS = "(?:租金|房租|租屋)?補[貼助]|租補|申請|請領|申領|領取|申辦|辦理|申報|列報|報稅|抵稅|設籍|入籍|戶籍|戶口|遷入";
+const RIGHT_PAPERS = new RegExp(`(?:${RIGHT_WORDS}){1,3}[之的]?(?:所需)?(?:文件|資料|書|表|證明|收據|憑證|單據)`, "g");
+const RIGHT = new RegExp(RIGHT_WORDS);
+const ACT_FIRST = /^(?:擅自|私自|自行|任意|逕自|逕行|另行|向[^,]{1,8}?)?(?:[將把以持用][^,]{1,10}?)?(?:申請|請領|申領|領取?|申辦|辦理?|申報|列報|報稅|抵稅|節稅|設籍?|入籍|寄籍|遷)(?!書|文件|資料|表|證明|憑證|據|備|施|計)/;
+/** 造假與 `ban` 最後那個動作無關時，只回傳最後那個動作；其他情形原樣回傳。`ban` 到申請、遷入為止。 */
+function withoutOtherFraud(ban: string, after: string): string {
+  if (/^者?[之的]|^[^,或及與和且並]{0,6}(?:姓名|名單|資料|資訊|內容|文件|書|紀錄|記錄|證明|收據|憑證)/.test(after)) return ban;
+  const at = Math.max(...["或", "及", "、"].map((c) => ban.lastIndexOf(c)));
+  if (at < 0) return ban;
+  const [earlier, own] = [ban.slice(0, at), ban.slice(at + 1)];
+  return ABUSE_ONLY.test(earlier) && !/以[^,]{0,20}$/.test(earlier) && !RIGHT.test(earlier.replace(RIGHT_PAPERS, "文件")) && ACT_FIRST.test(own)
+    && !ABUSE_ONLY.test(own + after.split(/[,或及、且並]/)[0]) ? own : ban;
+}
 // 「不得於尚未符合申請資格時申請」：只限制還不符合資格的時候。
 const NOT_ELIGIBLE = /(?:未|不)(?:符合?|具備?|合於?|達)([^,]{0,36}?)(?:資格|條件|要件|規定)/;
 // 前一個逗號子句整句就是資格條件：「乙方不符合申請資格時,不得申請」。房東自己定的條件、「不論是否符合」不算。
@@ -1230,14 +1267,15 @@ function isBan(s: string, m: RegExpMatchArray, landlordOnly: RegExp, tenant: Reg
   if (/^(?!放棄|拋棄)[^,並且及或而與和]{2,14}(?:放棄|拋棄)/.test(m[0]) && !/^(?:同意|承諾|保證|切結)(?!(?:絕|均|皆)?不)/.test(m[0])) return false;
   // 「不得持偽造收據報稅」「不得重複申請」只禁止造假；「不得因承租人申請補貼而調漲租金」是保護承租人。
   // 「不得以本租約為由申請租金補貼」後面沒有接漲租、終止，禁止的就是申請本身。
-  if (ABUSE_ONLY.test(m[0]) || inlineUnqualified(before + m[0]) || (/^(?:不得|不可|不能|不准)(?:因|藉|以)|^(?:同意|承諾|保證|切結|約定|答應)[^,]{0,8}不(?:因|藉|以)/.test(m[0]) && RETALIATE.test(after) && !/^(?:扣抵|扣除)(?:,|$)/.test(after))) return false;
+  const own = withoutOtherFraud(m[0], after);
+  if (ABUSE_ONLY.test(own) || inlineUnqualified(before + m[0]) || (/^(?:不得|不可|不能|不准)(?:因|藉|以)|^(?:同意|承諾|保證|切結|約定|答應)[^,]{0,8}不(?:因|藉|以)/.test(m[0]) && RETALIATE.test(after) && !/^(?:扣抵|扣除)(?:,|$)/.test(after))) return false;
   // 「不得因申請租金補貼而停止繳付租金」：不准的是停繳租金，不是申請
   if (/^(?:不得|不可以?|不能|不准|不許|禁止|嚴禁|無權)(?:因|藉|以)/.test(m[0]) && /^[^,]{0,6}(?:,?(?:而|就|便|即|致|導致|進而)|為由,?)[^,]{2}/.test(after)) return false;
   // 「第三人不得遷入戶籍」「不得將租金補貼申請撤回」：管的是別人，或不准的是撤回。
   if (/(?:第三人|第三者|他人|別人|親友|訪客|非承租人)(?:均|皆|亦|一律)?$/.test(before) && !/乙方|(?<!非)承租[人方]|房客|租客/.test(before)) return false;
   if (/^[之的]?(?:申請|案件?)?(?:撤回|撤銷|取消)/.test(after)) return false;
   // 「不得將未實際居住者之戶籍遷入」「不得以他人名義申請」限制的是別人，不是承租人自己。
-  if (THIRD_PARTY.test(m[0].replace(/非(?:承租人|承租方|乙方|房客|本人)/g, "他人")) && !/(?:自己|本人|承租人|承租方|乙方|房客)[^,]{0,3}(?:或|及|與|和|、)/.test(m[0])) return false;
+  if (THIRD_PARTY.test(own.replace(/非(?:承租人|承租方|乙方|房客|本人)/g, "他人")) && !/(?:自己|本人|承租人|承租方|乙方|房客)[^,]{0,3}(?:或|及|與|和|、)/.test(m[0])) return false;
   // 「不得以甲方名義申請」：不准的是冒房東的名；「不得將戶籍遷入後拒絕遷出」：遷入本身可以
   if (landlordOnly.test(m[0].split(/[之的]?名義/)[0]) || /^後(?:拒|不|未|仍)/.test(after)) return false;
   // 「不得申請租金補貼以外之政府補助」：不准的是別的補助；「不得將申請租金補貼之義務轉嫁甲方」：不准的是轉嫁
@@ -1371,7 +1409,7 @@ function isRestricted(s: string, act: RegExp, rules: Restrictions): boolean {
     // 「申請租金補貼租金即調高2000元並修改租約」：修改是後果，不是拿改過的文件去申請
     const deed = before + m[0] + after.slice(0, after.search(CONSEQUENCE) >>> 0);
     const caught = /(?:被|經|遭)?(?:查獲|查明|查到|發現|抓到)/.test(after);
-    if ((rules.protectedAct.test(before) && !/並非不能|並非不得/.test(before) && !(caught && /(?:未經告知|未告知|偷偷|暗中|私自)/.test(before))) || (rules.landlordReacts.test(before) && !GRANTED_AFTER.test(then || (clauses[i + 1] ?? ""))) || (ABUSE_ONLY.test(own) && ABUSE_ONLY.test(deed)) || afterLease(before) || afterLease(clauses[i - 1]?.match(ENDED_LAST)?.[0] ?? "") || (THIRD_PARTY.test(own) && !TENANT_TOO.test(own)) || (OTHER_OBJECT.test(after) && !rules.asksLandlord.test(after))) return false;
+    if ((rules.protectedAct.test(before) && !/並非不能|並非不得/.test(before) && !(caught && /(?:未經告知|未告知|偷偷|暗中|私自)/.test(before))) || (rules.landlordReacts.test(before) && !GRANTED_AFTER.test(then || (clauses[i + 1] ?? ""))) || (ABUSE_ONLY.test(own) && ABUSE_ONLY.test(deed) && withoutOtherFraud(before + m[0], after) === before + m[0]) || afterLease(before) || afterLease(clauses[i - 1]?.match(ENDED_LAST)?.[0] ?? "") || (THIRD_PARTY.test(own) && !TENANT_TOO.test(own)) || (OTHER_OBJECT.test(after) && !rules.asksLandlord.test(after))) return false;
     // 「乙方若撤回租金補貼申請,甲方得終止租約」：罰的是撤回，不是申請。「若不撤回」「甲方要求撤回」不算
     if (WITHDRAWS.test(before) && (/(?:如|若|倘|一旦)/.test(before) || /^[^,應須]{0,6}(?:時|後|者|的話)/.test(after))) return false;
     // 「乙方不符合申請資格時,申請租金補貼視為違約」：只罰沒有資格還去申請
@@ -1422,13 +1460,33 @@ function isRestricted(s: string, act: RegExp, rules: Restrictions): boolean {
   }));
 }
 
-function checkBans(sentences: string[], { landlord, tenant }: Parties): RiskFinding[] {
+// 「若申請租金補貼,每月租金優惠調整為10000元」：比約定的租金低就是減租，不是處罰。
+const AMOUNT = "([\\d一二兩三四五六七八九十百千萬零壹貳參叁肆伍陸柒捌玖拾佰仟,]{1,12})[元圓]整?";
+const RENT_SET_TO = new RegExp(
+  `(優惠[之的]?)?(?<!每[坪人房間床週周日年季][^,]{0,3}|[年週周日季])((?:月租|租金|房租)[^,元圓\\d]{0,10}?)(?:[由自從](?:新[臺台]幣|NT\\$?)?${AMOUNT})?([^,元圓\\d]{0,6}?)(?:調整為|變更為|改為|改收)(?:每月|月?租金|新[臺台]幣|NT\\$?|\\$){0,2}${AMOUNT}(?!\\/(?!月)|[(]?每(?!個?月))`, "g");
+// 這些字後面的金額是有條件的，不是現在約定的租金。
+const RENT_IF = /若|如(?![下附期])|倘|一旦|續約|申請|請領|報稅|申報|設籍|遷入|次年|第[二三四五\d]年/;
+function markReductions(sentences: string[], find: FindNumbers): string[] {
+  let known: number | null | undefined;
+  const agreed = () => (known === undefined ? (known = findMonthlyRent(sentences.map((s) => s.slice(0, s.search(RENT_IF) >>> 0)), find)) : known);
+  return sentences.map((s) => s.replace(RENT_SET_TO, (all, offer = "", head: string, from: string | undefined, mid: string, to: string) => {
+    const said = offer + head + mid;
+    if (/漲|高|加|費|押|保證金|取消|停止|不/.test(said)) return all;
+    const base = from ? find(from)[0]?.value ?? null : agreed();
+    const now = find(to)[0]?.value;
+    // 不知道原租金時，寫明優惠、減、降才當作減租。
+    return now !== undefined && (base === null ? /優惠|減|降|折/.test(said) : now <= base) ? `租金調降為${to}元` : all;
+  }));
+}
+
+function checkBans(sentences: string[], { landlord, tenant }: Parties, find: FindNumbers): RiskFinding[] {
   const landlordOnly = new RegExp(`(?:${landlord})(?:均|亦|也|皆|並|絕)?$`);
   const byTenant = new RegExp(tenant);
   const rules = restrictionsOf(landlord, tenant);
+  const reduced = markReductions(sentences, find);
   return BANS.flatMap(({ finding, indirect, patterns, act }) => {
     let restricted = false;
-    for (const s of sentences) {
+    for (const [i, s] of sentences.entries()) {
       for (const p of patterns) {
         for (const m of s.matchAll(p)) {
           if (!isBan(s, m, landlordOnly, byTenant)) continue;
@@ -1436,7 +1494,7 @@ function checkBans(sentences: string[], { landlord, tenant }: Parties): RiskFind
           restricted = true;
         }
       }
-      restricted ||= isRestricted(s, act, rules);
+      restricted ||= isRestricted(reduced[i], act, rules);
     }
     return restricted ? [{ ...indirect }] : [];
   });
@@ -1808,7 +1866,7 @@ export function checkLeaseText(raw: string, findRaw: FindNumbers): RiskFinding[]
   // 店面、辦公室、土地、車位、設備：不適用住宅的公告，也不能直接說押金違法。
   return [
     /租|押金/.test(text) ? checkDeposit(sentences, subject, find) : null,
-    ...(subject === "other" ? [] : checkBans(sentences.map(canonicalBan), PARTIES)),
+    ...(subject === "other" ? [] : checkBans(sentences.map(canonicalBan), PARTIES, find)),
     checkEntry(entrySentences, PARTIES),
   ].filter((f) => f !== null);
 }
