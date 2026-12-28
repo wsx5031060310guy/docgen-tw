@@ -2989,3 +2989,17 @@ it("每一種否定詞在每條規則都認得", () => {
   }
   expect(wrong).toEqual([]);
 });
+
+it("別的費用退款不減押金；押金改價後以新的為準", () => {
+  const wrong: string[] = [];
+  const expectAnswer = (text: string, expected: Answer) => { if (answer(text) !== expected) wrong.push(text); };
+  for (const fee of ["管理費", "水電費", "清潔費", "停車費", "仲介費", "網路費", "預付租金", "訂金", "鑰匙費", "搬運費", "瓦斯費"]) {
+    for (const back of [`${fee}已退回30000元`, `${fee}30000元已退還`, `並已退回${fee}30000元`, `甲方已退還${fee}30000元`, `${fee}已退回二個月`]) expectAnswer(`月租15000元。押金60000元，${back}。`, 4);
+  }
+  for (const back of ["已退回30000元", "押金已退回30000元", "甲方已返還30000元", "已退還乙方30000元", "其中30000元已退回"]) expectAnswer(`月租15000元。押金60000元，${back}。`, "-");
+  for (const verb of ["改收", "改為", "調整為", "調降為", "變更為", "降為", "減為", "修正為", "更正為", "減收為", "調為", "降至", "減至", "改成", "下修為"]) {
+    for (const text of [`押金三個月。雙方同意押金${verb}二個月租金。`, `押金三個月，雙方同意押金${verb}二個月。`, `押金三個月，現${verb}二個月。`, `原押金三個月，經雙方協議${verb}二個月。`]) expectAnswer(text, "-");
+    for (const text of [`押金三個月。續約時押金${verb}二個月。`, `押金三個月。月租金${verb}15000元。`, `押金三個月，若續約則押金${verb}二個月。`, `押金三個月，管理費${verb}二個月。`]) expectAnswer(text, 3);
+  }
+  expect(wrong).toEqual([]);
+});

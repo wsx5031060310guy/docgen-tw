@@ -255,6 +255,9 @@ const NOT_GIVEN_BACK = /(?:未|不|沒有?|無[須需]|毋須|拒絕?|暫緩|延
 const GAVE_BACK_ALREADY = /^[^。;]{0,30}?(?:已經?|業經)[^,。;]{0,6}(?:退回|退還|返還|抵充?|折抵)/;
 const pendingRefund = (between: string) => REFUND_IF.test(between) || NOT_GIVEN_BACK.test(between) || (REFUND_LATER.test(between) && !/已|業經/.test(between));
 
+// 「管理費已退回30000元」「已退回訂金30000元」：退的不是押金
+const OTHER_REFUND = /管理費|水電|電費|水費|瓦斯|網路費|清潔費|停車|車位|修繕費|家具|傢俱|仲介費|違約金|利息|[訂定]金|預付|搬[家運]費|鑰匙費/;
+
 /** `text` 從「原收…」開始。讀不出現在還留多少回傳 null。 */
 function keptDeposit(text: string, find: FindNumbers): StatedDeposit | null {
   if (!/^原/.test(text)) return null;
@@ -266,7 +269,8 @@ function keptDeposit(text: string, find: FindNumbers): StatedDeposit | null {
     return isMoney(text, h) && !IN_FOREIGN.test(text.slice(0, h.start).replace(/\(約[^()]*\)/g, "")) ? { amount: h.value } : null;
   };
   const remaining = (d: StatedDeposit | null) => d && { ...d, remaining: true };
-  const hits = find(text);
+  const all = find(text);
+  const hits = all.filter((h, i) => !i || !OTHER_REFUND.test(text.slice(all[i - 1].end, h.start).split(",").pop()!));
   if (!hits.length || !ORIGINAL.test(text.slice(0, hits[0].start))) return null;
   // 「滿一年後退回二個月」：「一年」也是數字，要找真正寫退多少的那一個
   const refund = hits.slice(1).find((h) => GIVEN_BACK.test(text.slice(0, h.start)));
@@ -309,7 +313,7 @@ const FOR_OTHER_FEE = /^[元圓]?整?(?:作為?|當作|用作?|是|為|之|的)?
 const EACH_CEILING = /^[^,]{0,6}?(?:上限|為限|以下|以內|之內)/;
 const CEILING_AFTER = /^(?:個半?月|倍|%|[元圓]整?)[^,\d日天週周於]{0,8}?(?:上限|為限|以下|以內|之內|內)/;
 // 「押金由 60,000 元調降為 30,000 元」：後面那個才是現在的押金。
-const REVISED = /^(?:[元圓]整?|個半?月半?(?:份)?(?:租金|房租)?),?(?:現|今|嗣|後|經|雙方|合意|同意|協議|約定|議定){0,3}(?:調[降整升高漲]?|降|減|改|變更|修[正改])[低少]?(?:為|至|成|到|收)/;
+const REVISED = /^(?:[元圓]整?|個半?月半?(?:份)?(?:租金|房租)?),?(?:現|今|嗣|後|經|雙方|合意|同意|協議|約定|議定){0,3}(?:調[降整升高漲]?|降|減|改|變更|下?修[正改]?)[低少]?(?:為|至|成|到|收為?)/;
 // 「押金於滿一年後由60000元調降為30000元」「若續約則由…」：調整還沒發生，現在收的是前面那個數字。
 const CHANGES_LATER = /(?:若|如(?!下)|倘|續約|滿|次年|第[二三四五\d]年)[^,()]{0,12}$/;
 // 「押金不得按三個月租金收取,應按二個月租金收取」：禁止的那個數字不是約定；「不得低於三個月」則真的要收這麼多。
@@ -579,7 +583,7 @@ function findMonthlyRent(sentences: string[], find: FindNumbers): number | null 
 const ONE_MORE = /(?:另(?:外|行)?|再|加|額外|外加|並)(?:應|須|需|要)?(?:加)?(?:收|付|繳|給|交|支)[^,]{0,12}$|(?:另外?|尚|還)(?:有|計|加|附)[^,]{0,8}$|(?:[元圓]整?|月|租金)(?:以?及|與|和|暨|、|加上?|另)$/;
 const INSTEAD = /或|擇一|改(?:收|付|以|為)|代替|取代|抵充|不(?:另|再)|不得|無須|無需/;
 // 「押金原為60000元,雙方同意將押金調降為30000元」：後面那個才是現在的押金。有條件的（續約、滿一年後才調）不算，原來的仍要看。
-const NOW_REVISED = /^(?:(?:金額|數額|總額)?(?:已|經|業經)?(?:調整|調降|調升|調高|調低|變更|修改|修正|更正|改|降|減|減少|降低)(?:為|成|至|到)|僅收|只收|實收)/;
+const NOW_REVISED = /^(?:(?:金額|數額|總額)?(?:已|經|業經)?(?:調[整降升高低]?|變更|修[改正]|下修|更正|改|降低?|減[少收]?)(?:為|成|至|到)|改收|僅收|只收|實收)/;
 const REVISED_LATER = /若|如|倘|續|滿|後|(?<!即日)起|次年|第[二三四五\d]年|得/;
 // 「另收履約保證金15000元,連同押金共30000元」「(即押金二個月)」「該保證金」：說的是同一筆或總數，不是又一筆。
 const SAME_OR_SUM = /(?:連同|加上|包含|包括|含|即|稱|為|該|此|上[述開]|前[述開揭]|[兩二三各]筆)[^,]{0,4}$|\($/;
@@ -602,9 +606,9 @@ function afterRefund(d: StatedDeposit | null, portion: string, find: FindNumbers
   let current = d;
   for (const m of portion.matchAll(/(?:已經?|業經)(?:退回|退還|返還)/g)) {
     const lead = portion.slice(Math.max(0, portion.lastIndexOf(",", m.index) + 1), m.index);
-    if (NAMED_FEE.test(lead) || pendingRefund(lead)) continue;
     const tail = portion.slice(m.index + m[0].length);
     const h = find(tail)[0];
+    if (OTHER_REFUND.test(lead + tail.slice(0, h?.start ?? 0).split(",")[0]) || pendingRefund(lead)) continue;
     if (!h || h.start > 6) return null;
     const month = MONTHS.exec(tail.slice(h.end));
     if (month) current = { ...current, months: (current.months ?? 0) - h.value - (month[1] || month[2] ? 0.5 : 0), additive: current.additive || current.months === undefined, remaining: true };
@@ -900,7 +904,7 @@ const LEASE_WORDS: [RegExp, string][] = [
   [/外加(?=[^,。;]{0,12}(?:押金|保證金|擔保金))/g, "另收"], [/收下(?=[^,。;]{0,8}(?:押金|保證金))/g, "收取"],
   [/(?:給付|支付|交付|付給?)(甲方|出租人|出租方|房東|屋主)(?:賠償|補償)金?/g, "賠償$1"],
   [/(?:不論|無論|不問|不管)[^,。;]{0,6}(?:經|獲|得|通知|告知|知會)(?:乙方|承租人|承租方|房客|租客)?(?:同意|許可|允許)?(?=[,。;])/g, "無須通知乙方"],
-  [/(?:以|將|就)?(?:本約|本屋)?(?:租金|房租)(?:支出)?列舉扣除(?:額)?/g, "申報租金支出"], [/列舉扣除租金/g, "申報租金支出"], [/加租/g, "調漲租金"], [/參個月/g, "三個月"],
+  [/(?:以|將|就)?(?:本約|本屋)?(?:租金|房租)(?:支出)?列舉扣除(?:額)?/g, "申報租金支出"], [/(?<=[,，])押金(?=(?:已經?|業經)(?:退回|退還|返還))/g, ""], [/列舉扣除租金/g, "申報租金支出"], [/加租/g, "調漲租金"], [/參個月/g, "三個月"],
   [/租期結束/g, "租約終止"], [/扣稅/g, "抵稅"], [/辦理戶籍登記(?!資料)/g, "設籍"],
   [/((?:每月)?(?:月租金?|房租|租金)[^,。;]{0,30}?)改收(?=[^,。;]{0,16}[元圓])/g, "$1改為"],
   [/([戶籍口]{2})(?:禁止|嚴禁|不准)(?=掛|遷|設)/g, "$1不能"], [/有權擅自/g, "得擅自"],
