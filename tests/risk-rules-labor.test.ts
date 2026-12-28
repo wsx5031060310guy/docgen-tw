@@ -961,3 +961,18 @@ it("別條的培訓要年限對得上、這一條也沒說沒培訓，才降成�
   expectLevel("甲方出資提供專業培訓。乙方未滿一年離職應賠償甲方三個月薪資。", "yellow");
   expect(wrong).toEqual([]);
 });
+
+it("「下列條款不得修改」後面的項目照樣檢查；還沒離職就不投保也要提醒", () => {
+  const wrong: string[] = [];
+  const expectIds = (clause: string, ids: string[]) => { if (idsOf(clause).join() !== ids.join()) wrong.push(clause); };
+  for (const [item, id] of [["乙方自願放棄加班費", OVERTIME], ["試用期間不投保勞保", INSURANCE], ["乙方未滿一年離職須賠償甲方五萬元", RESIGNATION], ["遲到一次扣500元", LATE], ["乙方懷孕應離職", PREGNANCY]]) {
+    for (const head of ["下列條款不得修改", "下列約定不得變更", "雙方不得違反下列約定", "以下條款不得刪除", "下列約定不得撤回", "雙方對下列條款不得異議", "下列條款並非無效", "下列約定不因簽署日期而無效", "不得終止下列約定", "雙方不得拒絕下列條件", "下列約定不得主張無效"]) expectIds(`${head}：\n1. ${item}`, [id]);
+    for (const head of ["甲方不得有下列行為", "下列約定無效", "甲方不得約定下列事項", "禁止下列行為", "下列條款均屬無效", "甲方不得要求乙方同意下列事項", "不得有以下約定", "嚴禁下列情形"]) expectIds(`${head}：\n1. ${item}`, []);
+  }
+  for (const when of ["乙方未離職期間", "乙方尚未離職時", "乙方離職前", "乙方在職期間", "乙方未辦理離職前", "乙方不離職者", "乙方申請離職前", "乙方未留職停薪期間", "乙方非離職期間", "乙方離職須預告且試用期間"]) expectIds(`${when}不投保勞保`, [INSURANCE]);
+  for (const when of ["乙方離職後", "乙方離職者", "乙方離職時", "乙方離職之日起", "乙方留職停薪期間", "乙方退休後", "乙方離職當日起", "乙方契約終止後"]) {
+    expectIds(`${when}不投保勞保`, []);
+    expectIds(`${when}，甲方不為乙方投保勞保`, []);
+  }
+  expect(wrong).toEqual([]);
+});

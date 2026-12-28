@@ -72,7 +72,12 @@ function isExcluded({ text, next }: Sentence, start: number, end: number): boole
 }
 
 // 「甲方不得有下列行為：1.… 2.…」「下列約定無效：(1)…」後面同一層的項目都是被禁止的寫法。
-const isListHead = (part: string) => part.endsWith(":") && /不[得可能應准許]|禁止|嚴禁|無效/.test(part.slice(0, -1).split(":").pop() ?? "");
+// 「下列條款不得修改：」「不得違反下列約定：」是要人照著做，後面列的不是被禁止的事。
+const KEEPS_TERMS = new RegExp(`(?:${BANNED}|無權|不)[^,]{0,4}(?:修[改正訂]|變更|更[改動]|刪[除改]|撤[回銷]|取消|終止|解除|違反|違背|牴觸|拒絕|拒不|異議|爭執|反悔|否認|免除|排除|主張[^,]{0,6}無效|(?:不|未)(?:遵守|履行|配合|同意))|(?:並非|不是|不因[^,]{0,8}|未|非)[^,]{0,2}無效`);
+const isListHead = (part: string) => {
+  const head = part.slice(0, -1).split(":").pop() ?? "";
+  return part.endsWith(":") && /不[得可能應准許]|禁止|嚴禁|無效/.test(head) && !KEEPS_TERMS.test(head);
+};
 const WORKER_LIST = new RegExp(`${WORKER}[^,:]{0,10}(?:不[得可能應准許]|禁止|嚴禁)|(?:禁止|嚴禁)${WORKER}`);
 const markerOf = (s: string) =>
   s.match(/^(?:(\()?(?:(\d{1,2})|[一二三四五六七八九十]{1,3})[).、])/)?.slice(1).map(Boolean).join() ?? null;
@@ -172,7 +177,7 @@ const NO_INSURANCE = [
 ];
 
 // 離職後、留職停薪期間停保是正常的；「離職須預告,試用期間不投保」不算。
-const INSURANCE_ENDS = /(?:離職|辭職|退職|留職停薪)(?:後|期間|者|時|當日|之?日)?起?,?[^,]*$/;
+const INSURANCE_ENDS = /(?<!(?:未|不|非|沒有?|無|預告|申請|提出)[^,]{0,3})(?:(?:離職|辭職|退職|退休|留職停薪|契約終止|終止契約)(?:生效)?(?:後|者|時|當日|之?日|期間|中|(?=,|即|不再|停止|始))|留職停薪)起?,?[^,]*$/;
 
 // ----- 做不滿一定期間離職就要賠 -----
 const LEAVE = "(?:離職|辭職|終止|求去)";
