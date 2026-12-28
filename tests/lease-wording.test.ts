@@ -2,7 +2,7 @@ import { readFileSync } from "node:fs";
 import path from "node:path";
 import { describe, expect, it } from "vitest";
 import { englishRiskFinding } from "../lib/i18n/pages/contract-new";
-import { runTextOnlyRiskCheck } from "../lib/risk-rules-text";
+import { collectLeaseTextEvidence, runTextOnlyRiskCheck } from "../lib/risk-rules-text";
 
 // 題庫每行是「代號 空格 句子」；「-」是不該有任何租約提醒，好幾個字母是好幾種提醒都要有。
 const CODES: Record<string, string> = {
@@ -13,7 +13,11 @@ const CODES: Record<string, string> = {
   "lease-landlord-enters-anytime": "E",
 };
 const sorted = (codes: string) => [...codes].sort().join("");
-const lease = (text: string) => runTextOnlyRiskCheck(text).filter((f) => f.id.startsWith("lease-"));
+// 這批題庫驗證抽取出的租約語意；快檢是否能據此下結論，另由公開入口測試。
+const lease = (text: string) => {
+  const { deposit, bans, entry } = collectLeaseTextEvidence(text);
+  return [deposit, ...bans, entry].filter((f) => f !== null);
+};
 const found = (text: string) => sorted(lease(`住宅租賃契約。${text}`).map((f) => CODES[f.id] ?? `(${f.id})`).join("")) || "-";
 const load = (file: string) =>
   readFileSync(path.join(__dirname, "fixtures", file), "utf8").split("\n").filter(Boolean).map((line) => {

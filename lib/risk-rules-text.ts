@@ -5,7 +5,7 @@
 // (amount >= 1M, lacking 管轄法院, etc.).
 
 import { findDates, minWageForStart, runRiskCheck, type RiskFinding, summarizeRisk } from "./risk-rules";
-import { checkLeaseText } from "./risk-rules-lease";
+import { checkLeaseText, collectLeaseEvidence } from "./risk-rules-lease";
 
 const DIGITS: Record<string, number> = {
   零: 0, 〇: 0, "○": 0, 一: 1, 壹: 1, 二: 2, 貳: 2, 兩: 2, 三: 3, 參: 3, 叁: 3, 四: 4, 肆: 4,
@@ -677,6 +677,11 @@ function runExtractedRules(sentences: string[]): RiskFinding[] {
   const hours = findDailyHours(sentences);
   if (hours !== null) findings.push(...check("employ", { work_hours: String(hours) }));
   return findings;
+}
+
+/** 語句抽取的候選結果；尚未套用快檢的判定門檻，不可直接當成對使用者的結論。 */
+export function collectLeaseTextEvidence(fullText: string) {
+  return collectLeaseEvidence(normalize(fullText), findNumbers);
 }
 
 export function runTextOnlyRiskCheck(fullText: string): RiskFinding[] {

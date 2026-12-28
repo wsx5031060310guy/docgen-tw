@@ -1,7 +1,7 @@
 import { describe, expect, it } from "vitest";
 import { englishRiskFinding } from "../lib/i18n/pages/contract-new";
 import { runRiskCheck, type RiskFinding } from "../lib/risk-rules";
-import { runTextOnlyRiskCheck } from "../lib/risk-rules-text";
+import { collectLeaseTextEvidence, runTextOnlyRiskCheck } from "../lib/risk-rules-text";
 import { TEMPLATES, buildContractDocument } from "../lib/templates";
 
 const OVER = "lease-deposit-over-2-months";
@@ -14,7 +14,11 @@ const ENTRY = "lease-landlord-enters-anytime";
 // 補上管轄與違約文字，避免「缺條款」提示干擾。
 const TAIL = "\n違約者應負損害賠償責任。\n雙方同意以臺灣臺北地方法院為第一審管轄法院。";
 const HOME = "房屋租賃契約，供居住使用。每月租金新臺幣 15,000 元。";
-const check = (text: string) => runTextOnlyRiskCheck(text + TAIL);
+// 歷史句庫驗的是語句抽取，包括使用者不應看到確定金額的複雜句。
+const check = (text: string) => {
+  const { deposit, bans, entry } = collectLeaseTextEvidence(text + TAIL);
+  return [deposit, ...bans, entry].filter((f) => f !== null);
+};
 const ids = (text: string) => check(text).map((f) => f.id);
 const home = (text: string) => ids(HOME + text);
 
@@ -805,7 +809,8 @@ it("租約提到買方仍要檢查、寫明再收的同名押金是兩筆、不�
 // 答案是先照句子的意思人工判斷寫下的。before：改動前就要對的反例；數字是押金幾個月。
 type Answer = "-" | typeof SUBSIDY | typeof TAX | typeof HOUSEHOLD | typeof ENTRY | number;
 const answer = (text: string): Answer => {
-  const all = runTextOnlyRiskCheck("住宅租賃契約。" + text).filter((f) => f.id.startsWith("lease-"));
+  const { deposit, bans, entry } = collectLeaseTextEvidence("住宅租賃契約。" + text);
+  const all = [deposit, ...bans, entry].filter((f) => f !== null);
   expect(all.length, text).toBeLessThanOrEqual(1);
   if (!all.length) return "-";
   return all[0].id === OVER ? (all[0].params!.months as number) : (all[0].id as Answer);
@@ -1376,7 +1381,7 @@ it.each([
 ] as [string, Answer][])("第十四版：%s → %s", (text, expected) => expect(answer(text)).toBe(expected));
 
 it("押金一部分寫幾個月、一部分寫金額：提醒裡的金額要是合計", () => {
-  const found = runTextOnlyRiskCheck("住宅租賃契約。每月租金15000元。押金一個月租金另加現金30000元。").find((f) => f.id === OVER);
+  const found = check("住宅租賃契約。每月租金15000元。押金一個月租金另加現金30000元。").find((f) => f.id === OVER);
   expect(found?.detail).toContain("押金 NT$45,000、月租 NT$15,000，約等於 3 個月租金");
 });
 
