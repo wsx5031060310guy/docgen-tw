@@ -3034,3 +3034,24 @@ it("「不得因甲而乙」禁止的是乙；「甲方不得…，但得加收�
   }
   expect(wrong).toEqual([]);
 });
+
+it("「除外」和「不在此限」一樣看；押金改成新數額就不再相加；清單分得出是誰做的事", () => {
+  const wrong: string[] = [];
+  const expectAnswer = (text: string, expected: Answer) => { if (answer(text) !== expected) wrong.push(text); };
+  for (const except of ["不在此限", "除外", "不受此限", "不在此列", "不適用之", "不適用前項規定", "為例外", "例外"]) {
+    for (const text of [`甲方得隨時進入屋內，應於進入前三日通知乙方，但乙方不在家時${except}。`, `甲方得隨時進入屋內，應事先通知乙方，但帶看時${except}。`, `甲方得隨時進入房屋，應於一日前通知乙方，惟查看屋況時${except}。`]) expectAnswer(text, ENTRY);
+    for (const text of [`甲方進入屋內應於三日前通知乙方，但緊急情況${except}。`, `甲方進入房屋應事先通知乙方，但發生火災時${except}。`, `乙方不得轉租，但經甲方同意者${except}。`]) expectAnswer(text, "-");
+  }
+  const mixed = "月租15000元。押金一個月租金另加30000元。";
+  expectAnswer(mixed, 3);
+  for (const verb of ["改為", "調整為", "改收", "變更為", "調降為"]) {
+    expectAnswer(`${mixed}雙方同意押金${verb}二個月租金。押金金額為30000元。`, "-");
+    expectAnswer(`${mixed}雙方同意押金${verb}30000元。`, "-");
+    expectAnswer(`${mixed}雙方同意押金${verb}三個月租金。押金金額為45000元。`, 3);
+  }
+  for (const [act, id] of [["申請租金補貼", SUBSIDY], ["遷入戶籍", HOUSEHOLD], ["申報租金支出", TAX]] as [string, Answer][]) {
+    for (const head of ["甲方得因乙方有下列行為終止租約", "乙方有下列行為，甲方得終止租約", "甲方於乙方有下列情形時得終止租約", "乙方不得有下列行為", "甲方禁止乙方有下列行為", "出租人得因承租人有下列情形終止契約", "房東因房客有下列行為得解除租約"]) expectAnswer(`${head}：\n（一）${act}\n（二）積欠租金`, id);
+    for (const head of ["甲方不得有下列行為", "甲方不得禁止下列行為", "出租人不得限制下列事項", "房東不得因下列情形終止租約"]) expectAnswer(`${head}：\n（一）禁止乙方${act}\n（二）擅自調漲租金`, "-");
+  }
+  expect(wrong).toEqual([]);
+});

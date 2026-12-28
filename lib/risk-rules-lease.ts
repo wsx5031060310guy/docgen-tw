@@ -665,6 +665,7 @@ function checkDeposit(written: string[], subject: Subject, find: FindNumbers): R
   let months = 0;
   let amount = 0;
   let additive = false;
+  const clearMain = () => { months = amount = 0; additive = false; };
   let main = ""; // 主押金寫的是哪個名稱
   let early: { name: string; sentence: string } | null = null; // 目前的主押金其實是先寫的「另收…」
   let knownRent: number | null | undefined;
@@ -678,7 +679,7 @@ function checkDeposit(written: string[], subject: Subject, find: FindNumbers): R
       while (pledges.length && pledges[0].index < at) {
         const m = pledges.shift()!;
         const lead = s.slice(Math.max(0, m.index - 12), m.index);
-        if (/(?:改|調[降整高]|變更|降|議定|約定|採)(?:為|成|採|以)?$/.test(lead) && !REVISED_LATER.test(s.slice(Math.max(0, m.index - 30), m.index).replace(/最後|最終/g, ""))) months = amount = 0;
+        if (/(?:改|調[降整高]|變更|降|議定|約定|採)(?:為|成|採|以)?$/.test(lead) && !REVISED_LATER.test(s.slice(Math.max(0, m.index - 30), m.index).replace(/最後|最終/g, ""))) clearMain();
         months = Math.max(months, find(s.slice(m.index + 1, m.index + 3))[0]?.value ?? 0);
       }
     };
@@ -687,7 +688,7 @@ function checkDeposit(written: string[], subject: Subject, find: FindNumbers): R
       const nextLabel = terms[i + 1]?.index ?? s.length;
       const d = afterCurrentChange(afterRefund(depositAt(s, m.index, m.index + m[0].length, nextLabel, find), s.slice(m.index + m[0].length, nextLabel), find), s.slice(m.index + m[0].length, nextLabel), find);
       if (!d && (more.has(m[0]) || main === m[0]) && (waivedInFull(s, m.index, m.index + m[0].length) || REFUNDED_ALL.test(s.slice(m.index + m[0].length, nextLabel)))) {
-        if (!more.delete(m[0])) months = amount = 0;
+        if (!more.delete(m[0])) clearMain();
         return;
       }
       const lead = s.slice(Math.max(0, m.index - 20), m.index).split(",").pop() ?? "";
@@ -723,7 +724,7 @@ function checkDeposit(written: string[], subject: Subject, find: FindNumbers): R
         const retold = equal && (/退|還/.test(own) || (s !== early.sentence && (![m[0], early.name].includes("履約保證金") || /退|還|抵|扣/.test(s))));
         if (!retold && !SAME_OR_SUM.test(lead) && !INSTEAD.test(lead) && !INCLUDES.test(after) && !(equal && /^(?:共|合計|總計|計)/.test(after))) {
           more.set(early.name, { months, amount, additive });
-          months = amount = 0;
+          clearMain();
           early = null;
         }
       }
@@ -736,7 +737,7 @@ function checkDeposit(written: string[], subject: Subject, find: FindNumbers): R
           more.set(m[0], { months: d.months ?? 0, amount: d.amount ?? 0, additive: Boolean(d.additive) });
           return;
         }
-        months = amount = 0;
+        clearMain();
       }
       // 「押金四個月。押金原收四個月,已退回二個月」：後面講的是現在還留多少，前面的原數不再算。
       if (d?.remaining) {
@@ -744,8 +745,7 @@ function checkDeposit(written: string[], subject: Subject, find: FindNumbers): R
           more.set(m[0], { months: d.months ?? 0, amount: d.amount ?? 0, additive: Boolean(d.additive) });
           return;
         }
-        months = amount = 0;
-        additive = false;
+        clearMain();
       }
       if (d && !added && !main) main = m[0];
       if (d?.additive) additive = true;
@@ -905,6 +905,7 @@ const LANDLORD = "出租人|出租方|房東|屋主|甲方";
 const TENANT = "承租人|承租方|房客|租客|住戶|訪客|乙方";
 const PARTIES: Parties = { landlord: LANDLORD, tenant: TENANT };
 const LEASE_WORDS: [RegExp, string][] = [
+  [/(?:不受此限制?|不在此列|(?:則)?不適用(?:之|(?:前[項述段]|本[項條]|此)[之的]?(?:規定|約定|限制))?|(?<!排)除外|(?:則)?(?:為|屬|是|作為)?例外)(?=[,，。;；\n]|$)/g, "不在此限"],
   [/發還/g, "退還"], [/賠付|補償(?=乙方|承租人|房客|租客|損失)/g, "賠償"], [/算作違約|構成違約/g, "視為違約"],
   [/抑或|或者/g, "或"], [/並且/g, "且"], [/先行(?=通知|告知|知會|同意|許可|允許|准許)/g, "事先"], [/毋[須需庸]|無庸|不需要/g, "無須"], [/不許/g, "不准"],
   [/外加(?=[^,。;]{0,12}(?:押金|保證金|擔保金))/g, "另收"], [/收下(?=[^,。;]{0,8}(?:押金|保證金))/g, "收取"],
@@ -1579,7 +1580,7 @@ function carryHeading(text: string): string {
     next = 0;
     if (!LIST_HEAD.test(line) || !/(?:[:：]|事項|行為|情[形事]|終止|解除|違約|契約|租約|押金)\s*$/.test(line)) return line;
     next = 1;
-    const byLandlord = /(?:甲方|出租人|房東|屋主)[^,。;\n]{0,6}(?:不得|不可|禁止|嚴禁|有(?:下列|以下|左列))/.test(line);
+    const byLandlord = /(?:甲方|出租人|房東|屋主)(?:(?!乙方|承租人|房客|租客)[^,。;\n]){0,6}(?:不得|不可|(?:禁止|嚴禁)(?!乙方|承租人|房客|租客)|有(?:下列|以下|左列))/.test(line);
     const ends = !/禁止事項|不得|不可|禁止|嚴禁/.test(line);
     wrap = (said) => {
       if (byLandlord) return `甲方不得${said}`;
