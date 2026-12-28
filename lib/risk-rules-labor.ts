@@ -116,7 +116,7 @@ const OVERTIME_UNCLEAR = /補休|未滿|不滿|不足|擅自|私自|自行(?:加
 // ----- 不投保勞保 -----
 const INSURANCE = "(?:勞工保險|勞保|勞、?健保|就業保險)";
 const ENROLL = "(?:投保|加保|納保|辦理|參加|加入|提供|保|加(?!班))";
-const BY_SELF = `(?<!(?:免除?|無須|無需|不必|不用|得)${WORKER}?)自行(?:至[^,]{0,8})?`;
+const BY_SELF = `(?<!${EMPLOYER}[^,乙勞員受]{0,3})(?<!(?:免除?|無須|無需|不必|不用|得)${WORKER}?)自行(?:至[^,]{0,8})?`;
 const NO_INSURANCE = [
   new RegExp(
     `(?<!不得|不可|不能|依法|不因[^,]{0,8})(?:不(?:予|另|再|替|幫|為|給|負責|協助|主動)?|無須|無需|毋須|暫緩|免)(?:為|替|幫)?(?:${WORKER}|其)?${ENROLL}[^,費]{0,6}${INSURANCE}|` +
@@ -157,14 +157,17 @@ const LEAVE_JOB = "(?:離職|辭職|去職|退職|解[僱雇]|資遣|辭退|終�
 const PREGNANT = "(?:懷孕|有孕|懷有身孕|結婚|分娩)";
 const PREGNANCY = [
   new RegExp(
-    `${PREGNANT}(?:(?!不得|不可|不會|不應|仍|復職|留職|預告|申請|法定|依法|勞動基準法|勞基法|事由|違(?!者)|重大)[^:]){0,14}?(?:(?<!不|無)(?:應|須|需|即|視為|視同|(?<!${EMPLOYER})同意|(?<!自)願(?!意)|否則|自動)[^,不未避免禁依]{0,6}|${EMPLOYER}(?:得|可|有權|將)[^,不依]{0,6})${LEAVE_JOB}`, "g",
+    `${PREGNANT}(?:(?!不得|不可|不會|不應|仍|復職|留職|預告|申請|法定|依法|勞動基準法|勞基法|事由|違(?!者)|重大)[^:]){0,14}?(?:(?<![不無毋免未非])(?:應|須|需|即|視為|視同|(?<!${EMPLOYER})同意|(?<!自)願(?!意)|否則|自動)[^,不未避免禁依]{0,6}|${EMPLOYER}(?:得|可|有權|將)[^,不依]{0,6})${LEAVE_JOB}`, "g",
   ),
-  new RegExp(`(?<!不|${EMPLOYER}[^,乙勞員受]{0,4})(?:應|須|同意|承諾|保證|願)[^,不]{0,8}${PREGNANT}[^,不]{0,6}${LEAVE_JOB}`, "g"),
+  new RegExp(`(?<![不無毋免未非]|${EMPLOYER}[^,乙勞員受]{0,4})(?:應|須|同意|承諾|保證|願)[^,不]{0,8}${PREGNANT}[^,不]{0,6}${LEAVE_JOB}`, "g"),
 ];
 
 // ----- 遲到扣固定金額 -----
 const LATE = /遲到(?:[^,:應須需得]{0,16},)??(?:(?!假|曠|損|遺失|費)[^,:]){0,24}?(?<!不[得予會另再]?|免|無須|無需|未)(?:扣|罰|樂捐)/g;
 const LATE_UNCLEAR = /全勤|獎金|津貼|比例|實際|時薪|曠[職工]/;
+
+// 照遲到時間扣、又不超過一般時薪的，不算固定罰款：月薪七萬二約每分鐘 5 元、每小時 300 元。
+const fairRate = (before: string) => /每一?分鐘[^,]{0,8}$/.test(before) ? 5 : /每一?小時[^,]{0,8}$/.test(before) ? 300 : 0;
 
 function deductsFixedAmount(s: Sentence, previous: string, find: FindNumbers): boolean {
   return [...s.text.matchAll(LATE)].some((m) => {
@@ -174,7 +177,7 @@ function deductsFixedAmount(s: Sentence, previous: string, find: FindNumbers): b
     // 上一句在講全勤獎金，這句又沒說扣的是薪水，可能只是扣獎金。
     if (/全勤/.test(previous) && !/薪|工資/.test(after)) return false;
     return new RegExp(`^[^,]{0,4}${COUNT}[天日]之?[^,]{0,2}(?:薪|工資)`).test(after) ||
-      find(after).some((n) => n.value > 0 && /^(?:元|圓|塊)/.test(after.slice(n.end)) && /^[^,]{0,10}$|^[^,]{0,4},每次[^,]{0,6}$/.test(after.slice(0, n.start)));
+      find(after).some((n) => n.value > fairRate(s.text.slice(0, end) + after.slice(0, n.start)) && /^(?:元|圓|塊)/.test(after.slice(n.end)) && /^[^,]{0,10}$|^[^,]{0,4},每次[^,]{0,6}$/.test(after.slice(0, n.start)));
   });
 }
 
