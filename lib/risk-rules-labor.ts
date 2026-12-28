@@ -102,6 +102,8 @@ function splitSentences(text: string): Sentence[] {
 
 // 這些寫法是在加重，不是例外：拿掉再判斷，免得「是否離職」「違反」「預告」被當成排除條件。
 const NOT_EXCEPTIONS: [RegExp, string][] = [
+  // 「應無條件賠償」的「無」不是否定
+  [/無條件地?/g, ""],
   [/(?:不論|無論|不問|不管)[^,。;\n]{0,16}(?:是否|有無|有沒有|與否)[^,。;\n]{0,16},/g, ""],
   [/(?:並?未|沒有?|並無)違反[^,。;\n]{0,16},/g, ""],
   [/(?:已|縱使?|雖|即使|即便)(?:依法|依規定|提前|提早|事先|事前|完成|先行|經)*預告(?:期間)?/g, ""],
@@ -140,13 +142,15 @@ function findHits(sentences: Sentence[], patterns: RegExp[], skip: Skip = () => 
 // ----- 放棄加班費 -----
 const OVERTIME_PAY = "(?:加班(?:費|工資|薪資|報酬)|延長(?:工時|工作時間)[之的]?(?:工資|薪資))";
 const NOT_WAIVED = `(?<!(?:${BANNED}|${NO_NEED}|不|不同意|不願意?|未|沒有?|非|不視為|不代表|${REFUSE})(?:預先|事先|同意|自願|因此)?)`;
+// 「加班費由乙方自願放棄」「勞保乙方同意放棄」：名稱寫在前面；「加班費禁止放棄」不算，「不得拒絕放棄」還是要放棄
+const THEN_WAIVED = `(?:(?!禁止|嚴禁|切勿|請勿|免|拒絕)[^,不未無]){0,8}(?:(?:${BANNED}|無權)拒絕)?(?:放棄|拋棄)`;
 const OVERTIME = [
-  new RegExp(`${NOT_WAIVED}(?:放棄|拋棄)[^,補休改]{0,12}${OVERTIME_PAY}|${OVERTIME_PAY}[^,不未無]{0,8}(?:放棄|拋棄)`, "g"),
+  new RegExp(`${NOT_WAIVED}(?:放棄|拋棄)[^,補休改]{0,12}${OVERTIME_PAY}|${OVERTIME_PAY}${THEN_WAIVED}`, "g"),
   new RegExp(
     // 「加班一律不另計薪」「加班均為無償」；後面接的若是交通費、津貼，講的就不是加班費。
     `(?:加班|延長工時)[^,休餐費津獎補依]{0,8}(?:費|工資)?[^,休餐費津獎補依]{0,4}(?:(?<!${BANNED})(?:不|無)(?:另行?|再|予|另外|額外)?(?:計薪|支薪|給薪|付薪|計酬|計費|計算|給付|支付|發給|發放|加給|給錢)(?!(?!加班)[^,]{0,6}[費津獎補])|無償|無薪)|` +
     `(?<!(?:${BANNED}|${NO_NEED}|${REFUSE})(?:要求|強迫|安排|使|令|從事|為|有)?(?:${WORKER})?)(?:無償|免費|無薪)加班|` +
-    `(?<!${BANNED}|如|若|毫)(?:[無毋](?!(?:須|需要?|庸|待)[^,]{0,4}(?:申請|請求|主張|提出|登記|填|簽|報|放棄|拋棄))|沒有|${NO_NEED}(?:另外?|再)?(?:行|予)?(?:發給?|給付?|付|支付|支給)|不(?:另外?|再|予|會(?:另外?|再)?)?(?:行|予)?(?:發給?|給付?|付|支付|支給|提供|支領|請領|領取?|請求|申請)|(?<!${EMPLOYER}[^,乙勞員受]{0,4})不[得可能應](?!被|遭|受)[^,重溢虛]{0,6}(?:請求|要求|主張|請領|領取|申請)(?!${WORKER}))[^,補休重溢虛]{0,6}${OVERTIME_PAY}(?!以外|之外|問題|爭議)`, "g",
+    `(?<!${BANNED}|如|若|毫|非|不是|並無)(?:[無毋](?!(?:須|需要?|庸|待)[^,]{0,4}(?:申請|請求|主張|提出|登記|填|簽|報|放棄|拋棄))|沒有|${NO_NEED}(?:另外?|再)?(?:行|予)?(?:發給?|給付?|付|支付|支給)|不(?:另外?|再|予|會(?:另外?|再)?)?(?:行|予)?(?:發給?|給付?|付|支付|支給|提供|支領|請領|領取?|請求|申請)|(?<!${EMPLOYER}[^,乙勞員受]{0,4})不[得可能應](?!被|遭|受)[^,重溢虛]{0,6}(?:請求|要求|主張|請領|領取|申請)(?!${WORKER}))[^,補休重溢虛]{0,6}${OVERTIME_PAY}(?!以外|之外|問題|爭議)`, "g",
   ),
 ];
 // 「不給加班費及補休」「不得申請補休」是連補休也沒有，不能當成改用補休。
@@ -164,8 +168,8 @@ const NOT_PAPERWORK = "(?![^,]{0,4}(?:退保|停保|轉出|證明|紀錄|資料|
 const BY_SELF = `(?<!${EMPLOYER}[^,乙勞員受]{0,3})(?<!(?:${NO_NEED}|免除|得)${WORKER}?)自(?:行|己|費)(?:至[^,]{0,8})?`;
 const NO_INSURANCE = [
   new RegExp(
-    `(?<!${BANNED}|依法|不因[^,]{0,8})(?:不(?:予|另|再|會|替|幫|為|給|負責|協助|主動)?|${NO_NEED}|暫緩)(?:為|替|幫)?(?:${WORKER}|其)?${ENROLL}[^,費]{0,6}${INSURANCE}${NOT_PAPERWORK}|` +
-    `${NOT_WAIVED}(?:放棄|拋棄)[^,費]{0,6}${INSURANCE}|` +
+    `(?<!${BANNED}|依法|非|不是|[並無權]無|無權|不因[^,]{0,8})(?:不(?:予|另|再|會|替|幫|為|給|負責|協助|主動)?|${NO_NEED}|暫緩)(?:為|替|幫)?(?:${WORKER}|其)?${ENROLL}[^,費]{0,6}${INSURANCE}${NOT_PAPERWORK}|` +
+    `${NOT_WAIVED}(?:放棄|拋棄)[^,費]{0,6}${INSURANCE}|${INSURANCE}(?!費|自付)${THEN_WAIVED}|` +
     `(?<![如若倘])(?:無|沒有|不享有?)${INSURANCE}(?![^,]{0,3}(?:費|自付|紀錄|問題|身分|資格))`, "g",
   ),
   new RegExp(
@@ -200,6 +204,13 @@ const NO_TRAINING = new RegExp(
 
 // 甲方提前終止、錢付給乙方的，是保護勞工的約定。
 const PAID_BY_EMPLOYER = new RegExp(`${EMPLOYER}[^,乙勞員受]{0,10}(?:提前|提早|中途|[期屆]滿)$`);
+// 「甲方於乙方服務未滿一年時終止契約,應賠償三個月薪資」：終止的是公司，賠的也是公司
+const EMPLOYER_ENDS = new RegExp(`${EMPLOYER}(?:[^,乙勞員受]{0,4}(?:於|在|對)[^,]{0,20}?(?:時|前|內|期間|者))?[^,乙勞員受賠罰]{0,10}(?:終止|解[僱雇]|資遣|辭退|開除)`);
+const WORKER_PAYS = new RegExp(`${WORKER}|(?:賠償|給付|支付|付|返還|予|給)${EMPLOYER}`);
+const endedByEmployer = (t: string) => {
+  const m = t.match(EMPLOYER_ENDS);
+  return m !== null && !WORKER_PAYS.test(t.slice(m.index! + m[0].length));
+};
 const PAID_TO_WORKER = new RegExp(`^[^,]{0,12}(?<!已[^,]{0,6})[予給與]${WORKER}`); // 「賠償已發給乙方之獎金」是乙方要賠
 // 「此項約定未提供培訓或補償」：這一條自己說沒有，別條的培訓就幫不上
 const DENIES_TRAINING = new RegExp(`(?:未|無|沒有|不)(?:曾|有|會|另|再)?(?:提供|給予?|安排|支付|辦理)?(?:任何|專業|相關|合理|其他)?(?:${COURSE}|補償)`);
@@ -230,6 +241,8 @@ function deductsFixedAmount(s: Sentence, previous: string, find: FindNumbers): b
     const end = m.index + m[0].length;
     const from = Math.max(0, m.index - LOOK_AROUND);
     const near = s.text.slice(from, end + LOOK_AROUND);
+    // 「倘主管私自規定遲到罰款,員工有權拒絕」講的是違規；「遲到扣500元,乙方得申訴」還是要扣
+    if (/(?:如|若|倘|私自|擅自)[^,]*$/.test(near.slice(0, m.index - from)) && /^[^,不無]*(?:有權|得|可以?)[^,不無]{0,4}(?:拒絕|拒繳|不繳|檢舉|申訴)/.test(nextClause(near, end - from))) return false;
     if (isExcluded(s, m.index, end) || LATE_UNCLEAR.test(nearHit(near, m.index - from, end - from).replace(LATE_BESIDES, "")) || /[自從由於以][^,]{0,6}(?:全勤|獎金|津貼)/.test(nextClause(near, end - from))) return false;
     const after = s.text.slice(end, end + 24);
     // 上一句在講全勤獎金，這句只寫「扣」又沒說扣什麼，可能只是扣獎金。寫明罰款、另外繳錢，或已經是另一條的，不是。
@@ -309,7 +322,7 @@ export function checkLaborText(text: string, find: FindNumbers): RiskFinding[] {
   if (findHits(sentences.map(withoutDeniedLeave), OVERTIME, (t, start, end) => OVERTIME_UNCLEAR.test(nearHit(t, start, end)) || /補休/.test(nextClause(t, end)) || remedied(t, start, end)).length) add("labor-overtime-waiver");
   if (findHits(sentences, NO_INSURANCE, (t, start, end) => INSURANCE_ENDS.test(t.slice(0, end)) || remedied(t, start, end)).length) add("labor-no-insurance");
   const penalties = findHits(sentences, RESIGNATION, (t, start, end) =>
-    OTHER_BREACH.test(nearHit(t, start, end)) || PAID_BY_EMPLOYER.test(t.slice(0, start + 2)) || PAID_TO_WORKER.test(t.slice(end)));
+    OTHER_BREACH.test(nearHit(t, start, end)) || PAID_BY_EMPLOYER.test(t.slice(0, start + 2)) || endedByEmployer(t.slice(Math.max(0, start - 24), end)) || PAID_TO_WORKER.test(t.slice(end)));
   if (penalties.length) {
     // 培訓或補償常寫在前後一句，或另一條講服務年限的地方。每一項賠償都有才降成黃燈。
     const periods = (t: string) => find(t).flatMap((n) => {
