@@ -321,7 +321,12 @@ function installmentTotal(slice: string, parts: RegExpMatchArray, find: FindNumb
     if (seen ? OTHER_TALK.test(gap) || /租/.test(gap) || !(revised || PAID_AFTER_CAP.test(gap)) : h.start !== from) return null;
     // 「押金分三次繳,每次一個月租金」：用幾個月租金寫的也要加總。沒寫「租金」的可能是「每次間隔一個月」，不算。
     const rent = !seen && slice.slice(h.end, h.end + 12).match(/^個(半)?月(半)?(?:份)?的?(?:租金|房租)/);
-    if (rent && times > 0) return { months: times * (h.value + (rent[1] || rent[2] ? 0.5 : 0)) };
+    if (rent && times > 0) {
+      const tail = slice.slice(h.end, h.end + 40);
+      if (WAIVED_AFTER.test(tail)) return "waived";
+      if (REVISED.test(tail) || CEILING_AFTER.test(tail) || CAP.test(gap) || NOT_THIS_MUCH.test(gap)) return null; // 上限、調整前的月數不是實收
+      return { months: times * (h.value + (rent[1] || rent[2] ? 0.5 : 0)) };
+    }
     if (!isMoney(slice, h) || !(times > 0) || IN_FOREIGN.test(slice.slice(0, h.start))) return null;
     const after = slice.slice(h.end, h.end + 40);
     if (WAIVED_AFTER.test(after)) return "waived";
@@ -690,10 +695,10 @@ interface Parties {
   landlord: string;
   tenant: string;
 }
-function partiesOf(text: string): Parties {
-  const [a, b] = TENANT_IS_A.test(text) && !LANDLORD_IS_A.test(text) ? ["乙方", "甲方"] : ["甲方", "乙方"];
-  return { landlord: `出租人|出租方|房東|屋主|${a}`, tenant: `承租人|承租方|房客|租客|住戶|訪客|${b}` };
-}
+const PARTIES: Parties = { landlord: "出租人|出租方|房東|屋主|甲方", tenant: "承租人|承租方|房客|租客|住戶|訪客|乙方" };
+/** 合約寫明甲方是承租人時，先把甲乙方對調，後面的規則一律當作甲方是房東。 */
+const landlordFirst = (text: string) =>
+  TENANT_IS_A.test(text) && !LANDLORD_IS_A.test(text) ? text.replace(/[甲乙](?=方)/g, (c) => (c === "甲" ? "乙" : "甲")) : text;
 
 const ABUSE_ONLY = /修改|塗改|竄改|更改|空白|虛列|高報|多報|代(?:為|替)?(?:[甲乙]方|[出承]租|房[東客])|(?:他人|別人|第三人)[^,]{0,4}(?:支付|繳|負擔)|未(?:實際|曾)[^,]{0,4}(?:支?付|繳)|虛設|偽造|變造|虛偽|虛假|不實|造假|重複|重覆|冒名|冒用|詐|浮報|虛報|溢報|超額|逾越|再(?:申請|請領|申領)其他/;
 // 「不得於尚未符合申請資格時申請」：只限制還不符合資格的時候。
@@ -918,7 +923,10 @@ function isRestricted(s: string, act: RegExp, rules: Restrictions): boolean {
       return at < 0 || at > own.length;
     };
     // 「申請租補須經房東同意才可辦理」「須經房東同意始得申報」「設籍前,須取得出租人書面同意」
-    if (rules.asksLandlord.test(after) || rules.asksThenAct.test(before)) return holds(after, next);
+    // 「乙方得申請租金補貼且更換門鎖須經甲方同意」：要同意的是後面另一件事
+    const consent = after.search(rules.asksLandlord);
+    const otherAct = consent > 0 && /(?:得|可以?|有權)[^,不且並]{0,8}$/.test(before) && /[且並](?!(?:均|皆|都|仍|亦|也|應|須|需|必|要|先|事[先前])*$)[^,]+$/.test(after.slice(0, consent));
+    if ((consent >= 0 && !otherAct) || rules.asksThenAct.test(before)) return holds(after, next);
     if (i > 0 && /^(?:[^,不]{0,8})(?:始|才|方)[得可能]/.test(before) && rules.asksThenAct.test(previous)) return holds(after, next);
     if (after.length <= 8 && rules.asksNext.test(next)) return holds(next, second);
     // 「房客若申請租補,租金調漲兩千元」「一申請就算違約」；只看緊接著的後果，中間另有條件的不算
@@ -1190,7 +1198,7 @@ const NEXT_ENTRY = /[。\r\n]\s*(?=(?:但|惟|並|且|而)?(?:[甲乙]方|出租
 
 /** 快檢：`text` 要先經過 risk-rules-text.ts 的 normalize()。 */
 export function checkLeaseText(raw: string, findRaw: FindNumbers): RiskFinding[] {
-  const text = keepTicked(raw);
+  const text = landlordFirst(keepTicked(raw));
   const find = colloquial(findRaw);
   // 只貼一條「乙方不得將戶籍遷入」時當作租約；整段寫明是別種契約就不是。
   if (!/租|房東|房客|押金/.test(text) && (!/戶籍/.test(text) || /契約|合約|協議|員工|勞工/.test(text))) return [];
@@ -1205,11 +1213,10 @@ export function checkLeaseText(raw: string, findRaw: FindNumbers): RiskFinding[]
   const sentences = joined.split(/[。;!?\r\n]+/);
   const entrySentences = joined.replace(STILL_ENTRY, ",").replace(NEXT_ENTRY, ",").split(/[。;!?\r\n]+/);
   const subject = subjectOf(text);
-  const parties = partiesOf(text);
   // 店面、辦公室、土地、車位、設備：不適用住宅的公告，也不能直接說押金違法。
   return [
     /租|押金/.test(text) ? checkDeposit(sentences, subject, find) : null,
-    ...(subject === "other" ? [] : checkBans(sentences, parties)),
-    checkEntry(entrySentences, parties),
+    ...(subject === "other" ? [] : checkBans(sentences, PARTIES)),
+    checkEntry(entrySentences, PARTIES),
   ].filter((f) => f !== null);
 }
