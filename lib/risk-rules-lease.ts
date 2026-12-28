@@ -310,7 +310,7 @@ function paidAfterLabel(slice: string, find: FindNumbers): StatedDeposit | null 
 }
 
 /** 分次繳付的總額：每次的上限、調整前的金額都不算實收。讀不出實收多少回傳 null。 */
-function installmentTotal(slice: string, parts: RegExpMatchArray, find: FindNumbers): number | "waived" | null {
+function installmentTotal(slice: string, parts: RegExpMatchArray, find: FindNumbers): StatedDeposit | "waived" | null {
   const times = find(parts[1])[0]?.value ?? 0;
   const from = parts[0].length;
   let seen = 0; // 已經看過、不算實收的金額到哪裡
@@ -319,6 +319,9 @@ function installmentTotal(slice: string, parts: RegExpMatchArray, find: FindNumb
     if (h.start < from) continue;
     const gap = seen ? slice.slice(seen, h.start) : slice.slice(parts[0].search(/每[次期][^每]*$/), h.start);
     if (seen ? OTHER_TALK.test(gap) || /租/.test(gap) || !(revised || PAID_AFTER_CAP.test(gap)) : h.start !== from) return null;
+    // 「押金分三次繳,每次一個月租金」：用幾個月租金寫的也要加總。沒寫「租金」的可能是「每次間隔一個月」，不算。
+    const rent = !seen && slice.slice(h.end, h.end + 12).match(/^個(半)?月(半)?(?:份)?的?(?:租金|房租)/);
+    if (rent && times > 0) return { months: times * (h.value + (rent[1] || rent[2] ? 0.5 : 0)) };
     if (!isMoney(slice, h) || !(times > 0) || IN_FOREIGN.test(slice.slice(0, h.start))) return null;
     const after = slice.slice(h.end, h.end + 40);
     if (WAIVED_AFTER.test(after)) return "waived";
@@ -329,9 +332,9 @@ function installmentTotal(slice: string, parts: RegExpMatchArray, find: FindNumb
       revised = change !== null;
       continue;
     }
-    if (!seen) return h.value * times;
+    if (!seen) return { amount: h.value * times };
     // 「每次以 30,000 元為上限,實收 30,000 元」沒說是每次還是全部：當作全部，寧可少報。
-    return !/共|合計|總[計額]/.test(gap) && (revised || /每[次期]/.test(gap)) ? h.value * times : h.value;
+    return { amount: !/共|合計|總[計額]/.test(gap) && (revised || /每[次期]/.test(gap)) ? h.value * times : h.value };
   }
   return null;
 }
@@ -356,7 +359,7 @@ function depositAt(text: string, from: number, to: number, nextLabel: number, fi
   if ((RENT_INCLUDED.test(before) && SUM_FIRST.test(slice)) || FORMERLY.test(s.slice(end, end + 60))) return null;
   const parts = slice.match(EACH_TIME);
   const paid = parts && installmentTotal(slice, parts, find);
-  if (paid !== null) return paid === "waived" ? null : { amount: paid };
+  if (paid !== null) return paid === "waived" ? null : paid;
   let amount: number | undefined;
   let ceilingEnd = 0;
   let timesRent = false;
@@ -867,7 +870,7 @@ function restrictionsOf(landlord: string, tenant: string): Restrictions {
     protectedAct: new RegExp(`(?:不得|不可|不能|不應|不因|不以|拒絕|禁止|妨|阻|限制|干涉|刁難|不同意|不願|未|沒有?)[^,]{0,10}$|(?:${landlord})(?:如|若|倘)?$`),
     // 「甲方應返還押金」「甲方不得不續租」是保護承租人；「甲方不予續租」「甲方應沒收押金」是處罰，不能一起排除。
     tenantMay: new RegExp(
-      `(?:${tenant})(?:得|可|有權)|(?:${landlord})(?:不(?!(?:予|再)?(?:續[租約]|出租|簽約))|(?:應|須|需)(?!(?:(?!負擔|返還|停止|避免|受|賠償|補償|給付|支付|提供|協助|配合|同意|[^不予]退還)[^,]){0,12}?(?:沒收|終止|解除|解約|收回|漲|調高|提高|加收|加計|不(?:予|再)?[續退]|罰款|違約金)))`,
+      `(?:${tenant})(?:得|可|有權)|(?:${landlord})(?:不(?!(?:予|再)?(?:續[租約]|出租|簽約))|(?:應|須|需)(?!(?:(?!負擔|返還|停止|避免|受|賠償|補償|給付|支付|提供|協助|配合|同意|[^不予]退還)[^,]){0,12}?(?:沒收|終止|解除|解約|收回|漲|調高|提高|加收|加計|不(?:予|再)?[續退]|罰款|違約金|扣(?:除|抵|減|罰|留)?(?:其|乙方|承租[人方]|房客|全部|部分|全額)?[之的]?(?:押租?金|保證金)|搬[離出走遷]|遷離|騰空)))`,
     ),
     // 「若甲方因乙方申請租金補貼而調漲租金」：說的是房東報復時怎麼辦
     landlordReacts: new RegExp(`(?:${landlord})[^,]{0,3}(?:因|以)|(?:不得|不可|不能|不應|禁止)[^,]{0,6}(?:約定|記載|要求|規定|限制)`),
