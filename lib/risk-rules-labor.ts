@@ -84,6 +84,15 @@ function splitSentences(text: string): Sentence[] {
   return kept;
 }
 
+// 這些寫法是在加重，不是例外：拿掉再判斷，免得「是否離職」「違反」「預告」被當成排除條件。
+const NOT_EXCEPTIONS: [RegExp, string][] = [
+  [/(?:不論|無論|不問|不管)[^,。;\n]{0,16}(?:是否|有無|有沒有|與否)[^,。;\n]{0,16},/g, ""],
+  [/(?:並?未|沒有?|並無)違反[^,。;\n]{0,16},/g, ""],
+  [/(?:已|縱使?|雖|即使|即便)(?:依法|依規定|提前|提早|事先|事前|完成|先行|經)*預告(?:期間)?/g, ""],
+  // 「不同意懷孕即離職者，不予錄用」等於強迫同意。
+  [new RegExp(`(?:不(?:同意|接受|願意?)|拒絕)([^,。;\\n]{1,16})(?:者|時|的話),(?=${EMPLOYER}?[得應將即可]?(?:予以|逕行|立即)?(?:不予?(?:錄用|僱用|聘用)|不得任職|視為|視同|解僱|終止|資遣|開除))`, "g"), "$1,"],
+];
+
 // 命中的分句；前一個分句是它的條件（「未經核准者,」「違反預告規定,」）才一起看。其他分句講的是別件事，不能拿來排除。
 const CONDITION = /[者時的]$|的話$|^(?:如|若|倘|凡)|加班|違反|未(?:依|按|於)/;
 const nearHit = (text: string, start: number, end: number) => {
@@ -110,9 +119,13 @@ const OVERTIME = [
     // 「加班一律不另計薪」「加班均為無償」；後面接的若是交通費、津貼，講的就不是加班費。
     `(?:加班|延長工時)[^,休餐費津獎補依]{0,8}(?:費|工資)?[^,休餐費津獎補依]{0,4}(?:(?<!不得|不可|不能|不會)(?:不|無)(?:另行?|再|予|另外|額外)?(?:計薪|支薪|給薪|付薪|計酬|計費|計算|給付|支付|發給|發放|加給|給錢)(?!(?!加班)[^,]{0,6}[費津獎補])|無償|無薪)|` +
     `(?<!(?:不得|不可|不能|不會|不應|禁止|嚴禁|(?<!不得|不可|不能)拒絕)(?:要求|強迫|安排|使|令|從事|為|有)?(?:${WORKER})?)(?:無償|免費|無薪)加班|` +
-    `(?<!不得|不可|不能|不會|如|若|毫)(?:無|沒有|不(?:另外?|再|予|會)?(?:行|予)?(?:發給?|給付?|付|支付|支給|提供|支領|請領|領取?|請求|申請)|(?<!${EMPLOYER}[^,乙勞員受]{0,4})不[得可能應][^,重溢虛]{0,6}(?:請求|要求|主張|請領|領取|申請)(?!${WORKER}))[^,補休重溢虛]{0,6}${OVERTIME_PAY}(?!以外|之外|問題|爭議)`, "g",
+    `(?<!不得|不可|不能|不會|如|若|毫)(?:[無毋](?!(?:須|需要?|庸|待)[^,]{0,4}(?:申請|請求|主張|提出|登記|填|簽|報))|沒有|免(?:予|再|另)?(?:發給?|給付?|付|支付|支給)|不(?:必|用|須|需要?)(?:另外?|再)?(?:行|予)?(?:發給?|給付?|付|支付|支給)|不(?:另外?|再|予|會)?(?:行|予)?(?:發給?|給付?|付|支付|支給|提供|支領|請領|領取?|請求|申請)|(?<!${EMPLOYER}[^,乙勞員受]{0,4})不[得可能應][^,重溢虛]{0,6}(?:請求|要求|主張|請領|領取|申請)(?!${WORKER}))[^,補休重溢虛]{0,6}${OVERTIME_PAY}(?!以外|之外|問題|爭議)`, "g",
   ),
 ];
+// 「不給加班費及補休」「不得申請補休」是連補休也沒有，不能當成改用補休。
+const LEAVE_JOINED = /補休[及與和或、]|[及與和或、]補休/g;
+const LEAVE_DENIED = /(?:不|無|沒有|放棄|拋棄|禁止)(?:(?!加班|改|以|而|但|僅|只|拒絕|強制|強迫)[^,]){0,8}補休|(?:不[得可能應]|無權)(?:要求|請求|主張)[^,]{0,6}補休/g;
+const withoutDeniedLeave = (s: Sentence): Sentence => ({ ...s, text: s.text.replace(LEAVE_JOINED, "").replace(LEAVE_DENIED, "") });
 // 未經同意的加班、選擇補休、沒加班或薪資已含加班費，要看個案，不判斷。
 const OVERTIME_UNCLEAR = /補休|(?:加班|延長|超時)[^,]{0,8}(?:未滿|不滿|未達|不足)|(?:未滿|不滿|未達|不足)[^,]{0,6}(?:小時|分鐘?|時數)|擅自|私自|自行(?:加班|延長|留)|非經|未[^,]{0,10}(?:同意|核准|申請|許可|批准|指派)|(?:無|未|沒有?)加班(?!費|工資|薪資|報酬)|[已內包]含[^,]{0,6}加班/;
 
@@ -249,11 +262,11 @@ export const laborFindingEnglish: Record<string, { title: string; detail: string
 
 export function checkLaborText(text: string, find: FindNumbers): RiskFinding[] {
   if (!isEmployment(text)) return [];
-  const sentences = splitSentences(text);
+  const sentences = splitSentences(NOT_EXCEPTIONS.reduce((t, [pattern, kept]) => t.replace(pattern, kept), text));
   const findings: RiskFinding[] = [];
   const add = (id: string, change?: Partial<Copy>) => findings.push({ id, ...COPY[id], ...change });
 
-  if (findHits(sentences, OVERTIME, (t, start, end) => OVERTIME_UNCLEAR.test(nearHit(t, start, end)) || /補休/.test(nextClause(t, end))).length) add("labor-overtime-waiver");
+  if (findHits(sentences.map(withoutDeniedLeave), OVERTIME, (t, start, end) => OVERTIME_UNCLEAR.test(nearHit(t, start, end)) || /補休/.test(nextClause(t, end))).length) add("labor-overtime-waiver");
   if (findHits(sentences, NO_INSURANCE, (t, _, end) => INSURANCE_ENDS.test(t.slice(0, end))).length) add("labor-no-insurance");
   const penalties = findHits(sentences, RESIGNATION, (t, start, end) =>
     OTHER_BREACH.test(nearHit(t, start, end)) || PAID_BY_EMPLOYER.test(t.slice(0, start + 2)) || PAID_TO_WORKER.test(t.slice(end)));
