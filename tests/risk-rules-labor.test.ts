@@ -852,3 +852,18 @@ it("沒有標題時，只有聲明雙方不是僱傭關係才不檢查", () => {
     expect([clause, ...[`${base}${clause}。`, `${clause}。${base}`].map((text) => labor(text).map((x) => x.id))]).toEqual([clause, ids, ids]);
   }
 });
+
+it("每一種否定詞在每條規則都認得", () => {
+  const banned = ["不得", "不可", "不可以", "不能", "不會", "不應", "不准", "不許", "禁止", "嚴禁"];
+  const noNeed = ["無須", "無需", "毋須", "毋需", "無庸", "毋庸", "不必", "不用", "不須", "不需", "不需要", "免"];
+  const wrong: string[] = [];
+  const expectIds = (clauses: string[], ids: string[]) => clauses.forEach((clause) => { if (idsOf(clause).join() !== ids.join()) wrong.push(clause); });
+  for (const no of [...banned, ...noNeed]) expectIds([`乙方${no}放棄加班費`, `乙方${no}預先放棄加班費`, `乙方提前離職${no}賠償三個月薪資`, `遲到${no}扣500元`, `遲到${no}另扣薪500元`, `乙方懷孕${no}離職`], []);
+  for (const no of banned) expectIds([`甲方${no}不給加班費`, `甲方${no}要求乙方放棄加班費`, `甲方${no}要求乙方無償加班`, `甲方${no}不投保勞保`, `乙方提前離職，甲方${no}扣三個月薪資`, `甲方${no}要求乙方懷孕時離職`, `甲方${no}因乙方懷孕而解僱`], []);
+  for (const no of noNeed) {
+    expectIds([`乙方${no}無償加班`, `乙方${no}自行投保勞保`, `乙方${no}放棄勞保`, `乙方${no}因懷孕而離職`], []);
+    expectIds([`甲方${no}給付加班費`, `公司${no}另給加班費`], [OVERTIME]);
+    expectIds([`甲方${no}投保勞保`, `甲方${no}為乙方投保勞保`], [INSURANCE]);
+  }
+  expect(wrong).toEqual([]);
+});
