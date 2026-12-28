@@ -5,5 +5,11 @@
       "path": "/api/cron/reminders",
       "schedule": "0 1 * * *"
     }
-  ]
+  ],
+  "git": {
+    "deploymentEnabled": {
+      "codex/**": false,
+      "claude/**": false
+    }
+  }
 }
