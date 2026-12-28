@@ -447,6 +447,24 @@ describe("另外出題的日常寫法", () => {
     ["乙方如結婚，甲方得隨時終止契約", PREGNANCY],
     ["員工懷孕即視為自願離職", PREGNANCY],
     ["乙方懷孕期間自願離職者，應依法預告", null],
+    ["甲方提前終止契約，應賠償新臺幣三萬元予乙方", null],
+    ["甲方提前終止契約，應賠償三萬元", null],
+    ["乙方提前終止契約，應賠償新臺幣三萬元予甲方", RESIGNATION],
+    ["乙方離職後，甲方不再為其投保勞保", null],
+    ["留職停薪期間，甲方不為乙方投保勞保", null],
+    ["試用期間不投保勞保，離職時結清工資", INSURANCE],
+    ["乙方放棄加班費，改以補休", null],
+    ["加班未滿一小時，不計加班費", null],
+    ["未經主管核准者，不另給付加班費", null],
+    ["未經核准之加班，不給加班費", null],
+    ["乙方未依規定預告，提前離職應賠償一個月薪資", null],
+    ["遲到每次扣三百元，由全勤獎金中扣除", null],
+    ["違反保密義務者，應賠償違約金五十萬元", null],
+    ["每次遲到扣薪二百元，並列入考核", LATE],
+    ["乙方為責任制人員，不得請求加班費，每年考核一次", OVERTIME],
+    ["加班未滿半小時者，不予計算加班費", null],
+    ["乙方做未滿半年就離職，須賠償公司一個月薪資，並辦理交接", RESIGNATION],
+    ["乙方未辦理交接即離職，致甲方受損者應賠償", null],
   ])("%s", (clause, expected) => expect(idsOf(clause)).toEqual(expected ? [expected] : []));
 });
 
@@ -458,4 +476,16 @@ describe("勞工付給公司的補償金，不算公司有給補償", () => {
     ["甲方每月另給付補償金三千元。乙方未滿二年離職，應賠償違約金五萬元", "yellow"],
     ["乙方已領取久任補償金。乙方未滿二年離職，應賠償違約金五萬元", "yellow"],
   ])("%s", (clause, level) => expect(labor(contract(clause)).find((f) => f.id === RESIGNATION)?.level).toBe(level));
+});
+
+describe("同一句寫到不相干的事，照樣判斷", () => {
+  const violations: [string, string][] = [
+    ["乙方自願放棄加班費", OVERTIME], ["加班一律不另給付加班費", OVERTIME], ["試用期間不投保勞保", INSURANCE], ["乙方同意不加保勞工保險", INSURANCE],
+    ["乙方未滿一年離職應賠償甲方三個月薪資", RESIGNATION], ["乙方提前離職應給付違約金五萬元", RESIGNATION], ["乙方遲到一次扣薪五百元", LATE], ["遲到每次罰款三百元", LATE],
+    ["乙方懷孕應自請離職", PREGNANCY], ["乙方結婚視為自動離職", PREGNANCY],
+  ];
+  const others = ["離職時結清工資", "乙方應遵守保密義務", "每年給予特休七日", "全勤者另發獎金一千元", "特休未滿一日者折現", "曠職一日扣一日薪資", "資遣依勞動基準法辦理", "甲方按月給付薪資", "乙方應於離職前三十日預告", "未經同意不得兼職", "甲方提供制服二套", "依法給予產假"];
+  it.each(violations)("%s", (clause, id) => {
+    for (const other of others) for (const text of [`${clause},${other}`, `${other},${clause}`]) expect([text, idsOf(text)]).toEqual([text, [id]]);
+  });
 });

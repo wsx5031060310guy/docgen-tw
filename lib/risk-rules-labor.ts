@@ -71,10 +71,20 @@ function splitSentences(text: string): Sentence[] {
   return kept;
 }
 
-function findHit(sentences: Sentence[], patterns: RegExp[], skip?: RegExp): number {
-  return sentences.findIndex((s) =>
-    !skip?.test(s.text) &&
-    patterns.some((p) => [...s.text.matchAll(p)].some((m) => !isExcluded(s, m.index, m.index + m[0].length))));
+// 命中的分句；前一個分句是它的條件（「未經核准者,」「違反預告規定,」）才一起看。其他分句講的是別件事，不能拿來排除。
+const CONDITION = /[者時的]$|^(?:如|若|倘|凡)|加班|違反|未(?:依|按|於)/;
+const nearHit = (text: string, start: number, end: number) => {
+  const [previous = "", own] = ["", ...text.slice(0, start).split(",")].slice(-2);
+  return (CONDITION.test(previous) ? `${previous},` : "") + own + text.slice(start, end) + text.slice(end).split(",")[0];
+};
+const nextClause = (text: string, end: number) => text.slice(end).split(",")[1] ?? "";
+
+type Skip = (text: string, start: number, end: number) => boolean;
+function findHit(sentences: Sentence[], patterns: RegExp[], skip: Skip = () => false): number {
+  return sentences.findIndex((s) => patterns.some((p) => [...s.text.matchAll(p)].some((m) => {
+    const end = m.index + m[0].length;
+    return !skip(s.text, m.index, end) && !isExcluded(s, m.index, end);
+  })));
 }
 
 // ----- 放棄加班費 -----
@@ -110,8 +120,8 @@ const NO_INSURANCE = [
   ),
 ];
 
-// 離職後、留職停薪期間停保是正常的。
-const INSURANCE_ENDS = /離職|退職|留職停薪/;
+// 離職後、留職停薪期間停保是正常的；「離職須預告,試用期間不投保」不算。
+const INSURANCE_ENDS = /(?:離職|退職|留職停薪)(?:後|期間|者|時|當日|之?日)?起?,?[^,]*$/;
 
 // ----- 做不滿一定期間離職就要賠 -----
 const LEAVE = "(?:離職|辭職|終止|求去)";
@@ -125,6 +135,11 @@ const RESIGNATION = [
 ];
 const TRAINING = new RegExp(`培訓|訓練|受訓|簽約金|留任獎金|(?<!(?:賠償|給付|支付|給予|付)(?:予|給)?${EMPLOYER}[^,]{0,4})合理補償|(?:領取|受領|領有|取得|收受)[^,災]{0,10}補償|補償金?[^,]{0,8}由${EMPLOYER}|${EMPLOYER}[^,乙勞員受]{0,8}(?:提供|給付?|支付|發給)[^,災]{0,12}補償`);
 const NO_TRAINING = /(?:未|無|沒有|不)[^,]{0,6}(?:培訓|訓練|補償)/g;
+
+// 甲方提前終止、錢付給乙方的，是保護勞工的約定。
+const PAID_BY_EMPLOYER = new RegExp(`${EMPLOYER}[^,乙勞員受]{0,10}(?:提前|提早|中途|[期屆]滿)$`);
+const PAID_TO_WORKER = new RegExp(`^[^,]{0,12}[予給與]${WORKER}`);
+const OTHER_BREACH = /預告|保密|競業|資遣/;
 
 // ----- 懷孕、結婚就要離職 -----
 const LEAVE_JOB = "(?:離職|辭職|去職|退職|解[僱雇]|資遣|辭退|終止)(?!前|後|手續|證明|日)";
@@ -141,10 +156,9 @@ const LATE = /遲到(?:(?!假|曠|損|遺失)[^:]){0,30}?(?<!不[得予會另再
 const LATE_UNCLEAR = /全勤|獎金|津貼|比例|實際|時薪|曠[職工]/;
 
 function deductsFixedAmount(s: Sentence, previous: string, find: FindNumbers): boolean {
-  if (LATE_UNCLEAR.test(s.text)) return false;
   return [...s.text.matchAll(LATE)].some((m) => {
     const end = m.index + m[0].length;
-    if (isExcluded(s, m.index, end)) return false;
+    if (isExcluded(s, m.index, end) || LATE_UNCLEAR.test(nearHit(s.text, m.index, end)) || /[自從由於以][^,]{0,6}(?:全勤|獎金|津貼)/.test(nextClause(s.text, end))) return false;
     const after = s.text.slice(end, end + 24);
     // 上一句在講全勤獎金，這句又沒說扣的是薪水，可能只是扣獎金。
     if (/全勤/.test(previous) && !/薪|工資/.test(after)) return false;
@@ -218,9 +232,10 @@ export function checkLaborText(text: string, find: FindNumbers): RiskFinding[] {
   const findings: RiskFinding[] = [];
   const add = (id: string, change?: Partial<Copy>) => findings.push({ id, ...COPY[id], ...change });
 
-  if (findHit(sentences, OVERTIME, OVERTIME_UNCLEAR) >= 0) add("labor-overtime-waiver");
-  if (findHit(sentences, NO_INSURANCE, INSURANCE_ENDS) >= 0) add("labor-no-insurance");
-  const resignation = findHit(sentences, RESIGNATION, /預告|保密|競業|資遣/);
+  if (findHit(sentences, OVERTIME, (t, start, end) => OVERTIME_UNCLEAR.test(nearHit(t, start, end)) || /補休/.test(nextClause(t, end))) >= 0) add("labor-overtime-waiver");
+  if (findHit(sentences, NO_INSURANCE, (t, _, end) => INSURANCE_ENDS.test(t.slice(0, end))) >= 0) add("labor-no-insurance");
+  const resignation = findHit(sentences, RESIGNATION, (t, start, end) =>
+    OTHER_BREACH.test(nearHit(t, start, end)) || PAID_BY_EMPLOYER.test(t.slice(0, start + 2)) || PAID_TO_WORKER.test(t.slice(end)));
   if (resignation >= 0) {
     // 培訓或補償常寫在前後一句，或另一條講服務年限的地方。
     const related = sentences.filter((s, i) => Math.abs(i - resignation) <= 1 || /服務年限/.test(s.text));
