@@ -222,6 +222,7 @@ describe("分享頁", () => {
     expect(page).toContain("2999/1/26");
     expect(page).toContain("這份內容會在到期日後刪除");
     expect(page).not.toContain("不儲存內容");
+    expect(page).toContain("沒有提醒不代表沒有問題");
   });
 
   it("過期頁的建立日期是台灣日期，而且不顯示合約", async () => {

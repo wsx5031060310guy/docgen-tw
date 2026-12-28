@@ -11,7 +11,7 @@ import { RiskFindingCard, RISK_LEVEL_CLASS } from "@/components/RiskFindingCard"
 import { UIState } from "@/components/UIState";
 import { AiCheckOption, AiCheckResult, ensureAiIdentity } from "@/components/AiCheck";
 import type { LlmResult } from "@/lib/llm-risk";
-import { TEXT_MAX_CHARS, checkFailureMessage, requestCheck, staleResultMessage, tooLongMessage } from "@/lib/check-messages";
+import { NO_HIT_NOTE, TEXT_MAX_CHARS, checkFailureMessage, requestCheck, staleResultMessage, tooLongMessage } from "@/lib/check-messages";
 import { t } from "@/lib/i18n/dict";
 import type { RiskFinding, RiskLevel } from "@/lib/risk-rules";
 
@@ -164,7 +164,7 @@ export default function CheckEn() {
                   ) : (
                     <div className="dg-notice dg-notice--success dg-risk-status" role="status">
                       <Icon name="checkCircle" size={14} />
-                      <span>No rule-based red flags detected. Lawyer review is still recommended for important transactions.</span>
+                      <span>{NO_HIT_NOTE.en}</span>
                     </div>
                   )}
                   <AiCheckResult locale={L} llm={result.llm} chars={result.chars} />

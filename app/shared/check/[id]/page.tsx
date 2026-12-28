@@ -6,7 +6,7 @@ import { Footer } from "@/components/Footer";
 import { Icon } from "@/components/Icon";
 import { LegalDisclaimer } from "@/components/LegalDisclaimer";
 import { RiskFindingCard, RISK_LEVEL_CLASS, RISK_LEVEL_LABEL } from "@/components/RiskFindingCard";
-import { formatTaipeiDate, formatTaipeiDateTime } from "@/lib/check-messages";
+import { NO_HIT_NOTE, formatTaipeiDate, formatTaipeiDateTime } from "@/lib/check-messages";
 import { prisma } from "@/lib/prisma";
 import type { RiskFinding, RiskLevel } from "@/lib/risk-rules";
 
@@ -113,7 +113,7 @@ export default async function SharedCheckPage({ params }: { params: Promise<{ id
             <p className="dg-risk-summary__oneliner">{summary.oneliner}</p>
           </div>
           {findings.length === 0 ? (
-            <div className="dg-notice dg-notice--success dg-risk-status" role="status"><Icon name="checkCircle" size={14} /><span>未偵測到規則式紅旗。仍建議重要交易由律師審閱。</span></div>
+            <div className="dg-notice dg-notice--success dg-risk-status" role="status"><Icon name="checkCircle" size={14} /><span>{NO_HIT_NOTE.zh}</span></div>
           ) : (
             <div className="dg-risk-findings">{findings.map((finding, index) => <RiskFindingCard key={finding.id || index} finding={finding} source={finding.source === "llm" ? "ai" : undefined} />)}</div>
           )}
