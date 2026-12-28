@@ -493,17 +493,41 @@ function depositAt(text: string, from: number, to: number, nextLabel: number, fi
   if (installments) {
     if (barred(installments.index)) return null;
     const count = find(installments[0])[0]?.value ?? 0;
-    const payments = [...s.slice(end, Math.min(next, end + 140)).matchAll(/第[\d一二兩三四五六七八九十]{1,2}期[^,]{0,24}?(?:給付|交付|繳納|支付|付|繳|交)[^,]{0,6}?[\d一二兩三四五六七八九十萬千仟百佰壹貳參叁肆伍陸柒捌玖拾,]+[元圓]/g)];
-    // 任何一期是外幣就沒有匯率可換，不加總；「（約美金 1000 元）」只是換算，不算外幣。
-    const inForeign = payments.some((p, i) => IN_FOREIGN.test(p[0].replace(/\(約[^()]*\)/g, "")) || FOREIGN_AFTER.test(s.slice(end + p.index + p[0].length, end + p.index + p[0].length + 14))
-      || (i === 0 && IN_FOREIGN.test(s.slice(end, end + p.index).replace(/\(約[^()]*\)/g, ""))));
-    if (count === payments.length && count > 1 && inForeign) return null;
-    const last = payments.at(-1);
-    const afterLast = last ? s.slice(end + last.index + last[0].length - 1, Math.min(next, end + last.index + last[0].length + 100)).replace(RESTATED_SUM, "$1") : "";
-    if (count === payments.length && count > 1 && WAIVED_AFTER.test(afterLast)) return null;
-    // 「…第二期繳納30000元為上限,實收合計30000元」：各期只是上限，後面才是實收。
-    if (count === payments.length && count > 1 && CEILING_AFTER.test(afterLast)) return paidAfterLabel(afterLast.slice(1), find);
-    if (count === payments.length && count > 1) return { amount: payments.reduce((sum, p) => sum + (find(p[0]).at(-1)?.value ?? 0), 0) };
+    const paymentText = s.slice(end, Math.min(next, end + 140));
+    const payments = [...paymentText.matchAll(/第([\d一二兩三四五六七八九十]{1,2})期[^,]{0,24}?(?:給付|交付|繳納|支付|付|繳|交)[^,]{0,6}?[\d一二兩三四五六七八九十萬千仟百佰壹貳參叁肆伍陸柒捌玖拾,]+[元圓]/g)];
+    // 「每期一個半月」等不是逐項列金額，留給下面一般規則。
+    if (payments.length) {
+      const ordinals = new Set(payments.map((p) => find(p[1])[0]?.value ?? 0));
+      const last = payments.at(-1)!;
+      const afterLast = paymentText.slice(last.index + last[0].length - 1);
+      if (WAIVED_AFTER.test(afterLast)) return null;
+      // 只有明寫實收總額才優先採用；不把上限、其他費用或幣別不明的總額當成實收。
+      const total = afterLast.match(/(?:^|[,，])(?:但|惟|而)?(?:本次|此次|目前)?(?:實際(?:收取?|繳納|支付)|實收|已(?:收取?|繳納|支付))(?:合計|總額|總計|共計?)(?:為)?(?=[\d一二兩三四五六七八九十萬千百零壹貳參叁肆伍陸柒捌玖拾]|新[臺台]幣|NT)/);
+      if (total) {
+        const label = total.index! + total[0].length;
+        // 貨幣符號及千位逗號跟數字一起解析，後面的子句不算入此總額。
+        const rest = afterLast.slice(label);
+        const h = find(rest)[0];
+        if (h && h.start <= 8 && isNtMoney(rest, h)
+          && !CEILING_AFTER.test(rest.slice(h.end)) && !FOR_OTHER_FEE.test(rest.slice(h.end))
+          && !/^[元圓]整?(?:至|到|[-~～])/.test(rest.slice(h.end))) return { amount: h.value };
+        return null;
+      }
+      // 任何一期缺少、重複、是外幣或只寫上下限，就沒有足夠資訊可合計。
+      const ambiguous = payments.some((p, i) => {
+        const h = find(p[0]).at(-1);
+        if (!h) return true;
+        const before = p[0].slice(p[1].length + 2, h.start).replace(/\(約[^()]*\)/g, "");
+        const after = paymentText.slice(p.index + p[0].length - 1, payments[i + 1]?.index).replace(/\(約[^()]*\)/g, "");
+        return IN_FOREIGN.test(before) || FOREIGN_AFTER.test(after.slice(1, 15))
+          || (i === 0 && IN_FOREIGN.test(paymentText.slice(0, p.index).replace(/\(約[^()]*\)/g, "")))
+          || CAP.test(before) || NOT_THIS_MUCH.test(before) || CEILING_AFTER.test(after)
+          || /^[元圓]整?(?:至|到|[-~～])/.test(after);
+      });
+      if (ambiguous || count <= 1 || count !== payments.length || ordinals.size !== count
+        || [...ordinals].some((n) => n < 1 || n > count)) return null;
+      return { amount: payments.reduce((sum, p) => sum + (find(p[0]).at(-1)?.value ?? 0), 0) };
+    }
   }
   // 「三位室友平均分擔,每人各出一個月（15000元）」「三位室友各付15000元作為押金」：人數乘上每人那份。
   // 「每人各出一個月租金為上限,實收合計二個月」「…,但免收」：每人那份只是上限或不收，就不相乘。
@@ -816,7 +840,11 @@ function checkDeposit(written: string[], subject: Subject, find: FindNumbers): R
       const nextLabel = terms[i + 1]?.index ?? s.length;
       const d = afterCurrentChange(afterRefund(depositAt(s, m.index, m.index + m[0].length, nextLabel, find), s.slice(m.index + m[0].length, nextLabel), find), s.slice(m.index + m[0].length, nextLabel), find);
       if (!d && (more.has(m[0]) || main === m[0]) && (waivedInFull(s, m.index, m.index + m[0].length) || REFUNDED_ALL.test(s.slice(m.index + m[0].length, nextLabel)))) {
-        if (!more.delete(m[0])) clearMain();
+        if (!more.delete(m[0])) {
+          clearMain();
+          main = "";
+          early = null;
+        }
         return;
       }
       const lead = s.slice(Math.max(0, m.index - 20), m.index).split(",").pop() ?? "";
@@ -1716,6 +1744,11 @@ function checkEntry(sentences: string[], { landlord, tenant }: Parties): RiskFin
   const byLessor = new RegExp(landlord);
   // 訪客會來屋裡，但通知訪客不等於通知承租人
   const signer = tenant.split("|").filter((who) => who !== "訪客").join("|");
+  // 「乙方未同意前不得進入」的同意方是乙方，不能留下「乙方應經同意」當成乙方要徵詢別人。
+  const tenantConsentBeforeEntry = new RegExp(
+    `(?:${signer})(?:尚|仍)?未(?:事先|事前|預先)?(?:同意|許可|允許|准許)(?:前|之前|以前|時|者)?,?`
+    + `(?:(?:${landlord}))?(?:不得|不可|不能|不應|不准|不許)[^,]{0,8}?(?:進屋|進入|進房|入內|入屋|入室|進出|進來)`, "g",
+  );
   const toTenant = withoutOutsiders(signer);
   // 「訪客進屋前應先通知」「鄰居到訪應先告知承租人」：要通知的是別人，不是房東
   const thirdPartyNotice = new RegExp(`^(?:訪客|客人|親友|快遞|外送員?|[^,甲乙]{0,4}人員|${OUTSIDER})[^,]{0,12}?(?:應|須|需|要|必須)[^,]{0,10}?(?:通知|告知|知會)`);
@@ -1760,7 +1793,7 @@ function checkEntry(sentences: string[], { landlord, tenant }: Parties): RiskFin
         || /^[之的]?(?:約定|條款|特約|規定),?[^,不非]{0,8}(?:無效|不生效力|不具效力)/.test(after) ? "" : quote;
     }).replace(/(?:得|可|可以|有權)?(?:隨時|任意|任何時間)?(?:進入|進屋|入內|進出)[^,]{0,16}?[之的](?:約定|條款|特約|規定),?[^,不非]{0,8}(?:無效|不生效力|不具效力)/g, "");
     if (!ENTER.test(raw)) continue;
-    const s = plainNotice(raw.replace(landlordDecides, markOptional)).replace(NOT_WITHOUT, (all, never: string | undefined, asked: string, doer: string, refuse?: string) =>
+    const s = plainNotice(raw.replace(landlordDecides, markOptional)).replace(tenantConsentBeforeEntry, "應經同意").replace(NOT_WITHOUT, (all, never: string | undefined, asked: string, doer: string, refuse?: string) =>
       byLessor.test(never ?? asked) || onlyOutsider(never ?? asked) || (never === undefined && byTenant.test(doer) !== Boolean(refuse)) ? all : "應經同意",
     );
     const clauses = s.split(nextActor);
