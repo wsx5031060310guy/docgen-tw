@@ -19,6 +19,7 @@ import {
   staleResultMessage,
   tooLongMessage,
   NO_HIT_NOTE,
+  SOME_HIT_NOTE,
 } from "@/lib/check-messages";
 import type { RiskFinding, RiskLevel } from "@/lib/risk-rules";
 
@@ -156,7 +157,10 @@ export default function CheckPage() {
                     <p className="dg-risk-summary__oneliner">{result.summary.oneliner}</p>
                   </div>
                   {result.findings.length > 0 ? (
-                    <div className="dg-risk-findings">{result.findings.map((finding) => <RiskFindingCard key={finding.id} finding={finding} />)}</div>
+                    <>
+                      <div className="dg-risk-findings">{result.findings.map((finding) => <RiskFindingCard key={finding.id} finding={finding} />)}</div>
+                      <p className="dg-helper">{SOME_HIT_NOTE.zh}</p>
+                    </>
                   ) : (
                     <div className="dg-notice dg-notice--success dg-risk-status" role="status"><Icon name="checkCircle" size={14} /><span>{NO_HIT_NOTE.zh}</span></div>
                   )}
