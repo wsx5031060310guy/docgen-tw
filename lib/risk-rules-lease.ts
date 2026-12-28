@@ -123,7 +123,7 @@ export function ruleLeaseDeposit({ templateId, values }: RiskCheckInput): RiskFi
 
 const DEPOSIT = /押租保證金|押租金|租賃保證金|履約保證金|押金|押租|(?:保證金|擔保金)(?!額)/g;
 // 鑰匙、門禁卡、寵物等另外收的小額押金；「返還押金」說的是退多少。
-const NOT_THE_DEPOSIT = /(?:鑰匙|磁扣|磁卡|門禁卡?|遙控器|寵物|裝[潢修]|水電|電費|清潔|設備|傢俱|家具|退[還回]?|返還|歸還|沒收|扣除|抵充|原)[之的]?$/;
+const NOT_THE_DEPOSIT = /(?:鑰匙|磁扣|磁卡|門禁卡?|遙控器|裝[潢修]|水電|電費|清潔|設備|退[還回]?|返還|歸還|沒收|扣除|抵充|原)[之的]?$/;
 const REACH = 40;
 
 // 「一萬五」是 15,000、「八千五」是 8,500：口語省掉最後一個單位。共用的數字解析照字面讀成 10,005，只在租約這裡補。
@@ -243,6 +243,7 @@ interface StatedDeposit {
 const MONEY_LEAD = "(?:押金|部分|新[臺台]幣|NT\\$|[的之為計即共了有:]){0,4}$";
 const ORIGINAL = new RegExp(`^原(?:先|本|已)?(?:收取?|付|為|繳[納交]?|交付?)${MONEY_LEAD}`);
 const GIVEN_BACK = new RegExp(`(?:退回|退還|返還)${MONEY_LEAD}`);
+const OFFSET_RENT = /(?:已|現)?(?:抵充?|折抵)(?:月?租金|房租)(?:計|共|為|了|:)?$/;
 const LEFT = new RegExp(`(?:剩餘|剩下|尚剩|餘)${MONEY_LEAD}`);
 // 剩下的拿去抵房租，或也要還，就不是續留的押金；「租約屆滿時返還」則是還留著。
 const NOT_KEPT = /抵|沒收|(?:作為?|充作?|轉為)(?:月?租金|房租)/;
@@ -275,13 +276,23 @@ function keptDeposit(text: string, find: FindNumbers): StatedDeposit | null {
     const rest = text.slice(left.end).split(",")[0];
     return NOT_KEPT.test(rest) || (/退|還/.test(rest) && !LEASE_END.test(rest)) ? null : measure(left);
   }
-  const back = hits[1];
-  if (!back || !GIVEN_BACK.test(text.slice(0, back.start))) return null;
-  const between = text.slice(hits[0].end, back.start);
-  if (LEASE_END.test(between) || NOT_YET.test(between) || /抵|沒收|退|還/.test(text.slice(back.end).replace(/[尚仍還]?未[^,]{0,4}(?:退回|退還|返還)/g, ""))) return null;
-  const [was, returned] = [measure(hits[0]), measure(back)];
-  if (was?.months && returned?.months) return { months: was.months - returned.months };
-  return was?.amount && returned?.amount ? { amount: was.amount - returned.amount } : null;
+  const was = measure(hits[0]);
+  if (!was) return null;
+  let returned = 0;
+  let previous = hits[0].end;
+  for (const h of hits.slice(1)) {
+    const lead = text.slice(previous, h.start);
+    previous = h.end;
+    const back = GIVEN_BACK.test(lead);
+    if (!back && !OFFSET_RENT.test(lead)) continue;
+    if (back && (pendingRefund(lead) || LEASE_END.test(lead) || NOT_YET.test(lead.replace(/(?:已|現|再)?(?:退回|退還|返還)/, "")))) continue;
+    const part = measure(h);
+    if (was.months && part?.months) returned += part.months;
+    else if (was.amount && part?.amount) returned += part.amount;
+    else return null;
+  }
+  if (!returned) return null;
+  return was.months ? { months: was.months - returned } : { amount: (was.amount ?? 0) - returned };
 }
 
 // 「雙方同意免收押金 60000 元」：沒有收這筆押金。
@@ -397,6 +408,14 @@ function depositAt(text: string, from: number, to: number, nextLabel: number, fi
   if (kept) return kept;
   if (NOT_THE_DEPOSIT.test(before) || WAIVED.test(before)) return null;
   const slice = s.slice(end, Math.min(next, end + REACH + 20));
+  if (/^半個月(?:租金|房租)?(?:$|,)/.test(slice)) return { months: 0.5 };
+  if (/^(?:[^,]{0,20})(?:係|為|屬)?(?:舊約|前約|前次租約)[^,]{0,12},?已(?:退清|全數退還)/.test(slice)) return null;
+  // 分期各筆用月數寫時，照實際繳的各筆相加；「分三個月繳清」沒有各筆月數，不在此列。
+  if (/(?:先付|先繳)/.test(slice) && /(?:再付|再繳|再補)/.test(slice)) {
+    const parts = find(slice).filter((h) => MONTHS.test(slice.slice(h.end)) && /(?:先付|先繳|再付|再繳|再補)$/.test(slice.slice(Math.max(0, h.start - 4), h.start)));
+    if (parts.length >= 2) return { months: parts.reduce((sum, h) => sum + h.value + (MONTHS.exec(slice.slice(h.end))?.[1] ? 0.5 : 0), 0) };
+  }
+  if (/^.{0,40}?已(?:全數|全額|全部)(?:退還|退回|返還)(?:押金|保證金)?$/.test(slice)) return null;
   if ((RENT_INCLUDED.test(before) && SUM_FIRST.test(slice)) || FORMERLY.test(s.slice(end, end + 60))) return null;
   // 同一筆押金分兩次交付，或月數之外明寫另加現金，須合計。
   const moneyHits = find(slice).filter((h) => isMoney(slice, h));
@@ -542,7 +561,8 @@ function checkDeposit(written: string[], subject: Subject, find: FindNumbers): R
     if (paid) return `${s},押金${(find(paid[1])[0]?.value ?? 0) - (find(paid[2])[0]?.value ?? 0)}元`;
     const lower = s.match(/(?:不必|不用|無須)(?:交|付|繳)?[\d一二兩三四五六七八九十]{1,3}個月押金,(?:只|改)?收([\d一二兩三四五六七八九十]{1,3}個月)/);
     if (lower) return `押金${lower[1]}`;
-    return s.replace(EACH_ALIKE, "$1$3,另收$2$3")
+    return s.replace(/[定訂]金([^,。]{1,18})轉作押金,?/, "押金$1,")
+      .replace(EACH_ALIKE, "$1$3,另收$2$3")
       .replace(/押(?=[\d一二兩三四五六七八九十]{1,2}個月(?:租金|房租))/, "押金")
       .replace(/(押金):[\r\n]+(?=相當於|等於|約定為)/, "$1")
       .replace(/(押金)(?:不用|不必|無須)(?:付|繳|交|收)?[\d一二兩三四五六七八九十]{1,3}個月,([\d一二兩三四五六七八九十]{1,3}個月)(?:就好|即可|為準)/, "$1$2")
@@ -557,6 +577,7 @@ function checkDeposit(written: string[], subject: Subject, find: FindNumbers): R
   const rentOf = () => (knownRent === undefined ? (knownRent = findMonthlyRent(sentences, find)) : knownRent);
   const more = new Map<string, { months: number; amount: number }>(); // 另收的各筆，同名再提到算同一筆
   for (const s of sentences) {
+    if (/(?:前一份|前次|上一份|舊)(?:房屋)?租約[^,。]{0,12}押金/.test(s)) continue;
     const terms = [...s.matchAll(DEPOSIT)];
     terms.forEach((m, i) => {
       const d = depositAt(s, m.index, m.index + m[0].length, terms[i + 1]?.index ?? s.length, find);
@@ -719,7 +740,7 @@ addBan(
   "刪掉這一條，或改成「承租人得依法申報租賃費用支出」。",
   [
     // 「不得將押金列為所得稅扣除額」管的是別的錢，不是租金
-    `${BAN}(?!${OTHER_MONEY})(?!${OTHER_ITEM})${GAP}(?:報稅|抵稅|節稅|扣除額|扣除項目|(?:特別|列舉)扣除|所得稅[之的]?申報|(?:申報|抵繳?|列報)[^,]{0,6}?(?:所得稅|綜所稅))`,
+    `${BAN}(?!${OTHER_MONEY})(?!${OTHER_ITEM})${GAP}(?:報稅|抵稅|節稅|扣除額|扣除項目|(?:特別|列舉)扣除|所得稅[之的]?申報|(?:申報|抵繳?|列報)[^,]{0,6}?(?:所得稅|綜所稅)|(?:申請|辦理)[^,]{0,8}?(?:租金|房租)(?:支出)?扣除)`,
     `${BAN}${GAP}(?:申報|列報)[^,]{0,10}?${RENT_PAID}`,
     `${BAN}${GAP}${RENT_PAID}[^,]{0,12}?(?:申報|列報|所得稅|綜所稅)`,
     `${RENT_PAID}(?:支出)?,?${WHO}${ALL}${BAN}[^,]{0,14}?(?:申報|列報|報稅|抵稅|扣除額|扣除項目|(?:特別|列舉)扣除|報所得稅)`,
@@ -770,7 +791,7 @@ const PARTIES: Parties = { landlord: "出租人|出租方|房東|屋主|甲方",
 const landlordFirst = (text: string) =>
   TENANT_IS_A.test(text) && !LANDLORD_IS_A.test(text) ? text.replace(/[甲乙](?=方)/g, (c) => (c === "甲" ? "乙" : "甲")) : text;
 
-const ABUSE_ONLY = /修改|塗改|竄改|更改|空白|虛列|高報|多報|代(?:為|替)?(?:[甲乙]方|[出承]租|房[東客])|(?:他人|別人|第三人)[^,]{0,4}(?:支付|繳|負擔)|未(?:實際|曾)[^,]{0,4}(?:支?付|繳)|虛設|偽造|變造|虛偽|虛假|假(?:資料|收據|發票|憑證)|別人[之的]租約|不實|造假|重複|重覆|冒名|冒用|詐|浮報|虛報|溢報|超額|逾越|再(?:申請|請領|申領)其他/;
+const ABUSE_ONLY = /修改|塗改|竄改|更改|空白|虛列|高報|多報|代(?:為|替)?(?:[甲乙]方|[出承]租|房[東客])|(?:他人|別人|第三人)[^,]{0,4}(?:支付|繳|負擔)|未(?:實際|曾)[^,]{0,4}(?:支?付|繳)|虛設|偽造|變造|虛偽|虛假|假(?:資料|收據|發票|憑證)|別人[之的]租約|不實|造假|重複|重覆|冒名|冒用|冒充|詐|浮報|虛報|溢報|超額|逾越|再(?:申請|請領|申領)其他/;
 // 「不得於尚未符合申請資格時申請」：只限制還不符合資格的時候。
 const NOT_ELIGIBLE = /(?:未|不)(?:符合?|具備?|合於?|達)([^,]{0,10}?)(?:資格|條件|要件|規定)/;
 // 前一個逗號子句整句就是資格條件：「乙方不符合申請資格時,不得申請」。房東自己定的條件、「不論是否符合」不算。
@@ -842,7 +863,7 @@ const TENANT_TOO = /(?:承租人|承租方|乙方|房客|租客)(?:本人|自己
 // 「租賃期間或租約終止後」：租期內也算
 const LEASE_TOO = /期[間內中]內?(?:或|及|與|和|暨|、|以及)|存續|自始|[不無]論/;
 const THIRD_PARTY =
-  /(?:他人|第三人|第三者|別人|其他人|親友|外人|[非未][^,]{1,8}?[人者]|(?:未|沒有?)[^,]{1,8}?(?:親屬|家屬|親友|朋友|友人|同事))(?:[之的]?(?:戶籍|戶口|名義)|辦理?|作為?|使用|寄|遷|設籍|設戶籍|入籍|寄籍|申請|申報|報稅)/;
+  /(?:他人|第三人|第三者|別人|其他人|親友|外人|[非未][^,]{1,8}?[人者]|(?:未|沒有?)[^,]{1,8}?(?:親屬|家屬|親友|朋友|友人|同事))(?:[之的]?(?:戶籍|戶口|名義)|(?:把|將)戶[籍口]|辦理?|作為?|使用|寄|遷|設籍|設戶籍|入籍|寄籍|申請|申報|報稅)/;
 
 // 「租約終止後不得繼續設籍」：租期中可以，結束後本來就要遷出。「租賃期間及終止後均不得」仍是禁止。
 const ENDED = /(?:終止|屆滿|期滿|到期|解除|結束|消滅|搬離|搬遷|遷出|遷離|退租)[^,前]{0,10}?(?:後|時|之日起|日起)/;
@@ -882,6 +903,9 @@ function isBan(s: string, m: RegExpMatchArray, landlordOnly: RegExp, tenant: Reg
   const start = m.index ?? 0;
   const before = s.slice(Math.max(0, start - 30), start).split(",").pop() ?? "";
   const after = s.slice(start + m[0].length, start + m[0].length + 20);
+  if (/(?:前一份|前次|上一份|舊)租約[^,]{0,12}$/.test(before)) return false;
+  // 「不得不申請」是必須申請；不得從第二個「不」另起一條禁令。
+  if (/^(?:不得|不可|不能|不准|不許|禁止)不(?!得|可|能|准|許)/.test(m[0])) return false;
   if (/^不(?![得可能准許供接受開提配給同予允])/.test(m[0]) && /^,(?:亦|也|並)?不影響/.test(after)) return false;
   // 「管理費列入租金支出」的受詞是管理費；「租金及管理費」仍包括租金。
   if (OTHER_FEE_AS_RENT.test(m[0])) return false;
@@ -958,6 +982,7 @@ function canonicalBan(s: string): string {
     .replace(/(報稅|設籍)要(甲方|房東|屋主|出租人)同意/g, "$1須經$2同意")
     .replace(/不(?:可以?|能|得)(?:將)?(?:戶籍|戶口)?遷(?:到|入|進)(?:本屋|本房|本址|這[間棟]房子)/g, "不得遷入戶籍")
     .replace(/(?:將)?(?:戶籍|戶口)(?:遷|移)(?:至|到|往)(?:其他地址|別處|他處|他址|外地|別的地址)/g, "遷出")
+    .replace(/(?<![之的])戶[籍口]遷進來/g, "遷入戶籍")
     .replace(/(?:原議|原定|原約定)(?=押金)/g, "原收");
 }
 
@@ -985,7 +1010,7 @@ function restrictionsOf(landlord: string, tenant: string): Restrictions {
     asksThenAct: new RegExp(`${must}後?,?(?:${tenant})?(?:始|才|方)?[得可能]?以?[^,不]{0,8}$`),
     asksNext: new RegExp(`^(?:但|惟|並)?(?:${tenant})?(?:仍|均|皆|一律)*(?:${must}${then}(?:$|[^,]{0,2}$)|${never})`),
     // 「甲方得終止租約」「租金調漲兩千元」「押金全數沒收」；「不視為違約」「不得終止」由 punishes() 排除
-    punished: /(?<!戶籍[^,]{0,6})(?:(?:要求|通知|請求?|命|令|叫)[^,]{0,6}|(?:應|須|需|即|就)(?:立即|即刻|馬上|無條件|隨即)*)(?:搬[離出走遷]|遷離|遷出(?![^,]{0,3}戶)|騰空)|(?:視同|視為|即為|即屬|就是|算是?|構成|屬|以)違約|(?:得|可以?|有權|即|就|將|應|須)(?:立即|隨時|逕行|提前|無條件)*(?:終止|解除|解約|收回)(?!時|後|前)|(?:漲|加收|調高|提高|加計)[^,]{0,8}(?:租|元|成|%)|(?:租金|房租)[^,]{0,8}?(?:漲|加|調高|提高)|沒收|扣(?:除|抵|減|罰|留)?[^,]{0,4}?(?:押租?金|保證金)|(?:押租?金|保證金)[^,]{0,6}?(?:不(?:予)?退|扣(?:除|抵|減|罰|留)(?!後))|不(?:予|再)?續[租約]|(?:租金|房租)[^,]{0,4}調整為(?!(?:原(?:本|來|有)?(?:之|的)?)?(?:月?租金額?|房租)?(?:之|的)?(?:百分之(?:[一二三四五六七八九]?十[一二三四五六七八九]?|[1-9]?\d(?!\d))|[1-9]?\d(?:\.\d+)?%|[1-9一二三四五六七八九][\d一二三四五六七八九]?[成折]))|補償(?:甲方|出租[人方]|房東|屋主)|(?:請勿|不(?:予)?)(?:承租|出租|簽約)|罰款|違約金|罰[\d一二兩三四五六七八九十]/,
+    punished: /(?<!戶籍[^,]{0,6})(?:(?:要求|通知|請求?|命|令|叫)[^,]{0,6}|(?:應|須|需|即|就)(?:立即|即刻|馬上|無條件|隨即)*)(?:搬[離出走遷]|遷離|遷出(?![^,]{0,3}戶)|騰空)|(?:視同|視為|即為|即屬|就是|算是?|構成|屬|以)違約|(?:得|可以?|有權|即|就|將|應|須)(?:立即|隨時|逕行|提前|無條件)*(?:終止|解除|解約|收回)(?!時|後|前)|(?:漲|加收|調高|提高|加計)[^,]{0,8}(?:租|元|成|%)|(?:租金|房租)[^,]{0,8}?(?:漲|加|調高|提高)|沒收|扣(?:除|抵|減|罰|留)?[^,]{0,4}?(?:押租?金|保證金)|(?:押租?金|保證金)[^,]{0,6}?(?:不(?:予)?退|扣(?:除|抵|減|罰|留)(?!後))|不(?:予|再)?續[租約]|(?:租金|房租)[^,]{0,4}調整為(?!(?:原(?:本|來|有)?(?:之|的)?)?(?:月?租金額?|房租)?(?:之|的)?(?:百分之(?:[一二三四五六七八九]?十[一二三四五六七八九]?|[1-9]?\d(?!\d))|[1-9]?\d(?:\.\d+)?%|[1-9一二三四五六七八九][\d一二三四五六七八九]?[成折]))|補償(?:甲方|出租[人方]|房東|屋主)|(?:應|須|需)補繳(?:甲方|出租人|房東)[之的]?稅金|(?:請勿|不(?:予)?)(?:承租|出租|簽約)|罰款|違約金|罰[\d一二兩三四五六七八九十]/,
     protectedAct: new RegExp(`(?:不得|不可|不能|不應|不因|不以|拒絕|禁止|妨|阻|限制|干涉|刁難|不同意|不願|未|沒有?)[^,]{0,10}$|不(?:再|另|去)?$|(?:${landlord})(?:如|若|倘)?$`),
     // 「甲方應返還押金」「甲方不得不續租」是保護承租人；「甲方不予續租」「甲方應沒收押金」是處罰，不能一起排除。
     tenantMay: new RegExp(
@@ -994,7 +1019,7 @@ function restrictionsOf(landlord: string, tenant: string): Restrictions {
     // 「若甲方因乙方申請租金補貼而調漲租金」：說的是房東報復時怎麼辦
     landlordReacts: new RegExp(`(?:${landlord})[^,]{0,3}(?:因|以)|(?:不得|不可|不能|不應|禁止)[^,]{0,6}(?:約定|記載|要求|規定|限制)`),
     // 「乙方申請租金補貼,甲方即得終止租約」：前半沒寫「如」，後半開頭的「即」「視同」已經把兩件事連起來。
-    impliedNext: new RegExp(`^(?:(?:${landlord}|租金|房租|押金|保證金|本?租約|本?契約|本約)?(?:得|可以?|有權|將)?(?:[立隨]?即|就|則|便)|(?:${tenant})?(?:[即就則])?(?:視同|視為|構成|算)|(?:${landlord})?(?:得|可以?|有權|將)?(?:逕行?|一律|全數)?(?:沒收|扣留)(?:全部|全數)?(?:押金|保證金))`),
+    impliedNext: new RegExp(`^(?:(?:${landlord}|租金|房租|押金|保證金|本?租約|本?契約|本約)?(?:得|可以?|有權|將)?(?:[立隨]?即|就|則|便)|(?:${tenant})?(?:[即就則])?(?:視同|視為|構成|算)|(?:${landlord})?(?:得|可以?|有權|將)?(?:逕行?|一律|全數)?(?:沒收|扣留)(?:全部|全數)?(?:押金|保證金)|(?:押金|保證金)(?:一律|全數)?不(?:予)?退)`),
     // 「不得終止租約但得沒收押金」：兩種後果分開看，前一個的「不得」管不到後一個
     nextConsequence: new RegExp(`(?<![不非])但|惟|[且並而](?=(?:${landlord}|${tenant})?(?:仍|亦|另)?(?:得|可|有權|應|須|需|將|不得|不可|不能))`),
     actor: new RegExp(`(?:${landlord}|${tenant})(?=[^,]{0,2}(?:得|可|不|有權|應|須|需|將))`),
@@ -1099,8 +1124,8 @@ function checkBans(sentences: string[], { landlord, tenant }: Parties): RiskFind
 // ----- 房東隨時進屋、不必通知 -----
 
 const ENTER =
-  /進入(?!網路|訴訟|仲裁|程序|調解|強制|第|下一|[^,]{0,6}(?:階段|程序)|[^,屋房室查檢修裝]{0,10}(?:系統(?!櫃)|平[台臺]|網站|網頁|帳[號戶]|群組|頁面|程式|資料庫|後台|會議|辦公|公司))|入內|進屋(?![^,]{0,2}(?:要求|請求|申請))|入屋|入室|入房|進出|進到|進房|進[來去](?!電|貨)|進(?=[^,入]{1,6}(?:房間|屋內|房內|家裡))|到(?:房|屋|室)內|來[看巡][^,]{0,2}[房屋]|巡房|看房前|(?:查看|察看|檢查|檢視|巡視|查訪|帶看)(?=[^,]{0,8}(?:屋|房|租賃物|租賃標的|標的物|現場)(?![^,]{0,12}(?:照片|相片|影片|影像|圖|報價|估價|單據|帳單|清單|明細|收據|發票|文件|資料|紀錄|記錄|契約|合約|權狀|謄本|證明|證書|保單|報告)))/;
-const ANY_TIME = /隨時|任何時[間候]|任意|逕(?=[行自入進])|想[^,]{1,6}就|自由(?=進)|自行(?=[^,]{0,5}(?:進|入|開門))|直接(?=[^,]{0,6}(?:進|入|開門))|自己(?=[^,]{0,4}(?:進|開門))|不定[時期](?=[^,]{0,6}(?:進|入|檢查|查看))|隨意/;
+  /進入(?!網路|訴訟|仲裁|程序|調解|強制|第|下一|[^,]{0,6}(?:階段|程序)|[^,屋房室查檢修裝]{0,10}(?:系統(?!櫃)|平[台臺]|網站|網頁|帳[號戶]|群組|頁面|程式|資料庫|後台|會議|辦公|公司))|入內|進屋(?![^,]{0,2}(?:要求|請求|申請))|入屋|入室|入房|進出|進到|進房|進[來去](?!電|貨)|進(?=[^,入]{1,6}(?:房間|屋內|房內|家裡))|到(?:房|屋|室)內|來[看巡][^,]{0,2}[房屋]|巡房|看房前|帶(?:人|客人?|客戶|仲介|買[方家])看[屋房]|帶看(?![^,]{0,8}(?:照片|相片|影片|影像))|(?:查看|察看|檢查|檢視|巡視|查訪)(?=[^,]{0,8}(?:屋|房|租賃物|租賃標的|標的物|現場)(?![^,]{0,12}(?:照片|相片|影片|影像|圖|報價|估價|單據|帳單|清單|明細|收據|發票|文件|資料|紀錄|記錄|契約|合約|權狀|謄本|證明|證書|保單|報告)))/;
+const ANY_TIME = /隨時|(?<=(?<![不取獲])[得可]以?)擅自|任何時[間候]|任意|逕(?=[行自入進])|想[^,]{1,6}就|自由(?=進)|自行(?=[^,]{0,5}(?:進|入|開門))|直接(?=[^,]{0,6}(?:進|入|開門))|自己(?=[^,]{0,4}(?:進|開門))|持備用鑰匙(?=[^,]{0,6}(?:進|入))|不定[時期](?=[^,]{0,6}(?:進|入|檢查|查看))|隨意/;
 // 「不得不事先通知」「不能不通知」是一定要通知。
 const NO_NOTICE =
   /(?<!不(?:得|能|可|可以|應|准|許)|禁止|嚴禁)(?:(?:無須|無需|不須|不需|毋須|毋需)要?|不必|不用|無庸|毋庸|免|未|不經|不(?=另|再|[事先預]*[通告]))(?:另行?|事先|事前|預先|先|再|經|得|徵得|取得|獲得)*(?:甲方|乙方|承租人|承租方|房客)?[之的]?(?:事先|事前|書面)*(?:通知|告知|知會|同意|許可|允許|准許|預約)/g;
@@ -1121,23 +1146,25 @@ const NOTICE = new RegExp(`${NOTICE_WORDS.source}|${ASKED}`);
 const OTHER_TOPIC = /租金|房租|押金|擔保|費|續[約租]|終止|解[約除]|退租|搬|遷|轉租|出售|出賣|讓與|帳[號戶]|違約|漲|調整|改建|保險/;
 const MAY_NOT_ASK = /(?:不得|不可|不能|不准|無權|禁止)[^,]{0,6}?(?:要求|請求|主張)[^,]{0,10}?(?:通知|告知|知會|同意|預約|約定?時間)/;
 // 「進屋後再告知」「事後通知即可」：人已經進去了，不是先約時間。
-const ENTERED = "(?:事後|嗣後|(?:進入|入內|進屋|入屋|入室|進出|進房|查看|察看|檢查|檢視|巡視|查訪|帶看|修繕|維修|離開)[^,前先後]{0,6}?後)";
+const ENTERED = "(?:事後|嗣後|(?:進入|入內|進屋|入屋|入室|進出|進房|查看|察看|檢查|檢視|巡視|查訪|帶看|修繕|維修|離開|出門|離屋|離房)[^,前先後]{0,6}?後)";
 // 「得入內檢查電表,事後再通知即可」：進去之前不說。
-const ONLY_AFTERWARDS = /(?:事後|(?:進[屋入去]|入[內屋])(?:屋內)?(?:之|以)?後)(?:再|才|始|補)(?:行|為)?(?:通知|告[知訴]|知會|[說講])/;
+const ONLY_AFTERWARDS = /(?:事後|(?:進[屋入去]|入[內屋])(?:屋內)?(?:之|以)?後|(?:出門|離屋|離房)後)(?:再|才|始|補)(?:行|為)?(?:通知|告[知訴]|知會|[說講])/;
 const TOLD_AFTER = new RegExp(`${ENTERED}[^,前先]{0,12}?(?:通知|告知|知會)`, "g");
 const ENDS_ENTERED = new RegExp(`${ENTERED}$`);
 // 「是否事先通知由甲方自行決定」「得自行決定要不要通知」：可以不通知，不算有約定要通知。
 const OPTIONAL_NOTICE = /(?:是否|要不要|得否|有無)(?:需|須|應|要|先|事先|事前|預先|另行|再)*(?:通知|告知|知會)(?:乙方|承租人|承租方|房客)?/g;
 // 「得視需要事先通知」「可事先通知乙方」：要不要通知由房東決定；「得於通知後進入」「得通知乙方並進入」則是先通知。
 const MAY_NOTIFY = /(?:(?:得|可|可以)?(?:視|依|斟酌)(?:情[況形]|狀況|需要|必要|需求|個案)+(?:得|可|再|而)?|(?<![不應須必需始方經取獲徵])(?:得|可以?)(?:自行|斟酌|考慮|選擇|儘量|盡量)?)(?:於?事先|事前|預先|先|另行)*(?:通知|告知|知會)(?![^,]{0,12}(?:後|並|始|方可|才|再))/g;
-const asksFirst = (clause: string) => NOTICE.test(clause.replace(TOLD_AFTER, "").replace(OPTIONAL_NOTICE, "").replace(MAY_NOTIFY, "").replace(NO_NOTICE, ""));
+const NO_REAL_NOTICE = /(?:甲方|出租人|房東|屋主)不受前述通知限制|通知後無論乙方是否同意[^,]*/g;
+const asksFirst = (clause: string) => NOTICE.test(clause.replace(TOLD_AFTER, "").replace(OPTIONAL_NOTICE, "").replace(MAY_NOTIFY, "").replace(NO_NOTICE, "").replace(NO_REAL_NOTICE, ""));
 // 「乙方應於入住時閱讀火災逃生說明」：是另一項義務，不是緊急狀況；「應於發生火災時通知」仍是
 const OWN_DUTY = /^(?![^,]*(?:發生|遇|如|若|倘|一旦))[^,]*(?:應|須|需|不得|不可)[^,]*[^,時者況形]$/;
 const EMERGENCY = /緊急|火災|火警|失火|漏水|淹水|爆裂|外洩|呼救|受困|昏倒|昏迷|救人|救護|急救|危險|急迫|災害|天災|地震|不可抗力/;
 // 「進屋檢查漏水」「為防止火災」是平常的巡查，不是已經發生的緊急狀況。
 const ROUTINE = /(?:檢查|檢視|查看|察看|查驗|巡視|巡查|確認|了解|瞭解|防止|預防|避免|防範)[^,]{0,12}?(?:漏水|火災|危險|外洩|淹水)(?:[、及或與和等之的]?(?:漏水|火災|危險|外洩|情形|狀況|情況))*/g;
 // 「即使沒有緊急情況」「不論是否緊急」「非緊急時」：不是只限緊急狀況。
-const NOT_URGENT = new RegExp(`(?:沒有?|並?無|並?非|不是|未|是否|不論|無論|不管|不問)(?:有無|有|是否|因|屬|為|發生|遇|任何|於)*(?:${EMERGENCY.source})`, "g");
+const NOT_URGENT = new RegExp(`(?:沒有?|並?無|並?非|不是|未|是否|不論|無論|不管|不問|不(?:以|限於)|包括但不限於)(?:有無|有|是否|因|屬|為|發生|遇|任何|於)*(?:${EMERGENCY.source})`, "g");
+const URGENT_NOT_LIMIT = /不以(?:發生)?緊急[^,]{0,6}為限|不限於緊急|包括但不限於緊急/;
 // 「除緊急情況外應事先通知」：緊急是例外，平常仍要先通知。
 const EXCEPT_URGENT = new RegExp(`除(?!外)[^,除]{0,12}?(?:${EMERGENCY.source})[^,除]{0,10}?外`, "g");
 // 「緊急情況或例行檢查時」：平常也能進，不是只限緊急。
@@ -1239,7 +1266,7 @@ function withoutOutsiders(tenant: string): (clause: string) => string {
 }
 
 function checkEntry(sentences: string[], { landlord, tenant }: Parties): RiskFinding | null {
-  const actors = new RegExp(`(${landlord})|${tenant}`, "g");
+  const actors = new RegExp(`(${landlord})|${tenant}|維修人員|快遞|警察|警方`, "g");
   const toLandlord = new RegExp(`(?:事先|事前|預先|先)*(?:通知|告知|知會)(?:${landlord})`, "g");
   const tellsLandlord = new RegExp(`(?:通知|告知|知會)(?:${landlord})`);
   // 「乙方須經甲方同意始得更換門鎖」要的是房東的同意，不是進屋前要乙方同意。
@@ -1258,6 +1285,15 @@ function checkEntry(sentences: string[], { landlord, tenant }: Parties): RiskFin
   const byTenant = new RegExp(tenant);
   const byLessor = new RegExp(landlord);
   const toTenant = withoutOutsiders(tenant);
+  // 「訪客進屋前應先通知」「鄰居到訪應先告知承租人」：要通知的是別人，不是房東
+  const thirdPartyNotice = new RegExp(`^(?:訪客|客人|親友|快遞|外送員?|[^,甲乙]{0,4}人員|${OUTSIDER})[^,]{0,12}?(?:應|須|需|要|必須)[^,]{0,10}?(?:通知|告知|知會)`);
+  // 「甲方未經同意擅自進入者,乙方得請求賠償」：寫的是擅闖的後果，不是准許。有「得／可以…進入」就還是准許。
+  const uninvited = /(?:未|沒有?|不)[^,]{0,18}?(?:通知|告知|知會|同意|許可|允許)|擅自|逕自/;
+  const permitted = /(?<![不取獲徵])(?:得|可以?|有權|隨時|任意)[^,]{0,12}?(?:進|入)/;
+  const remedy = new RegExp(`(?:${tenant})(?:得|可以?|有權)[^,]{0,12}?(?:請求|要求|主張|終止|解除|求償|賠償|報警|提告)|(?:^|,|者|${landlord})(?:每次|即|均|皆|亦)?(?:應|須|需|要)[^,]{0,10}?(?:賠償|違約金|負[^,]{0,6}責任)(?!(?:${landlord}))`);
+  // 「應先通知,但甲方認有必要時不在此限」：要不要通知由房東說了算，等於沒約定。
+  const landlordExempts = new RegExp(`${NOTICE_WORD}[^,]{0,10},(?:但|惟)?(?:如|若|倘)?(?:${landlord})(?:認|覺得|視)[^,]{0,12},?(?:則)?不在此限`);
+  const restrictedAfter = new RegExp(`^(?:但|惟)?(?:僅限|只限|限於)(?:發生)?(?:${EMERGENCY.source})|^(?:但|惟)?發生(?:${EMERGENCY.source})[^,]{0,8}?時(?:始|才|方)得進入|^(?:但|惟)?(?:僅|只)?限?(?:租約|契約)[^,]{0,8}?(?:終止|屆滿)[^,]{0,15}?(?:乙方|承租人)[^,]{0,6}?點交後(?:始|才|方)得進入`);
   // 「事先通知乙方與否由甲方自行決定」「要不要先跟房客說由房東決定」：房東可以不說，不算有約定要通知。由承租人決定的不算在內。
   const tell = "(?:通知|告知|知會|聯[絡繫]|打招呼|[說講]|問|約)";
   const decides = "(?:自行|自己|單方|全權)?(?:決定|判斷|斟酌|考量|裁量)";
@@ -1297,12 +1333,13 @@ function checkEntry(sentences: string[], { landlord, tenant }: Parties): RiskFin
     );
     const clauses = s.split(nextActor);
     // 哪幾句在講進屋前要通知。先算好，不要每遇到一次「進入」就整段重看一遍。
-    const notices = clauses.map((c, i) => asksFirst(toTenant(c)) && !(i > 0 && ENDS_ENTERED.test(clauses[i - 1])) && !tellsLandlord.test(c) && !tenantAsks.test(c) && !isUrgent(c) && !OTHER_TOPIC.test(c)
+    const notices = clauses.map((c, i) => asksFirst(toTenant(c)) && !thirdPartyNotice.test(c) && !(i > 0 && ENDS_ENTERED.test(clauses[i - 1])) && !tellsLandlord.test(c) && !tenantAsks.test(c) && !isUrgent(c) && !OTHER_TOPIC.test(c)
       && !ifTenantAsks.test(i > 0 ? clauses[i - 1] : "") && !ifTenantAsks.test(c.replace(/^[但惟](?![如若倘於經應只])/, "如").slice(0, Math.max(0, c.search(/時[^,]{0,8}(?:通知|告知|知會)/)) + 1))
       // 「如要調整租金,應另以書面通知乙方」：通知的是前半句那件事
       && !(i > 0 && /^(?:如|若|倘)/.test(clauses[i - 1]) && OTHER_TOPIC.test(clauses[i - 1])));
     const lastNotice = notices.lastIndexOf(true);
     const leaky = exemptsOrdinaryEntry(s);
+    if (landlordExempts.test(s) && !isUrgent(s)) return { ...ENTRY };
     let byLandlord = true; // 沒寫是誰進屋，當作房東
     for (const [i, clause] of clauses.entries()) {
       const enter = clause.match(ENTER);
@@ -1314,7 +1351,9 @@ function checkEntry(sentences: string[], { landlord, tenant }: Parties): RiskFin
       // 「不得擅自調漲租金且得隨時進入」：前面禁止的是別件事，只看「且得」後面。
       const grant = doer.slice(Math.max(0, ...[...doer.matchAll(/[且並但](?:仍|亦|另)?(?:得|可|有權)/g)].map((g) => g.index)));
       if (!enter || !byLandlord || NOT_ALLOWED.test(grant.slice(-40)) || PROMISED_NOT.test(grant.slice(-40)) || NOT_ALLOWED_NEAR.test(grant)) continue;
+      if (!permitted.test(clause) && uninvited.test(`${i > 0 ? clauses[i - 1] : ""},${clause}`) && remedy.test([clause.slice(enter.index), ...clauses.slice(i + 1, i + 3)].join(","))) continue;
       const near = clauses.slice(Math.max(0, i - 1), i + 2);
+      if (restrictedAfter.test(clauses[i + 1] ?? "")) continue;
       if (onlyAfter(clause.slice(0, enter.index)) || (i > 0 && (onlyAfter(near[0]) || OVERSTAY.test(near[0])))) continue;
       if (ONLY_AFTER_LEASE.test(`${clause.slice(enter.index)},${clauses[i + 1] ?? ""}`)) continue;
       if (COMMON_AREA.test(clause.slice((enter.index ?? 0) + enter[0].length))) continue;
@@ -1323,15 +1362,18 @@ function checkEntry(sentences: string[], { landlord, tenant }: Parties): RiskFin
       const calm = near.filter((c) => c === clause || (!isUrgent(c) && !(tenantNeedNot.test(c.replace(awayThenLandlord, "")) || tellsLandlord.test(c)))).join(",");
       // 「得隨時進入屋內且乙方應事先通知甲方外出行程」：同一句裡通知的對象是房東，不是進屋前要通知承租人。
       const said = withoutOtherPurposes(own, i > 0 ? clauses[i - 1] : "");
-      const ownNotice = asksFirst(toTenant(said).replace(toLandlord, "").replace(new RegExp(tenantAsks.source, "g"), ""));
+      const ownNotice = asksFirst(toTenant(said).replace(thirdPartyNotice, "").replace(toLandlord, "").replace(new RegExp(tenantAsks.source, "g"), ""));
       const covers = (k: number) => notices[k] && !otherPurpose(clauses[k], clauses.slice(Math.max(0, i - 1), i + 1).join(","));
       // 「…隨時進入屋內查看,乙方應配合,但甲方應於三日前通知乙方」：通知寫在更後面。承租人通知房東的不算
       const noticed = !(leaky && ANY_TIME.test(clause)) && (ownNotice || covers(i - 1) || (lastNotice > i && clauses.some((_, k) => k > i && covers(k))));
       // 「經乙方同意後甲方得進入,無須另行通知」：每次都要先同意，只是不用再通知一次。「同意後得隨時進入」不算
       const agreed = !ANY_TIME.test(clause) && [i - 1, i, i + 1].some((k) => notices[k] && /同意|許可|允許|准許/.test(clauses[k].replace(NO_NOTICE, "")));
-      const noNotice = !agreed && (toTenant(calm).search(NO_NOTICE) >= 0 || MAY_NOT_ASK.test(calm));
+      const noNotice = !agreed && (!noticed || MAY_NOT_ASK.test(calm) || (ANY_TIME.test(clause) && lastNotice <= i && /無須另行通知/.test(calm)))
+        && (toTenant(calm).search(NO_NOTICE) >= 0 || MAY_NOT_ASK.test(calm));
       const optional = !noticed && !agreed && near.some((c) => c.includes(OPTIONAL_MARK));
-      if (noNotice || optional || (!noticed && !agreed && ONLY_AFTERWARDS.test(calm)) || (ANY_TIME.test(clause) && !noticed)) return { ...ENTRY };
+      const waivedLater = ANY_TIME.test(clause) && lastNotice <= i && clauses.slice(i + 1, i + 3).some((c) => new RegExp(NO_NOTICE.source).test(c));
+      if (noNotice || optional || (!noticed && !agreed && ONLY_AFTERWARDS.test(calm)) || (ANY_TIME.test(clause) && !noticed)
+        || waivedLater || (!noticed && URGENT_NOT_LIMIT.test(calm))) return { ...ENTRY };
     }
   }
   return null;
