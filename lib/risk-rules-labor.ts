@@ -41,6 +41,9 @@ const NEW_SUBJECT = new RegExp(`,(?:且|並|但|惟|而|又)?${WORKER}`, "g");
 const CARRIES_ON = /^(?:或|亦|也|及|並|且|而|即|要求|強迫|約定|使|令)/;
 const UNFINISHED = /(?:不得|不可|不會|不能|不應|禁止)[^,]{0,4}(?:以|因|於|藉|基於)[^,]*$/;
 
+// 「同意不加保勞保者,公司每月補貼一千元」是拿錢換勞工放棄，不是在講違約。
+const isBoughtOut = (clause: string) => /補貼|補助|津貼|獎金|加給|另給|加薪|折現/.test(clause) && !/賠|罰|不得|不予|取消|喪失|扣/.test(clause);
+
 interface Sentence { text: string; next: string }
 
 function isExcluded({ text, next }: Sentence, start: number, end: number): boolean {
@@ -52,7 +55,7 @@ function isExcluded({ text, next }: Sentence, start: number, end: number): boole
   if (comma >= 0 && !CARRIES_ON.test(scope.slice(comma + 1) + text.slice(start, end)) && !UNFINISHED.test(scope.slice(0, comma))) scope = scope.slice(comma + 1);
   const [rest, ...later] = text.slice(end, end + LOOK_AROUND).split(",");
   return EMPLOYER_BANNED.test(scope) || EMPLOYER_DEFAULT.test(scope + text.slice(start, end)) ||
-    /^(?:者|時|之?情[形事]|致)/.test(rest) || VOID.test(rest) || later.slice(0, 2).some((clause) => VOID_CLAUSE.test(clause)) || VOID_NEXT.test(next);
+    (/^(?:者|時|之?情[形事]|致)/.test(rest) && !isBoughtOut(later[0] ?? "")) || VOID.test(rest) || later.slice(0, 2).some((clause) => VOID_CLAUSE.test(clause)) || VOID_NEXT.test(next);
 }
 
 // 「甲方不得有下列行為：1.… 2.…」「下列約定無效：(1)…」後面同一層的項目都是被禁止的寫法。
