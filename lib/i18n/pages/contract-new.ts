@@ -2,6 +2,7 @@ import type { Locale } from "@/lib/i18n/dict";
 import { numberRuleOf, type NumberErrorCode } from "@/lib/contract-number-check";
 import { TEMPLATES, getTemplate, type Template } from "@/lib/templates";
 import { getEnglishTemplateField } from "@/lib/i18n/template-fields-en";
+import { laborFindingEnglish } from "@/lib/risk-rules-labor";
 
 const zh = {
   governingLanguage: "",
@@ -149,7 +150,7 @@ type RiskFindingCopy = { id: string; title: string; detail: string; suggestion: 
 
 // English display copy for a finding; each field falls back to the original Traditional Chinese text.
 export function englishRiskFinding(f: RiskFindingCopy): { title: string; detail: string; suggestion: string } {
-  const copy = riskFindingEnglish[f.id];
+  const copy = riskFindingEnglish[f.id] ?? laborFindingEnglish[f.id];
   if (!copy) return { title: f.title, detail: f.detail, suggestion: f.suggestion };
   return {
     title: fillRiskTemplate(copy.title, f.params) ?? f.title,

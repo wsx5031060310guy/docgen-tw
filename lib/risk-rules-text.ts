@@ -5,6 +5,7 @@
 // (amount >= 1M, lacking 管轄法院, etc.).
 
 import { findDates, minWageForStart, runRiskCheck, type RiskFinding, summarizeRisk } from "./risk-rules";
+import { checkLaborText } from "./risk-rules-labor";
 
 const DIGITS: Record<string, number> = {
   零: 0, 〇: 0, "○": 0, 一: 1, 壹: 1, 二: 2, 貳: 2, 兩: 2, 三: 3, 參: 3, 叁: 3, 四: 4, 肆: 4,
@@ -686,6 +687,7 @@ export function runTextOnlyRiskCheck(fullText: string): RiskFinding[] {
   const base = runRiskCheck({ templateId: "__text__", values: {}, fullText })
     .filter((f) => f.id !== "foreign-jurisdiction" || hasForeignCourt(fullText));
   base.push(...runExtractedRules(normalized.split(/[。;!?\r\n]+/)), ...checkWages(normalized));
+  base.push(...checkLaborText(normalized, findNumbers));
 
   const extra: RiskFinding[] = [];
 

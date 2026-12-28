@@ -1,0 +1,230 @@
+// 勞動契約裡五種常見的違規寫法。只看得出是勞動契約時才判斷，接案、委任、承攬不適用。
+// 每種只有一到兩個通用樣式加一組共用排除；冷門寫法寧可判不出來，也不要多報。
+// 傳入的 text 已由 risk-rules-text.ts 的 normalize() 轉成半形、去掉空白。
+
+import type { RiskFinding } from "./risk-rules";
+import { suggestTemplate } from "./template-suggest";
+
+type FindNumbers = (s: string) => { value: number; start: number; end: number }[];
+
+const WORKER = "(?:乙方|勞工|員工|受[僱雇]人|受[僱雇]者)";
+const EMPLOYER = "(?:甲方|雇主|公司|資方)";
+const COUNT = "[\\d一二兩三四五六七八九十半]{1,3}";
+const LOOK_AROUND = 80; // 每個命中只往前後看這麼遠，五萬字也不會變慢
+
+// ----- 是不是勞動契約 -----
+// 內文寫明不是僱傭關係，又沒有勞動契約的標題，就不當成勞動契約。
+const NOT_EMPLOYMENT = new RegExp(
+  `(?:(?<!除)非屬?|不是|不(?:成立|具有?|屬於?|構成|適用)|無)(?:${EMPLOYER}[之的]?)?(?:任何)?(?:員工|勞工|[僱雇]傭|勞[僱雇]|勞動(?:契約|關係|基準法)|勞基法)(?!第)`,
+);
+
+function isEmployment(text: string): boolean {
+  const suggestion = suggestTemplate(text);
+  if (suggestion?.templateId !== "employ") return false;
+  return suggestion.reasonMatches.some((r) => r.startsWith("標題")) || !NOT_EMPLOYMENT.test(text);
+}
+
+// ----- 共用排除 -----
+// 「甲方不得…」「不得要求／約定／因…」禁止的是雇主；「乙方不得請求加班費」不算。
+const EMPLOYER_BANNED = new RegExp(
+  `${EMPLOYER}[^,乙勞員受]{0,8}(?:不得|不可|不會|不能|不應|禁止)|` +
+  `(?<!${WORKER})(?:不得|不可|不會|不能|不應|禁止|不)(?:僅|只)?(?:因|以(?!外)|要求|約定|強迫|規定|使|令|迫使)`,
+);
+// 「甲方如未投保勞保，應賠償」講的是違約時怎麼辦。
+const EMPLOYER_DEFAULT = new RegExp(`(?:如|若|倘)有?${EMPLOYER}(?:未|不|拒|有)|${EMPLOYER}(?:如|若|倘)有?(?:未|不|拒|違)`);
+const VOID = /無效|不生效|不具?效力|得拒絕|違法|視為未約定|不受[^,]{0,4}拘束/;
+const VOID_NEXT = /^(?:如有)?(?:該|此|前)[^,]{0,8}(?:約定|規定|條款|情形)[^,]{0,6}(?:無效|不生效)/;
+// 前面有另一個以勞工為主詞的分句時，更前面的「甲方不得…」就管不到這裡。
+const NEW_SUBJECT = new RegExp(`,(?:且|並|但|惟|而|又)?${WORKER}`, "g");
+
+interface Sentence { text: string; next: string }
+
+function isExcluded({ text, next }: Sentence, start: number, end: number): boolean {
+  let scope = text.slice(Math.max(0, start - LOOK_AROUND), start);
+  const lastSubject = [...scope.matchAll(NEW_SUBJECT)].pop();
+  if (lastSubject) scope = scope.slice(lastSubject.index);
+  const after = text.slice(end, end + LOOK_AROUND);
+  return EMPLOYER_BANNED.test(scope) || EMPLOYER_DEFAULT.test(scope + text.slice(start, end)) ||
+    /^(?:者|時|之?情[形事]|致)/.test(after) || VOID.test(after) || VOID_NEXT.test(next);
+}
+
+// 「甲方不得有下列行為：1.… 2.…」「下列約定無效：(1)…」後面同一層的項目都是被禁止的寫法。
+const LIST_HEAD = /(?:不得|禁止|無效)[^:]*:$|(?:下列|以下)[^:]*(?:不得|禁止|無效)[^:]*:$/;
+const markerOf = (s: string) =>
+  s.match(/^(?:(\()?(?:(\d{1,2})|[一二三四五六七八九十]{1,3})[).、])/)?.slice(1).map(Boolean).join() ?? null;
+
+function splitSentences(text: string): Sentence[] {
+  const parts = text.replace(/:(?=\(?[\d一二三四五六七八九十]{1,3}[).、])/g, ":\n").split(/[。;!?\r\n]+/).filter(Boolean);
+  const kept: Sentence[] = [];
+  let banned: string | null = null; // 被禁止清單的項目編號樣式；"" 表示還沒看到第一項
+  parts.forEach((part, i) => {
+    const marker = markerOf(part);
+    if (banned === "") banned = marker;
+    else if (marker !== null && marker !== banned) banned = null;
+    if (/^第[^,]{1,5}條/.test(part)) banned = null;
+    if (LIST_HEAD.test(part)) banned = "";
+    else if (banned === null) kept.push({ text: part, next: parts[i + 1] ?? "" });
+  });
+  return kept;
+}
+
+function findHit(sentences: Sentence[], patterns: RegExp[], skip?: RegExp): number {
+  return sentences.findIndex((s) =>
+    !skip?.test(s.text) &&
+    patterns.some((p) => [...s.text.matchAll(p)].some((m) => !isExcluded(s, m.index, m.index + m[0].length))));
+}
+
+// ----- 放棄加班費 -----
+const OVERTIME_PAY = "(?:加班(?:費|工資|薪資|報酬)|延長(?:工時|工作時間)[之的]?(?:工資|薪資))";
+const NOT_WAIVED = "(?<!(?:不|不得|不可|不能|不會|不應|不同意|未|無須|無需|非|勿|不視為|不代表|拒絕)(?:預先|事先)?)";
+const OVERTIME = [
+  new RegExp(`${NOT_WAIVED}(?:放棄|拋棄)[^,補休改]{0,12}${OVERTIME_PAY}|${OVERTIME_PAY}[^,不未無]{0,8}(?:放棄|拋棄)`, "g"),
+  new RegExp(
+    // 「加班一律不另計薪」「加班均為無償」；後面接的若是交通費、津貼，講的就不是加班費。
+    `(?:加班|延長工時)[^,休餐費津獎補依]{0,8}(?:費|工資)?[^,休餐費津獎補依]{0,4}(?:(?<!不得|不可|不能|不會)(?:不|無)(?:另行?|再|予|另外|額外)?(?:計薪|支薪|給薪|付薪|計酬|計費|計算|給付|支付|發給|發放|加給|給錢)(?!(?!加班)[^,]{0,6}[費津獎補])|無償|無薪)|` +
+    `(?:無償|免費|無薪)加班|` +
+    `(?<!不得|不可|不能|不會|如|若|毫)(?:無|沒有|不(?:另外?|再|予|會)?(?:行|予)?(?:發給?|給付?|支付|支給|提供|支領|請領|領取|請求|申請)|不得[^,重溢虛]{0,6}(?:請求|要求|主張|請領|領取|申請))[^,補休重溢虛]{0,6}${OVERTIME_PAY}(?!以外|之外|問題|爭議)`, "g",
+  ),
+];
+// 未經同意的加班、選擇補休、沒加班或薪資已含加班費，要看個案，不判斷。
+const OVERTIME_UNCLEAR = /補休|未滿|不滿|不足|擅自|私自|自行(?:加班|延長|留)|非經|未[^,]{0,10}(?:同意|核准|申請|許可|批准|指派)|(?:無|未|沒有?)加班(?!費|工資|薪資|報酬)|[已內包]含[^,]{0,6}加班/;
+
+// ----- 不投保勞保 -----
+const INSURANCE = "(?:勞工保險|勞保|勞、?健保|就業保險)";
+const ENROLL = "(?:投保|加保|納保|辦理|參加|加入|提供|保|加(?!班))";
+const BY_SELF = `(?<!(?:免除?|無須|無需|不必|不用|得)${WORKER}?)自行(?:至[^,]{0,8})?`;
+const NO_INSURANCE = [
+  new RegExp(
+    `(?<!不得|不可|不能|依法|不因[^,]{0,8})(?:不(?:予|另|再|替|幫|為|給|負責|協助|主動)?|無須|無需|毋須|暫緩|免)(?:為|替|幫)?(?:${WORKER}|其)?${ENROLL}[^,費]{0,6}${INSURANCE}|` +
+    `(?<!不得|不可|不能|不應)(?:放棄|拋棄)[^,費]{0,6}${INSURANCE}|` +
+    `(?<![如若倘])(?:無|沒有)${INSURANCE}(?![^,]{0,3}(?:費|自付|紀錄|問題|身分|資格))`, "g",
+  ),
+  new RegExp(
+    `${INSURANCE}(?!費|自付)[^,費付額]{0,6}(?<!不得|不可|不能)(?:(?:不|無須|無需|毋須|暫緩)(?:予|另|再)?|(?:期滿|轉正|正式任用)[^,]{0,3}(?:始|才|方|再)(?:開始|予以?|為其)?)${ENROLL}|` +
+    `${INSURANCE}(?!費|自付)[^,費付額]{0,6}${BY_SELF}(?:${ENROLL}|負責|處理)|` +
+    `(?:期滿|轉正|正式任用)[^,]{0,3}(?:始|才|方|再)[^,]{0,6}${ENROLL}[^,費]{0,4}${INSURANCE}|` +
+    `${BY_SELF}${ENROLL}[^,費]{0,4}${INSURANCE}`, "g",
+  ),
+];
+
+// 離職後、留職停薪期間停保是正常的。
+const INSURANCE_ENDS = /離職|退職|留職停薪/;
+
+// ----- 做不滿一定期間離職就要賠 -----
+const LEAVE = "(?:離職|辭職|終止|求去)";
+const MONEY = `(?:${COUNT}個?月[^,]{0,4}(?:薪|工資)|元|違約金|損失|損害|甲方|公司|雇主)`;
+const NO_OTHER_CAUSE = "(?:(?!不|無|免|毋|毀損|損壞|遺失|洩|競業|交接|歸還|公物)[^:]){0,24}?";
+const RESIGNATION = [
+  new RegExp(
+    `(?:(?:未|不)滿[^:]{0,16}?${LEAVE}|(?:未達|不足|未做滿|未服務滿|[年月]內)[^:]{0,16}?${LEAVE}|(?:提前|提早|中途|[期屆]滿前)[^,]{0,6}${LEAVE}|服務年限|(?:應|須|需|至少|承諾|同意)[^,]{0,4}(?:服務|任職|工作)滿?${COUNT}個?[年月])` +
+    `${NO_OTHER_CAUSE}(?:(?:賠償|賠(?!償)|罰|扣)(?!${WORKER})[^,]{0,14}?${MONEY}|(?:付|繳)(?!${WORKER})[^,]{0,16}違約金|(?:賠償|返還|負擔|償還|繳回)[^,]{0,10}(?:訓練|培訓)費)`, "g",
+  ),
+];
+const TRAINING = new RegExp(`培訓|訓練|受訓|簽約金|留任獎金|合理補償|補償金|${EMPLOYER}(?:已|應|另|將|同意|按月)?(?:提供|給付|支付|發給|給予)[^,災]{0,12}補償`);
+const NO_TRAINING = /(?:未|無|沒有|不)[^,]{0,6}(?:培訓|訓練|補償)/g;
+
+// ----- 懷孕、結婚就要離職 -----
+const LEAVE_JOB = "(?:離職|辭職|去職|退職|解[僱雇]|資遣|辭退|終止)(?!前|後|手續|證明|日)";
+const PREGNANT = "(?:懷孕|有孕|懷有身孕|結婚|分娩)";
+const PREGNANCY = [
+  new RegExp(
+    `${PREGNANT}(?:(?!不得|不可|不會|不應|仍|復職|留職|預告|申請)[^:]){0,14}?(?:(?<!不|無)(?:應|須|需|即|視為|視同|(?<!${EMPLOYER})同意|(?<!自)願(?!意)|否則|自動)[^,不未避免禁依]{0,6}|${EMPLOYER}(?:得|可|有權|將)[^,不]{0,6})${LEAVE_JOB}`, "g",
+  ),
+  new RegExp(`(?<!不)(?:應|須|(?<!${EMPLOYER})同意|承諾|保證|願)[^,不]{0,8}${PREGNANT}[^,不]{0,6}${LEAVE_JOB}`, "g"),
+];
+
+// ----- 遲到扣固定金額 -----
+const LATE = /遲到(?:(?!假|曠|損|遺失)[^:]){0,30}?(?<!不[得予會另再]?|免|無須|無需|未)(?:扣|罰|樂捐)/g;
+const LATE_UNCLEAR = /全勤|獎金|津貼|比例|實際|時薪|曠[職工]/;
+
+function deductsFixedAmount(s: Sentence, previous: string, find: FindNumbers): boolean {
+  if (LATE_UNCLEAR.test(s.text)) return false;
+  return [...s.text.matchAll(LATE)].some((m) => {
+    const end = m.index + m[0].length;
+    if (isExcluded(s, m.index, end)) return false;
+    const after = s.text.slice(end, end + 24);
+    // 上一句在講全勤獎金，這句又沒說扣的是薪水，可能只是扣獎金。
+    if (/全勤/.test(previous) && !/薪|工資/.test(after)) return false;
+    return new RegExp(`^[^,]{0,4}${COUNT}[天日]之?[^,]{0,2}(?:薪|工資)`).test(after) ||
+      find(after).some((n) => n.value > 0 && /^(?:元|圓|塊)/.test(after.slice(n.end)) && /^[^,]{0,10}$|^[^,]{0,4},每次[^,]{0,6}$/.test(after.slice(0, n.start)));
+  });
+}
+
+// ----- 說明 -----
+type Copy = Omit<RiskFinding, "id">;
+const COPY: Record<string, Copy> = {
+  "labor-overtime-waiver": {
+    level: "red",
+    title: "約定放棄加班費或加班不給錢",
+    detail: "加班就要給加班費，而且要比平常時薪高：平日前 2 小時至少加給 1/3，再 2 小時至少加給 2/3。先在契約裡叫勞工放棄，違反勞基法的最低標準，勞工仍可請求。",
+    legalBasis: ["勞基法 §24"],
+    suggestion: "刪掉這條，改成「加班費依勞動基準法第 24 條計算」；要用補休代替，須由勞工在加班後自己選擇並經雇主同意。",
+    referLawyer: true,
+  },
+  "labor-no-insurance": {
+    level: "red",
+    title: "約定不投保勞保",
+    detail: "受僱於五人以上的公司、行號，雇主一定要替員工投保勞保，試用期也一樣，勞工同意不保也不行。未滿五人的公司不強制投保勞保，但原則上仍要替員工投保就業保險。沒保會被罰，勞工因此受的損失也要由雇主賠償。",
+    legalBasis: ["勞工保險條例 §6", "勞工保險條例 §72", "就業保險法 §5"],
+    suggestion: "改成「甲方自乙方到職日起，依法為乙方投保勞工保險、就業保險及全民健康保險」。未滿五人的公司至少要寫明投保就業保險。",
+    referLawyer: true,
+  },
+  "labor-resignation-penalty": {
+    level: "red",
+    title: "做不滿一定期間離職就要賠錢",
+    detail: "雇主要約定最低服務年限，必須有出錢替勞工做專業技術培訓，或給合理補償。這條前後沒看到這兩項，兩項都沒有的話，這種約定無效；雇主也不能先扣薪水來抵違約金或賠償。",
+    legalBasis: ["勞基法 §15-1", "勞基法 §26"],
+    suggestion: "刪掉賠償約定，改成「乙方離職應依勞動基準法規定預告」。確實有培訓或補償時，寫明內容、金額與合理的服務期間。",
+    referLawyer: true,
+  },
+  "labor-late-deduction": {
+    level: "yellow",
+    title: "遲到扣固定金額",
+    detail: "遲到而沒工作的時間可以不給薪，但扣的錢比遲到那段時間的薪水還多，就有問題：工資應全額給付，雇主也不能先扣薪水當違約金或賠償。",
+    legalBasis: ["勞基法 §22", "勞基法 §26"],
+    suggestion: "改成「遲到時間不計薪，按實際遲到分鐘數計算」；想鼓勵準時，可以另外約定全勤獎金。",
+    referLawyer: false,
+  },
+  "labor-pregnancy-marriage": {
+    level: "red",
+    title: "約定懷孕或結婚就要離職",
+    detail: "契約不能事先約定勞工結婚、懷孕、分娩或育兒時要離職或留職停薪，也不能拿來當解僱的理由。這種約定無效，因此終止契約也不生效力。",
+    legalBasis: ["性別平等工作法 §11"],
+    suggestion: "刪掉這條，改成「乙方懷孕、分娩或育兒時，依法享有產假、育嬰留職停薪等權利」。",
+    referLawyer: true,
+  },
+};
+const TRAINED: Partial<Copy> = {
+  level: "yellow",
+  detail: "契約有提到培訓或補償，最低服務年限才有可能有效，但還要看是否合理：培訓多久、花多少錢、補償多少、綁約多長。超過合理範圍的約定無效；不是勞工的錯而提前終止時，勞工也不用賠。",
+  suggestion: "寫明培訓內容、費用或補償金額與服務期間，並讓賠償金額隨已服務的時間遞減；雇主不要先從薪水扣。",
+};
+
+// 英文說明。離職賠償的紅燈、黃燈共用一段，兩種情況都講到。
+export const laborFindingEnglish: Record<string, { title: string; detail: string; suggestion: string }> = {
+  "labor-overtime-waiver": { title: "Overtime pay is waived or not paid", detail: "Overtime must be paid at a higher rate: at least one-third extra for the first 2 hours on a workday and two-thirds extra for the next 2. A waiver in the contract falls below the legal minimum, so the employee can still claim the pay.", suggestion: "Delete the clause and state that overtime is paid under Labor Standards Act §24. Compensatory leave must be the employee's own choice after the overtime, with the employer's consent." },
+  "labor-no-insurance": { title: "No labor insurance enrollment", detail: "Companies with five or more employees must enroll them in labor insurance, including during probation, even if an employee agrees otherwise. Companies with fewer than five are not required to provide labor insurance, but in general must still enroll employees in employment insurance. Employers that fail to enroll them face fines and must cover the employee's resulting losses.", suggestion: "State that the employer enrolls the employee in labor, employment, and national health insurance as required by law from the first day of work. A company with fewer than five employees should at least state employment insurance." },
+  "labor-resignation-penalty": { title: "Penalty for leaving before a set period", detail: "A minimum service period is valid only if the employer paid for professional training or gives reasonable compensation; otherwise it is void. Even then, its length and amount must be reasonable. The employer may not withhold wages in advance as a penalty or damages.", suggestion: "Delete the penalty and require only the statutory notice. If there is real training or compensation, state its content, cost, and a reasonable service period." },
+  "labor-late-deduction": { title: "Fixed deduction for being late", detail: "Time not worked may go unpaid, but deducting more than the pay for the time missed is a problem: wages must be paid in full, and an employer may not withhold them in advance as a penalty or damages.", suggestion: "Deduct pay only for the actual minutes missed. To encourage punctuality, consider a separate attendance bonus." },
+  "labor-pregnancy-marriage": { title: "Must leave the job on pregnancy or marriage", detail: "A contract may not require an employee to resign or take unpaid leave because of marriage, pregnancy, childbirth, or childcare, or use these as grounds for dismissal. Such a term is void, and a termination based on it has no effect.", suggestion: "Delete the clause and state that maternity leave and parental leave are provided as required by law." },
+};
+
+export function checkLaborText(text: string, find: FindNumbers): RiskFinding[] {
+  if (!isEmployment(text)) return [];
+  const sentences = splitSentences(text);
+  const findings: RiskFinding[] = [];
+  const add = (id: string, change?: Partial<Copy>) => findings.push({ id, ...COPY[id], ...change });
+
+  if (findHit(sentences, OVERTIME, OVERTIME_UNCLEAR) >= 0) add("labor-overtime-waiver");
+  if (findHit(sentences, NO_INSURANCE, INSURANCE_ENDS) >= 0) add("labor-no-insurance");
+  const resignation = findHit(sentences, RESIGNATION, /預告|保密|競業|資遣/);
+  if (resignation >= 0) {
+    // 培訓或補償常寫在前後一句，或另一條講服務年限的地方。
+    const related = sentences.filter((s, i) => Math.abs(i - resignation) <= 1 || /服務年限/.test(s.text));
+    const trained = related.some((s) => TRAINING.test(s.text.replace(NO_TRAINING, "")));
+    add("labor-resignation-penalty", trained ? TRAINED : undefined);
+  }
+  if (sentences.some((s, i) => deductsFixedAmount(s, sentences[i - 1]?.text ?? "", find))) add("labor-late-deduction");
+  if (findHit(sentences, PREGNANCY) >= 0) add("labor-pregnancy-marriage");
+  return findings;
+}
