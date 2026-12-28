@@ -285,7 +285,8 @@ function keptDeposit(text: string, find: FindNumbers): StatedDeposit | null {
     previous = h.end;
     const back = GIVEN_BACK.test(lead);
     if (!back && !OFFSET_RENT.test(lead)) continue;
-    if (back && (pendingRefund(lead) || LEASE_END.test(lead) || NOT_YET.test(lead.replace(/(?:已|現|再)?(?:退回|退還|返還)/, "")))) continue;
+    // 「屆滿時抵充租金」「得抵充租金」「尚未抵充」：還沒抵，跟還沒退一樣，押金還在房東手上
+    if (pendingRefund(lead) || LEASE_END.test(lead) || (!back && /[未不]/.test(lead)) || NOT_YET.test(lead.replace(/(?:已|現|再)?(?:退回|退還|返還)/, ""))) continue;
     const part = measure(h);
     if (was.months && part?.months) returned += part.months;
     else if (was.amount && part?.amount) returned += part.amount;
@@ -413,7 +414,12 @@ function depositAt(text: string, from: number, to: number, nextLabel: number, fi
   // 分期各筆用月數寫時，照實際繳的各筆相加；「分三個月繳清」沒有各筆月數，不在此列。
   if (/(?:先付|先繳)/.test(slice) && /(?:再付|再繳|再補)/.test(slice)) {
     const parts = find(slice).filter((h) => MONTHS.test(slice.slice(h.end)) && /(?:先付|先繳|再付|再繳|再補)$/.test(slice.slice(Math.max(0, h.start - 4), h.start)));
-    if (parts.length >= 2) return { months: parts.reduce((sum, h) => sum + h.value + (MONTHS.exec(slice.slice(h.end))?.[1] ? 0.5 : 0), 0) };
+    if (parts.length >= 2) return {
+      months: parts.reduce((sum, h) => {
+        const month = MONTHS.exec(slice.slice(h.end));
+        return sum + h.value + (month?.[1] || month?.[2] ? 0.5 : 0);
+      }, 0),
+    };
   }
   if (/^.{0,40}?已(?:全數|全額|全部)(?:退還|退回|返還)(?:押金|保證金)?$/.test(slice)) return null;
   if ((RENT_INCLUDED.test(before) && SUM_FIRST.test(slice)) || FORMERLY.test(s.slice(end, end + 60))) return null;
@@ -1135,8 +1141,10 @@ const NEED_NOT_ASK =
 // 「無事先通知乙方之義務」「事先通知乙方並非必要」：同樣是不用先通知。
 const NOTIFY = "(?:事先|事前|預先|提前|先|書面){0,3}(?:通知|告知|知會)([甲乙]方|承租[人方]|房[東客]|租客|屋主|出租[人方])?";
 const NO_DUTY = new RegExp(`(?<!有)(?:無|沒有|不負|不具)${NOTIFY}[之的]?(?:義務|責任|必要)|${NOTIFY}(?:並非|並不是|不是|非屬?)(?:必要|必須|義務|前提|要件|條件)[^,]{0,2}`, "g");
+// 「但不得事先通知乙方」「不能先跟房客說」：連講都不准講，更不算有約定先通知。「不得不通知」「不得未通知」「不得事後才通知」不是。
+const FORBIDS_NOTICE = /(?:不得|不可|不能|不准|不許|禁止|嚴禁)(?:甲方|出租[人方]|房東)?(?:事先|事前|預先|提前|先|另行)*(?:跟|向|和|與)?(乙方|承租[人方]|房客|租客)?(?:事先|事前|預先|提前|先)*(?:通知|告知|知會|[說講])(乙方|承租[人方]|房客|租客)?(?=,|$)/g;
 const plainNotice = (s: string) =>
-  s.replace(NO_DUTY, (_, a?: string, b?: string) => `無須通知${a ?? b ?? ""}`).replace(NEED_NOT_ASK, (_, party?: string) => `無須通知${party ?? ""}`);
+  s.replace(FORBIDS_NOTICE, (_, a?: string, b?: string) => `無須通知${a ?? b ?? ""}`).replace(NO_DUTY, (_, a?: string, b?: string) => `無須通知${a ?? b ?? ""}`).replace(NEED_NOT_ASK, (_, party?: string) => `無須通知${party ?? ""}`);
 // 「每次先問過房客」「時間雙方談妥」「先打給房客」「等房客答應」也是先通知。
 const ASKED = "談妥|[說講約]好|另約|答應|先(?:跟|向|和|與)?(?:乙方|承租[人方]|房客|租客)?(?:約|問|[說講]|聯[絡繫]|打(?:給|電話)|傳訊)";
 const NOTICE_WORDS = /通知|告知|知會|預約|約定?(?:好)?時間|徵得|(?:取得|獲得?|得到|經)[^,]{0,8}(?:同意|許可|允許|准許)|(?:同意|許可|允許)後|(?:必?須|應|需要?|要)[經得有由]?(?:乙方|承租人|承租方|房客)(?:事先|事前|書面)*(?:的)?(?:同意|許可|允許|准許)/;
