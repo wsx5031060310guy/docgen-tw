@@ -47,7 +47,7 @@ const REJECTED = new RegExp(`${WORKER}[^,]{0,4}(?:不(?:同意|接受|承諾|願
 // 「並不違法」「不受勞基法拘束」是在說條款有效，不是無效。
 const VOID = /(?<!(?:不|非|未|沒有?|無)[^,]{0,6})(?:無效|不生效|不具?效力|違法)|得拒絕(?=之|$)|視為未約定|不受(?:(?:其|此|該|本|前)[^,]{0,4})?拘束/;
 const VOID_CLAUSE = new RegExp(`^(?:如有)?(?:(?:該|此|前|其|上述)[^,]{0,10}|${WORKER}|均|一律|概|應?屬|視為|依法|應?為){0,3}(?:${VOID.source})`);
-const VOID_NEXT = /^(?:如有)?(?:該|此|前)[^,]{0,8}(?:約定|規定|條款|情形)[^,]{0,6}(?:無效|不生效)/;
+const VOID_NEXT = new RegExp(`^(?:如有)?(?:該|此|前|上述)[^,]{0,8}(?:約定|規定|條款|情形)[^,]{0,6}(?:${VOID.source})`);
 // 前面有另一個以勞工為主詞的分句時，更前面的「甲方不得…」就管不到這裡。
 const NEW_SUBJECT = new RegExp(`,(?:且|並|但|惟|而|又)?${WORKER}`, "g");
 
@@ -196,10 +196,13 @@ const NO_TRAINING = new RegExp(
 // 甲方提前終止、錢付給乙方的，是保護勞工的約定。
 const PAID_BY_EMPLOYER = new RegExp(`${EMPLOYER}[^,乙勞員受]{0,10}(?:提前|提早|中途|[期屆]滿)$`);
 const PAID_TO_WORKER = new RegExp(`^[^,]{0,12}(?<!已[^,]{0,6})[予給與]${WORKER}`); // 「賠償已發給乙方之獎金」是乙方要賠
+// 「此項約定未提供培訓或補償」：這一條自己說沒有，別條的培訓就幫不上
+const DENIES_TRAINING = new RegExp(`(?:未|無|沒有|不)(?:曾|有|會|另|再)?(?:提供|給予?|安排|支付|辦理)?(?:任何|專業|相關|合理|其他)?(?:${COURSE}|補償)`);
 const OTHER_BREACH = /預告|違反[^,]{0,8}(?:保密|競業)|(?:保密|競業)[^,]{0,8}(?:違反|未)|洩|資遣(?!費)/;
 
 // ----- 懷孕、結婚就要離職 -----
-const LEAVE_JOB = "(?:離職|辭職|去職|退職|解[僱雇]|資遣|辭退|終止)(?!前|後|手續|證明|日)";
+const LEAVE_JOB = "(?:離職|辭職|去職|退職|解[僱雇]|資遣|辭退|(?:終止|解除)(?:與?(?:雙方|其|[甲乙]方)?[之的]?(?:間[之的]?)?(?:本|此|該)?(?:勞動|勞僱|勞雇|僱傭|雇傭|聘僱|聘雇|僱用|雇用|聘用)?(?:契約|合約|關係|職務|聘約|僱用|雇用|聘用|任用|工作(?!安排|內容|地點|項目))|(?=[,並且及或者]|$)))(?!前|後|手續|證明|日)";
+// 「終止夜間工作安排」「終止出差」是調整工作，不是叫人走；終止後面要是契約或沒寫別的事。
 const PREGNANT = "(?:懷孕|有孕|懷有身孕|結婚|分娩)";
 const PREGNANCY = [
   new RegExp(
@@ -304,9 +307,19 @@ export function checkLaborText(text: string, find: FindNumbers): RiskFinding[] {
     OTHER_BREACH.test(nearHit(t, start, end)) || PAID_BY_EMPLOYER.test(t.slice(0, start + 2)) || PAID_TO_WORKER.test(t.slice(end)));
   if (penalties.length) {
     // 培訓或補償常寫在前後一句，或另一條講服務年限的地方。每一項賠償都有才降成黃燈。
+    const periods = (t: string) => find(t).flatMap((n) => {
+      const unit = t.slice(n.end).match(/^個?([年月])(?![^,]{0,4}(?:薪|工資))/)?.[1];
+      return unit ? [n.value * (unit === "年" ? 12 : 1)] : [];
+    });
+    const trainings = sentences.flatMap(({ text: t }, i) =>
+      TRAINING.test(t.replace(NO_TRAINING, "")) ? [{ i, anywhere: /服務年限/.test(t), periods: periods(t) }] : []);
     const trained = penalties.every((penalty) => {
+      if (DENIES_TRAINING.test(penalty.text)) return false;
       const at = sentences.indexOf(penalty);
-      return sentences.some((s, i) => (Math.abs(i - at) <= 1 || /服務年限/.test(s.text)) && TRAINING.test(s.text.replace(NO_TRAINING, "")));
+      const mine = periods(penalty.text);
+      // 隔很遠的那一條，年限要對得上才是同一件事
+      return trainings.some((t) => Math.abs(t.i - at) <= 1 ||
+        (t.anywhere && (!mine.length || !t.periods.length || t.periods.some((n) => mine.includes(n)))));
     });
     add("labor-resignation-penalty", trained ? TRAINED : undefined);
   }

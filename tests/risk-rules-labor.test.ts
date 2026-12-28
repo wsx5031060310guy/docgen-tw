@@ -927,3 +927,37 @@ it("「不得拒絕放棄」是逼勞工接受；全勤獎金後面寫明罰款�
   for (const both of ["取消全勤獎金，遲到一次並扣500元", "全勤獎金取消之外，遲到一次扣500元", "全勤獎金每月2000元。遲到一次另扣500元", "除取消全勤獎金以外，遲到一次再扣300元"]) expectIds(both, [LATE]);
   expect(wrong).toEqual([]);
 });
+
+it("下一句寫「並非無效」照樣提醒；懷孕時終止的是夜班、出差不算叫人走", () => {
+  const wrong: string[] = [];
+  const expectIds = (clause: string, ids: string[]) => { if (idsOf(clause).join() !== ids.join()) wrong.push(clause); };
+  for (const [clause, id] of [["乙方同意放棄加班費", OVERTIME], ["甲方不投保勞保", INSURANCE], ["乙方未滿一年離職須賠償甲方五萬元", RESIGNATION], ["遲到一次扣500元", LATE], ["乙方懷孕應離職", PREGNANCY]]) {
+    for (const valid of ["該約定並非無效", "此約定不因此無效", "該條款並非不生效力", "上述約定並無違法", "該約定仍為有效"]) expectIds(`${clause}。${valid}`, [id]);
+    for (const invalid of ["該約定無效", "此約定不生效力", "上述條款違法", "前項約定無效"]) expectIds(`${clause}。${invalid}`, []);
+  }
+  for (const work of ["夜間工作安排", "出差安排", "輪班", "夜班", "加班安排", "外派任務", "調動", "高風險工作", "搬運工作", "專案派遣"]) {
+    for (const text of [`乙方懷孕時，甲方應終止${work}`, `乙方懷孕時，甲方得終止${work}`, `乙方懷孕，應終止${work}`]) expectIds(text, []);
+  }
+  for (const job of ["勞動契約", "本契約", "契約", "合約", "僱傭關係", "聘僱關係", "雙方勞動關係", "職務", "聘用", "工作", "本勞動契約"]) {
+    for (const text of [`乙方懷孕時，甲方得終止${job}`, `乙方懷孕，應終止${job}`, `乙方懷孕時，甲方得解除${job}`]) expectIds(text, [PREGNANCY]);
+  }
+  expect(wrong).toEqual([]);
+});
+
+it("別條的培訓要年限對得上、這一條也沒說沒培訓，才降成黃燈", () => {
+  const level = (text: string) => runTextOnlyRiskCheck(`勞動契約書\n${text}`).find((f) => f.id === RESIGNATION)?.level;
+  const far = "其他約定如下。工作地點為台北。";
+  const wrong: string[] = [];
+  const expectLevel = (text: string, expected: string) => { if (level(text) !== expected) wrong.push(`${expected}：${text}`); };
+  for (const period of ["一年", "1年", "12個月"]) {
+    const training = `甲方出資提供專業培訓，服務年限${period}，乙方提前離職應返還訓練費。`;
+    expectLevel(`${training}${far}乙方任職未滿一年離職應賠償甲方三個月薪資。`, "yellow");
+    expectLevel(`${training}${far}乙方任職未滿三年離職應賠償甲方三個月薪資。`, "red");
+    expectLevel(`${training}${far}乙方提前離職應賠償甲方三個月薪資。`, "yellow");
+  }
+  for (const denial of ["此項約定未提供培訓或補償", "甲方未提供任何培訓", "並無補償", "甲方不給予訓練", "沒有培訓"]) {
+    expectLevel(`甲方出資提供專業培訓，服務年限一年，乙方提前離職應返還訓練費。${far}乙方任職未滿一年離職應賠償甲方三個月薪資，${denial}。`, "red");
+  }
+  expectLevel("甲方出資提供專業培訓。乙方未滿一年離職應賠償甲方三個月薪資。", "yellow");
+  expect(wrong).toEqual([]);
+});
