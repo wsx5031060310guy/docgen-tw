@@ -251,7 +251,9 @@ const NOT_YET = /若|如|倘|將|應|得|[時後]/;
 // 「若無違約則退回」「屆滿時退回」「滿一年後退回」：還沒退，現在留著的是原本收的全部。「前次租約屆滿時已退回」則是退了。
 const REFUND_IF = /若|如(?![數期實上下前])|倘|俟|除非/;
 const REFUND_LATER = /屆滿|期滿|終止|退租|到期|遷出|搬|日後|將來|屆時|次年|第[二三四五\d]年|滿[^,]{0,8}[後時]/;
-const pendingRefund = (between: string) => REFUND_IF.test(between) || (REFUND_LATER.test(between) && !/已|業經/.test(between));
+// 「尚未退回二個月」：還沒退。「尚未退還之二個月」說的是剩下的部分，不在此列。
+const NOT_GIVEN_BACK = /(?:未|不|沒有?|無[須需]|毋須|拒絕?|暫緩|延後)(?:曾|經|予|能|獲|再|實際|依約|如期|按時|全[數額部]){0,2}(?:退回|退還|返還)(?:押金|部分|新[臺台]幣|NT\$|[為計共了有:]){0,4}$/;
+const pendingRefund = (between: string) => REFUND_IF.test(between) || NOT_GIVEN_BACK.test(between) || (REFUND_LATER.test(between) && !/已|業經/.test(between));
 
 /** `text` 從「原收…」開始。讀不出現在還留多少回傳 null。 */
 function keptDeposit(text: string, find: FindNumbers): StatedDeposit | null {
@@ -276,7 +278,7 @@ function keptDeposit(text: string, find: FindNumbers): StatedDeposit | null {
   const back = hits[1];
   if (!back || !GIVEN_BACK.test(text.slice(0, back.start))) return null;
   const between = text.slice(hits[0].end, back.start);
-  if (LEASE_END.test(between) || NOT_YET.test(between) || /抵|沒收|退|還/.test(text.slice(back.end))) return null;
+  if (LEASE_END.test(between) || NOT_YET.test(between) || /抵|沒收|退|還/.test(text.slice(back.end).replace(/[尚仍還]?未[^,]{0,4}(?:退回|退還|返還)/g, ""))) return null;
   const [was, returned] = [measure(hits[0]), measure(back)];
   if (was?.months && returned?.months) return { months: was.months - returned.months };
   return was?.amount && returned?.amount ? { amount: was.amount - returned.amount } : null;
@@ -790,7 +792,7 @@ function onlyUnqualified(previous: string, before: string, ban: string): boolean
   const m = previous.match(UNQUALIFIED);
   if (!m || ANY_CASE.test(previous) || OTHER_QUALIFICATION.test(m[1] ?? "")) return false;
   // 禁止那一句只能有主詞：「甲方得終止租約且乙方不得申請」是另一件事
-  if (!/^(?:則|即|就)?(?:[甲乙]方|承租[人方]|房客|租客)?(?:則|即|就|自|均|皆)?$/.test(before)) return false;
+  if (!/^(?:則|即|就)?(?:[甲乙]方|承租[人方]|房客|租客)?(?:則|即|就|自|均|皆|仍|如|若|倘|而|逕行?|擅自|自行){0,3}$/.test(before)) return false;
   // 「不符合租金補貼資格時,不得遷入戶籍」：條件和禁止的不是同一件事
   const about = TOPICS.filter((t) => t.test(previous));
   return !about.length || about.some((t) => t.test(ban));
@@ -1031,6 +1033,9 @@ function isRestricted(s: string, act: RegExp, rules: Restrictions): boolean {
     // 「申請租金補貼租金即調高2000元並修改租約」：修改是後果，不是拿改過的文件去申請
     const deed = before + m[0] + after.slice(0, after.search(CONSEQUENCE) >>> 0);
     if (rules.protectedAct.test(before) || rules.landlordReacts.test(before) || (ABUSE_ONLY.test(own) && ABUSE_ONLY.test(deed)) || afterLease(before) || afterLease(clauses[i - 1]?.match(ENDED_LAST)?.[0] ?? "") || (THIRD_PARTY.test(own) && !TENANT_TOO.test(own)) || (OTHER_OBJECT.test(after) && !rules.asksLandlord.test(after))) return false;
+    // 「乙方不符合申請資格時,申請租金補貼視為違約」：只罰沒有資格還去申請
+    if (/^[之的]?(?:申請|請領|申領)?(?:資格|條件|要件)/.test(after) && /(?:不|未|無|沒有|喪失|欠缺)[^,]{0,6}$/.test(before)) return false;
+    if (inlineUnqualified(before + m[0]) || onlyUnqualified((clauses[i - 1] ?? "").slice(-AROUND), before, m[0])) return false;
     if (isHiding(before + m[0], after) || breachAfter(after) || breachBefore(before)) return false;
     const [previous, next, second] = [(clauses[i - 1] ?? "").slice(-AROUND), (clauses[i + 1] ?? "").slice(0, AROUND), clauses[i + 2]?.slice(0, AROUND)];
     // 無效的是不是這一段：要從這一段（或緊接的逗號）開始講，後面別件事的約定無效不算
