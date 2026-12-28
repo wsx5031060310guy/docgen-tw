@@ -49,6 +49,14 @@ const EMPLOYER_DEFAULT = new RegExp(`(?:如|若|倘)有?${EMPLOYER}(?:有?(?:未
 const REFUSE = `(?<!(?:${BANNED}|無權)[^,]{0,6})拒絕`;
 // 「乙方不同意懷孕即離職」：勞工明白拒絕；「不得拒絕」不算。
 const REJECTED = new RegExp(`${WORKER}[^,]{0,4}(?:不(?:同意|接受|承諾|願意?)|${REFUSE}|反對)[^,]{0,10}$`);
+// 「甲方不同意乙方放棄加班費」：公司明白拒絕，是保護勞工；「不得不同意」「並非不同意」不算。
+// 中間只能隔著勞工與「自願、事先」這類修飾，「不同意乙方請假並放棄加班費」不算。只給加班費、勞保兩類用：「不同意乙方結婚，違者離職」還是違規。
+const WAIVER_REFUSED = new RegExp(
+  `(?<!(?:${BANNED}|無權|並非|不是|沒有)[^,]{0,6})(?:不(?:同意|接受|允許|容許|准許|認可|承認|願意?)|拒絕|反對)(?:由|讓|使)?(?:(?:任何|所有|全體|各|該)?(?:${WORKER}|其)(?:本人)?)?` +
+  `(?:預先|事先|事前|事後|自願|主動|任意|片面|自行|同意|提出|聲明|表示|(?:以|用)?(?:書面|口頭)){0,3}$`,
+);
+const waiverRefused = (text: string, start: number, end: number) =>
+  WAIVER_REFUSED.test(text.slice(0, start)) && !/[並且而由]|同時|要求/.test(text.slice(start, end));
 // 「放棄加班費及違法解僱之賠償」的「違法」說的是解僱，不是這一條。
 // 「並不違法」「不受勞基法拘束」是在說條款有效，不是無效；「是否無效由法院認定」「縱使無效」也沒有說它無效。
 const VOID = /(?<!(?:不|非|未|沒有?|無|是否|有無|若|如(?!有)|倘|縱|即使|即便|可能|恐|疑似?|除非|認為)[^,]{0,6})(?:無效(?![之的]?(?:解[僱雇]|終止|資遣|請求|主張|扣|調))|不生效|不具?效力|違法(?=$|[,者]|[而且並及、或]?(?:違約|無效|不生效)|之?約定|之?條款))|得拒絕(?=之|$)|視為未約定|不受(?:(?:其|此|該|本|前)[^,]{0,4})?拘束/;
@@ -134,6 +142,18 @@ const REMEDY = new RegExp(
   `(?<!(?:${BANNED}|無權|放棄|拋棄|不)[^,]{0,8})(?:檢舉|舉發|申訴|申請調解|(?:主管機關|勞工局|勞保局)(?![^,]{0,8}(?:核[備定准]|備查|登記|公告|規定|標準))|罰鍰|裁罰|求償|賠償(?:${WORKER}|其)|補(?:繳|給|發|付|足)[^,獎]{0,6}(?:加班費|差額|保險費|保費|工資|薪|$)|` +
   `(?:${EMPLOYER}|應|須)[^,乙勞員受]{0,4}負[^,]{0,4}(?:賠償|補償|補給付|違約|法律|民事|刑事|行政|違法|遲延|全部|一切|完全)[^,]{0,4}責任?|${WORKER}[^,不]{0,4}(?:得|可|有權)(?:(?:不經預告|立即|隨時|即|據此|依法|因此){0,2}終止|[^,不]{0,8}請求[^,]{0,6}(?:賠償|補償|給付|補[給發繳]|加班費|差額|工資|損害|投保|加保)))|(?:懲處|議處|處以罰鍰)`,
 );
+// 「申訴者應賠償甲方二萬元」「檢舉者扣薪」是報復，不是救濟。「申訴者得請求賠償」「經申訴應補發加班費」「甲方應賠償乙方」才是救濟。
+const COMPLAINT = "(?:檢舉|舉發|舉報|申訴|投訴|申請調解|(?:主管機關|勞工局|勞保局)反[映應])";
+const PAYS = "(?:賠償?|賠付|支付|給付|繳[納付交]?|付|補償|負擔)";
+const RETALIATES = new RegExp(
+  // 錢付給公司
+  `${COMPLAINT}(?:(?!${EMPLOYER}[^,]{0,2}[應須需要])[^,不未無毋免]){0,16},?(?:(?!${EMPLOYER}|請求|主張|[得可])[^,不未無毋免]){0,12}${PAYS}(?:予|給|與)?${EMPLOYER}|` +
+  // 沒寫付給誰，但付錢或受處分的是申訴的人
+  `(?<!經[^,]{0,12})${COMPLAINT}(?:者|之人|的人)(?:,|一律|均|皆|即|將|並){0,3}(?:(?:應|須|需|要)(?:另|再|自行)?${PAYS}(?![^,]{0,10}(?:加班費|工資|差額|保險費|保費|${WORKER}|其))|` +
+  `(?:${EMPLOYER})?(?:應|須|需|得|可|將|即|予以?|一律|逕行|立即|自動|視為|視同){0,3}(?:扣薪|扣減|減薪|降薪|解[僱雇]|開除|資遣|離職|辭退))`,
+);
+const retaliates = (text: string, start: number, end: number) =>
+  RETALIATES.test(`${nearHit(text, start, end)},${text.slice(end).split(",").slice(1, 3).join(",")}`);
 const nextClause = (text: string, end: number) => text.slice(end).split(",")[1] ?? "";
 
 // 「自願放棄加班費,乙方得請求賠償」還是放棄；「如公司要求乙方放棄加班費,乙方得檢舉」才是講違規
@@ -141,7 +161,7 @@ const GIVES_UP = /放棄|拋棄|自願|同意/;
 const FORCED = /如|若|倘|一旦|遇|發現|查獲|經查|要求|強迫|迫使|脅迫/;
 const remedied = (text: string, start: number, end: number) =>
   (!GIVES_UP.test(nearHit(text, start, end)) || FORCED.test(nearHit(text, start, end))) &&
-  !/(?:檢舉|申訴)[^,]{0,24}(?:違約|罰|懲|不得)/.test(nextClause(text, end)) &&
+  !/(?:檢舉|申訴)[^,]{0,24}(?:違約|罰|懲|不得)/.test(nextClause(text, end)) && !retaliates(text, start, end) &&
   REMEDY.test(`${nearHit(text, start, end)},${nextClause(text, end)}`);
 
 type Skip = (text: string, start: number, end: number) => boolean;
@@ -293,7 +313,9 @@ const paysForOther = (t: string) => {
 const NEGATED_PAYMENT = new RegExp(`(?<!並非|不是|並不是|非)(?:${BANNED}|${NO_NEED})[^,]{0,3}(?:賠償|賠付|賠|支付|給付|付|繳納|扣)`);
 
 // ----- 懷孕、結婚就要離職 -----
-const LEAVE_JOB = "(?:走人|(?:提出|遞[交出送]?|提交?|交)辭呈|(?<!申)請辭|離職|辭職|去職|退職|解[僱雇]|資遣|辭退|開除|解約|(?:終止|解除)(?:與?(?:雙方|其|[甲乙]方)?[之的]?(?:間[之的]?)?(?:本|此|該)?(?:勞動|勞僱|勞雇|僱傭|雇傭|聘僱|聘雇|僱用|雇用|聘用)?(?:契約|合約|關係|職務|聘約|僱用|雇用|聘用|任用|工作(?!安排|內容|地點|項目|輪班|排班|時段|值班))|(?=[,並且及或者]|$)))(?!前|後|證明|日)";
+// 「應於離職時辦理交接」「離職時之交接」的離職只是時間點，不是叫人走；「應於月底離職」才是。
+const NOT_JUST_WHEN = "(?!前|後|證明|日|(?<=[於在俟待](?:(?!應|須|需)[^,]){0,16})(?:生效)?之?(?:時|際|日|當[日天下])|時[之的])";
+const LEAVE_JOB = "(?:走人|(?:提出|遞[交出送]?|提交?|交)辭呈|(?<!申)請辭|離職|辭職|去職|退職|解[僱雇]|資遣|辭退|開除|解約|(?:終止|解除)(?:與?(?:雙方|其|[甲乙]方)?[之的]?(?:間[之的]?)?(?:本|此|該)?(?:勞動|勞僱|勞雇|僱傭|雇傭|聘僱|聘雇|僱用|雇用|聘用)?(?:契約|合約|關係|職務|聘約|僱用|雇用|聘用|任用|工作(?!安排|內容|地點|項目|輪班|排班|時段|值班))|(?=[,並且及或者]|$)))" + NOT_JUST_WHEN;
 // 「終止夜間工作安排」「終止出差」是調整工作，不是叫人走；終止後面要是契約或沒寫別的事。
 const PREGNANT = "(?:懷孕|有孕|懷有身孕|結婚|分娩|生育|有身孕|懷胎|受孕|婚配|婚嫁|產子)";
 // 「應自願離職」是命令，不是真的自願；「離職應出於自願」「應由本人自願」才是。
@@ -311,7 +333,7 @@ const PREGNANCY = [
 // 後果寫在下一句的寫法；「無須離職」「無權解僱」不算，「無須預告解僱」還是解僱。
 const THEN_DISMISSED = new RegExp(`${EMPLOYER}[^,]{0,20}${LEAVE_JOB}`, "g");
 const NO_DISMISSAL = new RegExp(`(?:無權|${NO_NEED}(?!經?預告))[^,]{0,6}${LEAVE_JOB}`);
-const THEN_MUST_LEAVE = /(?:前述|前開|上述|該)(?:情形|事由|狀況)[^,]{0,24},?(?:乙方|勞工|員工)[^,]{0,24}(?<!不(?:當然|一定|必)?|[無毋免未非]|沒有?)(?:應|須|需|自動)[^,不未無毋免]{0,16}(?:離職|辭職)(?!前|後|證明|日)/g;
+const THEN_MUST_LEAVE = new RegExp(`(?:前述|前開|上述|該)(?:情形|事由|狀況)[^,]{0,24},?(?:乙方|勞工|員工)[^,]{0,24}(?<!不(?:當然|一定|必)?|[無毋免未非]|沒有?)(?:應|須|需|自動)[^,不未無毋免]{0,16}(?:離職|辭職)${NOT_JUST_WHEN}`, "g");
 
 // ----- 遲到扣固定金額 -----
 const LATE_CONTEXT = /遲到|晚到|逾時出勤|上班逾時|出勤時間後[^,]{0,10}(?:刷卡|到班)|開門營業後[^,]{0,8}抵達/;
@@ -451,8 +473,9 @@ export function checkLaborText(text: string, find: FindNumbers): RiskFinding[] {
   const findings: RiskFinding[] = [];
   const add = (id: string, change?: Partial<Copy>) => findings.push({ id, ...COPY[id], ...change });
 
-  if (findHits(sentences.map(withoutDeniedLeave), OVERTIME, (t, start, end) => OVERTIME_UNCLEAR.test(nearHit(t, start, end)) || /(?:加班費|加班工資)[^,]{0,5}不(?:予)?發給(?:現金|支票)|無不(?:予|另|再)?(?:給付|支付|發給|發放|支給|給)[^,]{0,4}(?:加班費|加班工資)/.test(nearHit(t, start, end)) || /(?:改以|選擇|給予|可|代替|換取|折抵|處理|拒絕)[^,]{0,8}補休|補休[^,]{0,8}(?:代替|方式)/.test(nearHit(t, start, end) + "," + nextClause(t, end)) || remedied(t, start, end)).length) add("labor-overtime-waiver");
+  if (findHits(sentences.map(withoutDeniedLeave), OVERTIME, (t, start, end) => waiverRefused(t, start, end) || OVERTIME_UNCLEAR.test(nearHit(t, start, end)) || /(?:加班費|加班工資)[^,]{0,5}不(?:予)?發給(?:現金|支票)|無不(?:予|另|再)?(?:給付|支付|發給|發放|支給|給)[^,]{0,4}(?:加班費|加班工資)/.test(nearHit(t, start, end)) || /(?:改以|選擇|給予|可|代替|換取|折抵|處理|拒絕)[^,]{0,8}補休|補休[^,]{0,8}(?:代替|方式)/.test(nearHit(t, start, end) + "," + nextClause(t, end)) || remedied(t, start, end)).length) add("labor-overtime-waiver");
   if (findHits(sentences, NO_INSURANCE, (t, start, end) => {
+    if (waiverRefused(t, start, end)) return true;
     const near = nearHit(t, start, end);
     const clauseStart = t.lastIndexOf(",", start - 1) + 1;
     const fullClause = t.slice(clauseStart, t.indexOf(",", end) < 0 ? t.length : t.indexOf(",", end));
@@ -503,7 +526,7 @@ export function checkLaborText(text: string, find: FindNumbers): RiskFinding[] {
     return new RegExp(`${WORKER}[^,]{0,4}${PREGNANT}[^,]{0,4},?(?:願意|${WILLING}|同意)[^,]{0,8}${LEAVE_JOB}`).test(t) ||
       !/違者/.test(near) && /(?:有|因|如|若|依)[^,]{0,5}(?:法定事由|重大違規)|違反[^,]{0,8}(?:保密|競業)義務|勞動基準法第[^,]{0,6}條但書/.test(near) ||
       new RegExp(`${NO_NEED}[^,]{0,4}${LEAVE_JOB}`).test(near) || TRULY_WILLING.test(near) || /(?:個人意願|遷居|搬遷)|(?:本人|勞工|員工|受僱人)[^,]{0,6}(?:書面)?同意[^,]{0,8}(?:始|方|才)得|未必[^,]{0,4}(?:須|需|應)/.test(near) || /(?:夜間|夜班|輪班|加班|出差)[^,]{0,12}(?:終止|解除)|(?:終止|解除)[^,]{0,8}(?:夜間|夜班|輪班|排班|出差|值班)/.test(near) ||
-      (/(?:主管|甲方|雇主)[^,]{0,8}(?:要求|強迫|迫使)/.test(near) && /(?:檢舉|舉發|申訴|通報)/.test(nextClause(t, end))) ||
+      (/(?:主管|甲方|雇主)[^,]{0,8}(?:要求|強迫|迫使)/.test(near) && /(?:檢舉|舉發|申訴|通報)/.test(nextClause(t, end)) && !retaliates(t, start, end)) ||
       (/(?:檢舉|舉發|申訴|通報|懲處)/.test(nextClause(t, end)) && remedied(t, start, end));
   };
   // 上一句講懷孕、結婚，這一句才寫後果：一樣要看否定與「約定無效」。
