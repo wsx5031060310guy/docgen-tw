@@ -454,6 +454,7 @@ const INCLUDES = /^[(,]?(?:已|內)?(?:包含|包括|含)/;
 function checkDeposit(sentences: string[], subject: Subject, find: FindNumbers): RiskFinding | null {
   let months = 0;
   let amount = 0;
+  let main = ""; // 主押金寫的是哪個名稱
   let early: { name: string; sentence: string } | null = null; // 目前的主押金其實是先寫的「另收…」
   let knownRent: number | null | undefined;
   const rentOf = () => (knownRent === undefined ? (knownRent = findMonthlyRent(sentences, find)) : knownRent);
@@ -475,6 +476,11 @@ function checkDeposit(sentences: string[], subject: Subject, find: FindNumbers):
       // 「上述兩筆押金合計30000元」：這是總數，前面各筆不要再加一次。
       const after = s.slice(m.index + m[0].length, m.index + m[0].length + 6);
       if (d && more.size && (/[兩二三各]筆/.test(lead) || /^(?:的?(?:總額|總數)|合計|總計|共計|總共|一共)/.test(after))) {
+        // 「押金30000元,另收履約保證金…,履約保證金合計15000元」：只是另收那一筆的小計
+        if (more.has(m[0]) && main && main !== m[0] && !/[兩二三各]筆/.test(lead)) {
+          more.set(m[0], { months: d.months ?? 0, amount: d.amount ?? 0 });
+          return;
+        }
         more.clear();
         months = d.months ?? 0;
         amount = d.amount ?? 0;
@@ -505,6 +511,7 @@ function checkDeposit(sentences: string[], subject: Subject, find: FindNumbers):
         }
         months = amount = 0;
       }
+      if (d && !added && !main) main = m[0];
       months = Math.max(months, d?.months ?? 0);
       amount = Math.max(amount, d?.amount ?? 0);
     });
@@ -664,7 +671,11 @@ const TOPICS = [/補[貼助]|津貼|租補/, /戶[籍口]|設籍|入籍/, /稅|�
 /** 條件寫在禁止句裡面。「不符合甲方所定條件時」是房東自己設的限制，仍算禁止。 */
 function inlineUnqualified(clause: string): boolean {
   const m = clause.match(NOT_ELIGIBLE);
-  return m !== null && !OTHER_QUALIFICATION.test(m[1]);
+  if (m === null || OTHER_QUALIFICATION.test(m[1])) return false;
+  // 「不得於不符合租金補貼資格時遷入戶籍」：條件和禁止的不是同一件事
+  const ban = clause.replace(m[0], "");
+  const about = TOPICS.filter((t) => t.test(m[0]));
+  return !about.length || about.some((t) => t.test(ban)) || !TOPICS.some((t) => t.test(ban));
 }
 function onlyUnqualified(previous: string, before: string, ban: string): boolean {
   const m = previous.match(UNQUALIFIED);
@@ -858,8 +869,9 @@ function isRestricted(s: string, act: RegExp, rules: Restrictions): boolean {
     const end = m.index + m[0].length;
     const before = clause.slice(Math.max(0, m.index - AROUND), m.index);
     const after = clause.slice(end, end + AROUND);
-    const near = before + m[0] + after;
-    if (rules.protectedAct.test(before) || rules.landlordReacts.test(before) || ABUSE_ONLY.test(near) || ENDED.test(before) || THIRD_PARTY.test(near) || OTHER_OBJECT.test(after)) return false;
+    // 「申請租金補貼須經甲方同意且不得偽造文件」：不得偽造是另一件事，還是要房東同意
+    const own = (rules.asksLandlord.test(after) ? before.split(/[且並]/).pop() : before) + m[0] + after.split(/[且並](?=[^,]{0,4}(?:不得|不可|不能|應|須|禁止))/)[0];
+    if (rules.protectedAct.test(before) || rules.landlordReacts.test(before) || ABUSE_ONLY.test(own) || ENDED.test(before) || THIRD_PARTY.test(own) || OTHER_OBJECT.test(after)) return false;
     if (isHiding(before + m[0], after) || breachAfter(after) || breachBefore(before)) return false;
     const [previous, next, second] = [(clauses[i - 1] ?? "").slice(-AROUND), (clauses[i + 1] ?? "").slice(0, AROUND), clauses[i + 2]?.slice(0, AROUND)];
     // 無效的是不是這一段：要從這一段（或緊接的逗號）開始講，後面別件事的約定無效不算
@@ -983,8 +995,9 @@ const PURPOSE_WORDS = "(?:修繕|維修|修理|施工|整修|裝修|檢查|檢�
 const PURPOSE_WHEN = new RegExp(`${PURPOSE_WORDS}[^,]{0,6}?(?:時|前)`);
 const otherPurpose = (notice: string, entry: string) => {
   if (!PURPOSE_WHEN.test(notice)) return false;
-  const named = PURPOSES.filter((p) => p.test(notice));
-  return !named.some((p) => p.test(entry));
+  // 「進入檢查或帶看,但帶看前應通知」：檢查沒有管到，每一種用途都要先通知才算
+  const allowed = PURPOSES.filter((p) => p.test(entry));
+  return !allowed.length || allowed.some((p) => !p.test(notice));
 };
 // 「得隨時進入屋內檢查且帶看前應通知乙方」：同一個子句裡，通知只管帶看，管不到檢查。
 const NEXT_PURPOSE = new RegExp(`[且並而但惟](?=[^,]{0,8}?${PURPOSE_WORDS}[^,]{0,6}?(?:時|前)|(?:仍|亦|另)?(?:得|可|有權))`);
