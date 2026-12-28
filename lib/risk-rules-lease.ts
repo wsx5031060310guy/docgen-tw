@@ -235,10 +235,15 @@ const SUM_FIRST = /^(?:應付)?(?:一共|總共|共計?|合計|總計)/;
 // 「押金原收三個月,現退回一個月,剩餘兩個月續作押金」：原本的數字已經不是現在的押金。
 const FORMERLY = /^原(?:收|付|為|繳)[^。]{0,40}?(?:退回|退還|剩餘|剩下)/;
 
+/** 寫明 JPY、日幣等外幣的不算。 */
+const isNtMoney = (s: string, h: NumberHit) => isMoney(s, h) && !ENDS_FOREIGN.test(s.slice(Math.max(0, h.start - 8), h.start));
+
 interface StatedDeposit {
   months?: number;
   amount?: number;
   additive?: boolean;
+  /** 已經退過一部分、現在還留著的：取代前面寫過的原數。 */
+  remaining?: boolean;
 }
 
 // 退回一部分以後還留著的，才是現在的押金：先看「剩餘三個月」，只寫「剩餘部分」就用原收減退回。
@@ -269,6 +274,7 @@ function keptDeposit(text: string, find: FindNumbers): StatedDeposit | null {
     // 「原收 90000 元（日幣）」後面的退回、剩餘也是日幣；「（約日幣 450000 元）」只是換算
     return isMoney(text, h) && !IN_FOREIGN.test(text.slice(0, h.start).replace(/\(約[^()]*\)/g, "")) ? { amount: h.value } : null;
   };
+  const remaining = (d: StatedDeposit | null) => d && { ...d, remaining: true };
   const hits = find(text);
   if (!hits.length || !ORIGINAL.test(text.slice(0, hits[0].start))) return null;
   // 「滿一年後退回二個月」：「一年」也是數字，要找真正寫退多少的那一個
@@ -277,7 +283,7 @@ function keptDeposit(text: string, find: FindNumbers): StatedDeposit | null {
   const left = hits.find((h) => LEFT.test(text.slice(0, h.start)));
   if (left) {
     const rest = text.slice(left.end).split(",")[0];
-    return NOT_KEPT.test(rest.replace(/不(?:得|可|能)?[^,]{0,6}?(?:抵充?|沒收)/g, "")) || (/退|還/.test(rest) && !LEASE_END.test(rest)) ? null : measure(left);
+    return NOT_KEPT.test(rest.replace(/不(?:得|可|能)?[^,]{0,6}?(?:抵充?|沒收)/g, "")) || (/退|還/.test(rest) && !LEASE_END.test(rest)) ? null : remaining(measure(left));
   }
   const was = measure(hits[0]);
   if (!was) return null;
@@ -298,8 +304,8 @@ function keptDeposit(text: string, find: FindNumbers): StatedDeposit | null {
   if (!returned.months && !returned.amount) return null;
   const kept = { months: (was.months ?? 0) - returned.months, amount: (was.amount ?? 0) - returned.amount };
   // 「原收四個月,已退回15000元」：單位不同，負的那一份交給外面用月租換算再相減。
-  if (was.months ? returned.amount : returned.months) return { ...kept, additive: true };
-  return was.months ? { months: kept.months } : { amount: kept.amount };
+  if (was.months ? returned.amount : returned.months) return remaining({ ...kept, additive: true });
+  return remaining(was.months ? { months: kept.months } : { amount: kept.amount });
 }
 
 // 「雙方同意免收押金 60000 元」：沒有收這筆押金。
@@ -430,7 +436,7 @@ function depositAt(text: string, from: number, to: number, nextLabel: number, fi
     const from = (sharers.index ?? 0) + sharers[0].length;
     const each = find(text).find((h) => h.start >= from && h.start <= from + 5);
     const month = each && MONTHS.exec(text.slice(each.end));
-    if (!each || !(month || isMoney(text, each))) continue;
+    if (!each || !(month || isNtMoney(text, each))) continue;
     const rest = text.slice(each.end + (month?.[0].length ?? 0)).replace(/^(?:租金|房租)?(?:作為?|當作?|充作?)?/, "") + tail;
     if (WAIVED_AFTER.test(rest)) return null;
     if (EACH_CEILING.test(rest)) continue;
@@ -441,7 +447,7 @@ function depositAt(text: string, from: number, to: number, nextLabel: number, fi
   if (/^(?:[^,]{0,20})(?:係|為|屬)?(?:舊約|前約|前次租約)[^,]{0,12},?已(?:退清|全數退還)/.test(slice)) return null;
   // 分期各筆用月數寫時，照實際繳的各筆相加；「分三個月繳清」沒有各筆月數，不在此列。
   if (/(?:先[付繳收交]|(?:首次|簽約時)[付繳收交])/.test(slice) && /(?:補收?|再[付繳收交]|追加)/.test(slice) && !NOT_TO_COLLECT.test(before)) {
-    const parts = find(slice).filter((h) => (MONTHS.test(slice.slice(h.end)) || (isMoney(slice, h) && !FOR_OTHER_FEE.test(slice.slice(h.end, h.end + 18)))) && /(?:先[付繳收交]|(?:首次|簽約時)[付繳收交]|補收?|再[付繳收交]|追加)$/.test(slice.slice(Math.max(0, h.start - 4), h.start)));
+    const parts = find(slice).filter((h) => (MONTHS.test(slice.slice(h.end)) || (isNtMoney(slice, h) && !FOR_OTHER_FEE.test(slice.slice(h.end, h.end + 18)))) && /(?:先[付繳收交]|(?:首次|簽約時)[付繳收交]|補收?|再[付繳收交]|追加)$/.test(slice.slice(Math.max(0, h.start - 4), h.start)));
     const tails = parts.map((h) => s.slice(end + h.end, end + h.end + 40));
     if (tails.length >= 2 && WAIVED_AFTER.test(tails[tails.length - 1])) return null;
     const cash = parts.filter((h) => !MONTHS.test(slice.slice(h.end)));
@@ -457,7 +463,7 @@ function depositAt(text: string, from: number, to: number, nextLabel: number, fi
   if (/^.{0,40}?已(?:全數|全額|全部)(?:退還|退回|返還)(?:押金|保證金)?$/.test(slice)) return null;
   if ((RENT_INCLUDED.test(before) && SUM_FIRST.test(slice)) || FORMERLY.test(s.slice(end, end + 60))) return null;
   // 同一筆押金分兩次交付，或月數之外明寫另加現金，須合計。
-  const moneyHits = find(slice).filter((h) => isMoney(slice, h) && !ENDS_FOREIGN.test(slice.slice(Math.max(0, h.start - 8), h.start)));
+  const moneyHits = find(slice).filter((h) => isNtMoney(slice, h));
   const firstMoney = moneyHits[0];
   // 「先付…,交屋再付…,入住再付…」：每一筆都要加；「再付15000元租金」是租金
   const added = !firstMoney ? [] : moneyHits.slice(1).filter((h, k) => /(?:再補|再繳|再付|再交|另加|外加|加上|另付|另繳)(?:現金|新[臺台]幣|NT\$)?$/.test(slice.slice(Math.max(moneyHits[k].end, h.start - 16), h.start))
@@ -694,6 +700,15 @@ function checkDeposit(written: string[], subject: Subject, find: FindNumbers): R
           return;
         }
         months = amount = 0;
+      }
+      // 「押金四個月。押金原收四個月,已退回二個月」：後面講的是現在還留多少，前面的原數不再算。
+      if (d?.remaining) {
+        if (again) {
+          more.set(m[0], { months: d.months ?? 0, amount: d.amount ?? 0 });
+          return;
+        }
+        months = amount = 0;
+        additive = false;
       }
       if (d && !added && !main) main = m[0];
       if (d?.additive) additive = true;
