@@ -470,7 +470,7 @@ function depositAt(text: string, from: number, to: number, nextLabel: number, fi
   const addedMoney = added.at(-1);
   const forbidden = NOT_TO_COLLECT.test(before) || /(?:不得|不可|不能|不准|無權|禁止|嚴禁)[^,]{0,8}(?:提高|調[高升漲]|增加)[^,]{0,4}$/.test(before)
     || /(?:不得|不可|不能|不准|無權|禁止|嚴禁)(?:將|把)?$/.test(before) && /^(?:調[高升漲]|提高|增加|增收)[^,]{0,8}/.test(slice);
-  const monthExtra = firstMoney && /(?:另加|外加|再加|加上)(?:現金|新[臺台]幣|NT\$)?$/.test(slice.slice(Math.max(0, firstMoney.start - 16), firstMoney.start));
+  const monthExtra = firstMoney && !FOR_OTHER_FEE.test(slice.slice(firstMoney.end, firstMoney.end + 18)) && /(?:另加|外加|再加|加上|以?及|與|和|暨|並加?收?)(?:現金|新[臺台]幣|NT\$)?$/.test(slice.slice(Math.max(0, firstMoney.start - 16), firstMoney.start));
   // 免收、不得收、上限、改過金額的，交給下面逐筆判斷。
   const settled = !forbidden && !LABEL_CEILING.test(slice) && !revisedAfterLabel(slice) && !(addedMoney && (WAIVED_AFTER.test(s.slice(end + addedMoney.end, end + addedMoney.end + 40)) || /^[^,]{0,8}(?:為限|以內|之內|上限)/.test(slice.slice(addedMoney.end))));
   if (settled && firstMoney && addedMoney && !/(?:月租金|每月租金|房租)[^,]{0,10}$/.test(slice.slice(0, firstMoney.start))) return { amount: added.reduce((n, h) => n + h.value, firstMoney.value) };
@@ -1006,6 +1006,7 @@ const TENANT_TOO = /(?:承租人|承租方|乙方|房客|租客)(?:本人|自己
 // 禁止或受罰的主詞若明確是房東、親友等人，不把那人的行為算在承租人身上。
 const NON_TENANT_SUBJECT = /(?<![經向跟由得獲])(?:出租人|出租方|房東|屋主|甲方|第三人|第三者|他人|別人|親友|朋友|家屬|家人|同住者|室友|訪客)(?:本人)?(?:如|若|倘|一旦)?(?:不得|不可|不准|不能|不許|得|可)?$/;
 const PROTECTS_RIGHT = new RegExp(`(?:${LANDLORD})(?:不得|不可|不能|不准|無權|禁止|嚴禁)[^,]{0,12}(?:拒絕|阻止|不同意|禁止|嚴禁|不准|限制|妨礙|約定|記載|要求)[^,]{0,8}(?:${TENANT})?`);
+const LANDLORD_REACTS = new RegExp(`^(?:不得|不可|不能|不准|禁止)(?:於|在|因|以|對)(?:${TENANT})[^,]*(?:後|時|而|即|為由)[^,]{0,8}(?:終止|解除|解約|漲|調高|加收|沒收|扣|驅離)`);
 const ACTOR_ROLE = new RegExp(`(${TENANT})|(${LANDLORD}|第三人|第三者|他人|別人|親友|朋友|家屬|家人|同住者|室友)`, "g");
 const PROVIDED_DOCUMENT = new RegExp(`(?:${LANDLORD})(?:提供|交付|出具|開立)[之的]?(?:本)?(?:租約|租賃契約|契約書|(?:租金|繳租)?收據|發票|憑證)`, "g");
 // 「租賃期間或租約終止後」：租期內也算
@@ -1049,6 +1050,8 @@ function isBan(s: string, m: RegExpMatchArray, landlordOnly: RegExp, tenant: Reg
   const before = s.slice(Math.max(0, start - 30), start).split(",").pop() ?? "";
   const after = s.slice(start + m[0].length, start + m[0].length + 20);
   if (PROTECTS_RIGHT.test(before + m[0])) return false;
+  // 「甲方不得禁止設籍,亦不得於乙方設籍後解除契約」：乙方做的事只是時間點，禁止的是解約。
+  if (LANDLORD_REACTS.test(s.slice(start).split(",")[0])) return false;
   if (/^(?:不得|不可|不能|不准|不許|無權|禁止|嚴禁)/.test(m[0]) && NON_TENANT_SUBJECT.test(before) && !tenant.test(m[0]) && !TENANT_TOO.test(before + m[0])) return false;
   if (/(?:前一份|前次|上一份|舊)租約[^,]{0,12}$/.test(before)) return false;
   // 「不得不申請」是必須申請；不得從第二個「不」另起一條禁令。
@@ -1319,7 +1322,7 @@ const ENDS_ENTERED = new RegExp(`${ENTERED}$`);
 const OPTIONAL_NOTICE = /(?:是否|要不要|得否|有無)(?:需|須|應|要|先|事先|事前|預先|另行|再){0,4}(?:通知|告知|知會)(?:乙方|承租人|承租方|房客)?/g;
 // 「得視需要事先通知」「可事先通知乙方」：要不要通知由房東決定；「得於通知後進入」「得通知乙方並進入」則是先通知。
 const MAY_NOTIFY = /(?:(?:得|可|可以)?(?:視|依|斟酌)(?:情[況形]|狀況|需要|必要|需求|個案){1,3}(?:得|可|再|而)?|(?<![不應須必需始方經取獲徵])(?:得|可以?)(?:自行|斟酌|考慮|選擇|儘量|盡量)?)(?:於?事先|事前|預先|先|另行){0,4}(?:通知|告知|知會)(?![^,]{0,12}(?:後|並|始|方可|才|再))/g;
-const NO_REAL_NOTICE = /(?:甲方|出租人|房東|屋主)不受前述通知限制|通知後無論乙方是否同意[^,]*/g;
+const NO_REAL_NOTICE = /(?:甲方|出租人|房東|屋主)(?:得|可以?|有權|均|一律|逕行|隨時){0,3}(?:拒絕|不理會|不予?理會|不接受|無視|忽略|婉拒)[^,]{0,12}(?:通知|告知|知會)[^,]*|(?:甲方|出租人|房東|屋主)不受前述通知限制|通知後無論乙方是否同意[^,]*/g;
 // 「進入屋內張貼通知」「進屋送達通知書」：通知是進去放的一張紙，不是進去之前先講。
 const NOTICE_PAPER = /(進入|入內|進屋|入屋|屋內|房內|室內)([^,]{0,6}?)(?:張貼|黏貼|貼|送達|送|遞送|投遞|放置|留置|留下|發放|交付)[^,通公]{0,6}(?:通知|公告)(?:書|單|函|信|事項)?/g;
 const asksFirst = (clause: string) => NOTICE.test(clause.replace(NOTICE_PAPER, "$1$2").replace(TOLD_AFTER, "").replace(OPTIONAL_NOTICE, "").replace(MAY_NOTIFY, "").replace(NO_NOTICE, "").replace(NO_REAL_NOTICE, ""));
