@@ -54,16 +54,19 @@ const markerOf = (s: string) =>
   s.match(/^(?:(\()?(?:(\d{1,2})|[一二三四五六七八九十]{1,3})[).、])/)?.slice(1).map(Boolean).join() ?? null;
 
 function splitSentences(text: string): Sentence[] {
-  const parts = text.replace(/:(?=\(?[\d一二三四五六七八九十]{1,3}[).、])/g, ":\n").split(/[。;!?\r\n]+/).filter(Boolean);
+  // 行首的 \u0001 表示上一行已經寫完一句，這裡另起一段。
+  const parts = text.replace(/:(?=\(?[\d一二三四五六七八九十]{1,3}[).、])/g, ":\n").replace(/([。;!?])[\r\n]+/g, "$1\u0001").split(/[。;!?\r\n]+/).filter((p) => p && p !== "\u0001");
   const kept: Sentence[] = [];
   let banned: string | null = null; // 被禁止清單的項目編號樣式；"" 表示還沒看到第一項
-  parts.forEach((part, i) => {
+  parts.forEach((raw, i) => {
+    const part = raw.replace("\u0001", "");
     const marker = markerOf(part);
+    if (banned && marker === null && raw !== part) banned = null; // 清單後面另起一段的一般條文
     if (banned === "") banned = marker;
     else if (marker !== null && marker !== banned) banned = null;
     if (/^第[^,]{1,5}條/.test(part)) banned = null;
     if (LIST_HEAD.test(part)) banned = "";
-    else if (banned === null) kept.push({ text: part, next: parts[i + 1] ?? "" });
+    else if (banned === null) kept.push({ text: part, next: (parts[i + 1] ?? "").replace("\u0001", "") });
   });
   return kept;
 }
@@ -76,7 +79,7 @@ function findHit(sentences: Sentence[], patterns: RegExp[], skip?: RegExp): numb
 
 // ----- 放棄加班費 -----
 const OVERTIME_PAY = "(?:加班(?:費|工資|薪資|報酬)|延長(?:工時|工作時間)[之的]?(?:工資|薪資))";
-const NOT_WAIVED = "(?<!(?:不|不得|不可|不能|不會|不應|不同意|未|無須|無需|非|勿|不視為|不代表|拒絕)(?:預先|事先)?)";
+const NOT_WAIVED = "(?<!(?:不|不得|不可|不能|不會|不應|不同意|不願意?|未|無須|無需|非|勿|不視為|不代表|拒絕)(?:預先|事先)?)";
 const OVERTIME = [
   new RegExp(`${NOT_WAIVED}(?:放棄|拋棄)[^,補休改]{0,12}${OVERTIME_PAY}|${OVERTIME_PAY}[^,不未無]{0,8}(?:放棄|拋棄)`, "g"),
   new RegExp(
@@ -96,7 +99,7 @@ const BY_SELF = `(?<!(?:免除?|無須|無需|不必|不用|得)${WORKER}?)自�
 const NO_INSURANCE = [
   new RegExp(
     `(?<!不得|不可|不能|依法|不因[^,]{0,8})(?:不(?:予|另|再|替|幫|為|給|負責|協助|主動)?|無須|無需|毋須|暫緩|免)(?:為|替|幫)?(?:${WORKER}|其)?${ENROLL}[^,費]{0,6}${INSURANCE}|` +
-    `(?<!不得|不可|不能|不應)(?:放棄|拋棄)[^,費]{0,6}${INSURANCE}|` +
+    `${NOT_WAIVED}(?:放棄|拋棄)[^,費]{0,6}${INSURANCE}|` +
     `(?<![如若倘])(?:無|沒有|不享有?)${INSURANCE}(?![^,]{0,3}(?:費|自付|紀錄|問題|身分|資格))`, "g",
   ),
   new RegExp(
@@ -120,7 +123,7 @@ const RESIGNATION = [
     `${NO_OTHER_CAUSE}(?:(?:賠償|賠(?!償)|罰|扣)(?!${WORKER})[^,]{0,14}?${MONEY}|(?:付|繳)(?!${WORKER})[^,]{0,16}違約金|(?:賠償|返還|負擔|償還|繳回)[^,]{0,10}(?:訓練|培訓)費)`, "g",
   ),
 ];
-const TRAINING = new RegExp(`培訓|訓練|受訓|簽約金|留任獎金|合理補償|補償金|${EMPLOYER}(?:已|應|另|將|同意|按月)?(?:提供|給付|支付|發給|給予)[^,災]{0,12}補償`);
+const TRAINING = new RegExp(`培訓|訓練|受訓|簽約金|留任獎金|(?<!(?:賠償|給付|支付|給予|付)(?:予|給)?${EMPLOYER}[^,]{0,4})合理補償|(?:領取|受領|領有|取得|收受)[^,災]{0,10}補償|補償金?[^,]{0,8}由${EMPLOYER}|${EMPLOYER}[^,乙勞員受]{0,8}(?:提供|給付?|支付|發給)[^,災]{0,12}補償`);
 const NO_TRAINING = /(?:未|無|沒有|不)[^,]{0,6}(?:培訓|訓練|補償)/g;
 
 // ----- 懷孕、結婚就要離職 -----
@@ -128,7 +131,7 @@ const LEAVE_JOB = "(?:離職|辭職|去職|退職|解[僱雇]|資遣|辭退|終�
 const PREGNANT = "(?:懷孕|有孕|懷有身孕|結婚|分娩)";
 const PREGNANCY = [
   new RegExp(
-    `${PREGNANT}(?:(?!不得|不可|不會|不應|仍|復職|留職|預告|申請)[^:]){0,14}?(?:(?<!不|無)(?:應|須|需|即|視為|視同|(?<!${EMPLOYER})同意|(?<!自)願(?!意)|否則|自動)[^,不未避免禁依]{0,6}|${EMPLOYER}(?:得|可|有權|將)[^,不]{0,6})${LEAVE_JOB}`, "g",
+    `${PREGNANT}(?:(?!不得|不可|不會|不應|仍|復職|留職|預告|申請|法定|依法|勞動基準法|勞基法|事由|違(?!者)|重大)[^:]){0,14}?(?:(?<!不|無)(?:應|須|需|即|視為|視同|(?<!${EMPLOYER})同意|(?<!自)願(?!意)|否則|自動)[^,不未避免禁依]{0,6}|${EMPLOYER}(?:得|可|有權|將)[^,不依]{0,6})${LEAVE_JOB}`, "g",
   ),
   new RegExp(`(?<!不)(?:應|須|(?<!${EMPLOYER})同意|承諾|保證|願)[^,不]{0,8}${PREGNANT}[^,不]{0,6}${LEAVE_JOB}`, "g"),
 ];
