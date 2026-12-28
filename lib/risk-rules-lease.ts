@@ -380,7 +380,7 @@ function depositAt(s: string, start: number, end: number, next: number, find: Fi
       // 「押金 60,000 元（即四個月租金）」可以；「押金 30,000 元,租期四個月」不行。
       const parts = gap.split(/[元圓]/);
       const linked = parts.length === 1 ? !/[,、].*租金/.test(gap) : CONNECTS.test(parts[parts.length - 1]) && /[^,]$/.test(gap);
-      if (linked && sameDeposit(gap)) return { months: h.value + (month?.[1] || month?.[2] ? 0.5 : 0) };
+      if (linked && sameDeposit(gap)) return { months: h.value + (month?.[1] || month?.[2] || (!month && /^倍半/.test(after)) ? 0.5 : 0) };
     } else if (amount === undefined && isMoney(s, { value: h.value, start: end + h.start, end: end + h.end })) {
       if (sameDeposit(gap) && !/[元圓]|[,、].*租金/.test(gap)) amount = h.value;
     }
@@ -830,7 +830,7 @@ function restrictionsOf(landlord: string, tenant: string): Restrictions {
     asksThenAct: new RegExp(`${must}後?,?(?:${tenant})?(?:始|才|方)?[得可能]?以?[^,不]{0,8}$`),
     asksNext: new RegExp(`^(?:但|惟|並)?(?:${tenant})?(?:仍|均|皆|一律)*(?:${must}${then}(?:$|[^,]{0,2}$)|${never})`),
     // 「甲方得終止租約」「租金調漲兩千元」「押金全數沒收」；「不視為違約」「不得終止」由 punishes() 排除
-    punished: /(?:視同|視為|即為|即屬|就是|算是?|構成|屬|以)違約|(?:得|可以?|有權|即|就|將|應|須)(?:立即|隨時|逕行|提前|無條件)*(?:終止|解除|解約|收回)(?!時|後|前)|(?:漲|加收|調高|提高|加計)[^,]{0,8}(?:租|元|成|%)|(?:租金|房租)[^,]{0,8}?(?:漲|加|調高|提高)|沒收|(?:押金|保證金)[^,]{0,6}?不(?:予)?退|不(?:予|再)?續[租約]|(?:租金|房租)[^,]{0,4}調整為|補償(?:甲方|出租[人方]|房東|屋主)|(?:請勿|不(?:予)?)(?:承租|出租|簽約)|罰款|違約金|罰[\d一二兩三四五六七八九十]/,
+    punished: /(?<!戶籍[^,]{0,6})(?:(?:要求|通知|請求?|命|令|叫)[^,]{0,6}|(?:應|須|需|即|就)(?:立即|即刻|馬上|無條件|隨即)*)(?:搬[離出走遷]|遷離|遷出(?![^,]{0,3}戶)|騰空)|(?:視同|視為|即為|即屬|就是|算是?|構成|屬|以)違約|(?:得|可以?|有權|即|就|將|應|須)(?:立即|隨時|逕行|提前|無條件)*(?:終止|解除|解約|收回)(?!時|後|前)|(?:漲|加收|調高|提高|加計)[^,]{0,8}(?:租|元|成|%)|(?:租金|房租)[^,]{0,8}?(?:漲|加|調高|提高)|沒收|(?:押金|保證金)[^,]{0,6}?不(?:予)?退|不(?:予|再)?續[租約]|(?:租金|房租)[^,]{0,4}調整為|補償(?:甲方|出租[人方]|房東|屋主)|(?:請勿|不(?:予)?)(?:承租|出租|簽約)|罰款|違約金|罰[\d一二兩三四五六七八九十]/,
     protectedAct: new RegExp(`(?:不得|不可|不能|不應|不因|不以|拒絕|禁止|妨|阻|限制|干涉|刁難|不同意|不願|未|沒有?)[^,]{0,10}$|(?:${landlord})(?:如|若|倘)?$`),
     // 「甲方應返還押金」「甲方不得不續租」是保護承租人；「甲方不予續租」「甲方應沒收押金」是處罰，不能一起排除。
     tenantMay: new RegExp(
@@ -1094,6 +1094,8 @@ function checkEntry(sentences: string[], { landlord, tenant }: Parties): RiskFin
     const other = !tellsWord.test(all) || /同意/.test(all) || OTHER_TOPIC.test(all + (lead.split(",").pop() ?? "")) || /後,?$/.test(lead) || onlyOutsider(all);
     return decided && !other ? OPTIONAL_MARK : "";
   };
+  // 「若乙方事先要求,甲方應於三日前通知」：乙方沒要求就不必通知，不算有約定先通知
+  const ifTenantAsks = new RegExp(`(?:如|若|倘|於|經|應|只要)[^,]{0,4}(?:${tenant})[^,]{0,8}(?:要求|請求|提出|申請|不在|外出|在[家場])[^,]{0,4}$`);
   const onlyOutsider = (asked: string) => new RegExp(OUTSIDER).test(asked) && !byTenant.test(asked);
   for (const raw of sentences) {
     if (!ENTER.test(raw)) continue;
@@ -1103,6 +1105,7 @@ function checkEntry(sentences: string[], { landlord, tenant }: Parties): RiskFin
     const clauses = s.split(nextActor);
     // 哪幾句在講進屋前要通知。先算好，不要每遇到一次「進入」就整段重看一遍。
     const notices = clauses.map((c, i) => asksFirst(toTenant(c)) && !(i > 0 && ENDS_ENTERED.test(clauses[i - 1])) && !tellsLandlord.test(c) && !tenantAsks.test(c) && !isUrgent(c) && !OTHER_TOPIC.test(c)
+      && !ifTenantAsks.test(i > 0 ? clauses[i - 1] : "") && !ifTenantAsks.test(c.replace(/^[但惟](?![如若倘於經應只])/, "如").slice(0, Math.max(0, c.search(/時[^,]{0,8}(?:通知|告知|知會)/)) + 1))
       // 「如要調整租金,應另以書面通知乙方」：通知的是前半句那件事
       && !(i > 0 && /^(?:如|若|倘)/.test(clauses[i - 1]) && OTHER_TOPIC.test(clauses[i - 1])));
     const lastNotice = notices.lastIndexOf(true);
