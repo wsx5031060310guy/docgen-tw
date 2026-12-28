@@ -32,10 +32,14 @@ const EMPLOYER_BANNED = new RegExp(
 );
 // 「甲方如未投保勞保，應賠償」講的是違約時怎麼辦。
 const EMPLOYER_DEFAULT = new RegExp(`(?:如|若|倘)有?${EMPLOYER}(?:未|不|拒|有)|${EMPLOYER}(?:如|若|倘)有?(?:未|不|拒|違)`);
-const VOID = /無效|不生效|不具?效力|得拒絕|違法|視為未約定|不受[^,]{0,4}拘束/;
+const VOID = /無效|不生效|不具?效力|得拒絕(?=之|$)|違法|視為未約定|不受[^,]{0,4}拘束/;
+const VOID_CLAUSE = new RegExp(`^(?:如有)?(?:(?:該|此|前|其|上述)[^,]{0,10}|${WORKER}|均|一律|概|應?屬|視為|依法|應?為){0,3}(?:${VOID.source})`);
 const VOID_NEXT = /^(?:如有)?(?:該|此|前)[^,]{0,8}(?:約定|規定|條款|情形)[^,]{0,6}(?:無效|不生效)/;
 // 前面有另一個以勞工為主詞的分句時，更前面的「甲方不得…」就管不到這裡。
 const NEW_SUBJECT = new RegExp(`,(?:且|並|但|惟|而|又)?${WORKER}`, "g");
+
+const CARRIES_ON = /^(?:或|亦|也|及|並|且|而|即|要求|強迫|約定|使|令)/;
+const UNFINISHED = /(?:不得|不可|不會|不能|不應|禁止)[^,]{0,4}(?:以|因|於|藉|基於)[^,]*$/;
 
 interface Sentence { text: string; next: string }
 
@@ -43,13 +47,17 @@ function isExcluded({ text, next }: Sentence, start: number, end: number): boole
   let scope = text.slice(Math.max(0, start - LOOK_AROUND), start);
   const lastSubject = [...scope.matchAll(NEW_SUBJECT)].pop();
   if (lastSubject) scope = scope.slice(lastSubject.index);
-  const after = text.slice(end, end + LOOK_AROUND);
+  // 「甲方不得洩漏個資,試用期間不投保」：前一個分句的「不得」已經講完；「不得以任何理由,要求…」才接得下來。
+  const comma = scope.lastIndexOf(",");
+  if (comma >= 0 && !CARRIES_ON.test(scope.slice(comma + 1) + text.slice(start, end)) && !UNFINISHED.test(scope.slice(0, comma))) scope = scope.slice(comma + 1);
+  const [rest, ...later] = text.slice(end, end + LOOK_AROUND).split(",");
   return EMPLOYER_BANNED.test(scope) || EMPLOYER_DEFAULT.test(scope + text.slice(start, end)) ||
-    /^(?:者|時|之?情[形事]|致)/.test(after) || VOID.test(after) || VOID_NEXT.test(next);
+    /^(?:者|時|之?情[形事]|致)/.test(rest) || VOID.test(rest) || later.slice(0, 2).some((clause) => VOID_CLAUSE.test(clause)) || VOID_NEXT.test(next);
 }
 
 // 「甲方不得有下列行為：1.… 2.…」「下列約定無效：(1)…」後面同一層的項目都是被禁止的寫法。
 const LIST_HEAD = /(?:不得|禁止|無效)[^:]*:$|(?:下列|以下)[^:]*(?:不得|禁止|無效)[^:]*:$/;
+const WORKER_LIST = new RegExp(`${WORKER}[^,:]{0,10}(?:不得|禁止)|禁止${WORKER}`);
 const markerOf = (s: string) =>
   s.match(/^(?:(\()?(?:(\d{1,2})|[一二三四五六七八九十]{1,3})[).、])/)?.slice(1).map(Boolean).join() ?? null;
 
@@ -65,7 +73,7 @@ function splitSentences(text: string): Sentence[] {
     if (banned === "") banned = marker;
     else if (marker !== null && marker !== banned) banned = null;
     if (/^第[^,]{1,5}條/.test(part)) banned = null;
-    if (LIST_HEAD.test(part)) banned = "";
+    if (LIST_HEAD.test(part) && !WORKER_LIST.test(part)) banned = "";
     else if (banned === null) kept.push({ text: part, next: (parts[i + 1] ?? "").replace("\u0001", "") });
   });
   return kept;
@@ -95,7 +103,7 @@ const OVERTIME = [
   new RegExp(
     // 「加班一律不另計薪」「加班均為無償」；後面接的若是交通費、津貼，講的就不是加班費。
     `(?:加班|延長工時)[^,休餐費津獎補依]{0,8}(?:費|工資)?[^,休餐費津獎補依]{0,4}(?:(?<!不得|不可|不能|不會)(?:不|無)(?:另行?|再|予|另外|額外)?(?:計薪|支薪|給薪|付薪|計酬|計費|計算|給付|支付|發給|發放|加給|給錢)(?!(?!加班)[^,]{0,6}[費津獎補])|無償|無薪)|` +
-    `(?:無償|免費|無薪)加班|` +
+    `(?<!(?:不得|不可|不能|不會|不應|禁止|嚴禁|(?<!不得|不可|不能)拒絕)(?:要求|強迫|安排|使|令|從事|為|有)?(?:${WORKER})?)(?:無償|免費|無薪)加班|` +
     `(?<!不得|不可|不能|不會|如|若|毫)(?:無|沒有|不(?:另外?|再|予|會)?(?:行|予)?(?:發給?|給付?|支付|支給|提供|支領|請領|領取?|請求|申請)|(?<!${EMPLOYER}[^,乙勞員受]{0,4})不得[^,重溢虛]{0,6}(?:請求|要求|主張|請領|領取|申請)(?!${WORKER}))[^,補休重溢虛]{0,6}${OVERTIME_PAY}(?!以外|之外|問題|爭議)`, "g",
   ),
 ];
@@ -148,11 +156,11 @@ const PREGNANCY = [
   new RegExp(
     `${PREGNANT}(?:(?!不得|不可|不會|不應|仍|復職|留職|預告|申請|法定|依法|勞動基準法|勞基法|事由|違(?!者)|重大)[^:]){0,14}?(?:(?<!不|無)(?:應|須|需|即|視為|視同|(?<!${EMPLOYER})同意|(?<!自)願(?!意)|否則|自動)[^,不未避免禁依]{0,6}|${EMPLOYER}(?:得|可|有權|將)[^,不依]{0,6})${LEAVE_JOB}`, "g",
   ),
-  new RegExp(`(?<!不)(?:應|須|(?<!${EMPLOYER})同意|承諾|保證|願)[^,不]{0,8}${PREGNANT}[^,不]{0,6}${LEAVE_JOB}`, "g"),
+  new RegExp(`(?<!不|${EMPLOYER}[^,乙勞員受]{0,4})(?:應|須|同意|承諾|保證|願)[^,不]{0,8}${PREGNANT}[^,不]{0,6}${LEAVE_JOB}`, "g"),
 ];
 
 // ----- 遲到扣固定金額 -----
-const LATE = /遲到(?:(?!假|曠|損|遺失)[^:]){0,30}?(?<!不[得予會另再]?|免|無須|無需|未)(?:扣|罰|樂捐)/g;
+const LATE = /遲到(?:[^,:應須需得]{0,16},)??(?:(?!假|曠|損|遺失|費)[^,:]){0,24}?(?<!不[得予會另再]?|免|無須|無需|未)(?:扣|罰|樂捐)/g;
 const LATE_UNCLEAR = /全勤|獎金|津貼|比例|實際|時薪|曠[職工]/;
 
 function deductsFixedAmount(s: Sentence, previous: string, find: FindNumbers): boolean {
