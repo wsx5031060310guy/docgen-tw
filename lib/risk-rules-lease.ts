@@ -412,9 +412,11 @@ function depositAt(text: string, from: number, to: number, nextLabel: number, fi
   if (/^半個月(?:租金|房租)?(?:$|,)/.test(slice)) return { months: 0.5 };
   if (/^(?:[^,]{0,20})(?:係|為|屬)?(?:舊約|前約|前次租約)[^,]{0,12},?已(?:退清|全數退還)/.test(slice)) return null;
   // 分期各筆用月數寫時，照實際繳的各筆相加；「分三個月繳清」沒有各筆月數，不在此列。
-  if (/(?:先付|先繳)/.test(slice) && /(?:再付|再繳|再補)/.test(slice)) {
+  if (/(?:先付|先繳)/.test(slice) && /(?:再付|再繳|再補)/.test(slice) && !NOT_TO_COLLECT.test(before)) {
     const parts = find(slice).filter((h) => MONTHS.test(slice.slice(h.end)) && /(?:先付|先繳|再付|再繳|再補)$/.test(slice.slice(Math.max(0, h.start - 4), h.start)));
-    if (parts.length >= 2) return {
+    const tails = parts.map((h) => s.slice(end + h.end, end + h.end + 40));
+    if (tails.length >= 2 && WAIVED_AFTER.test(tails[tails.length - 1])) return null;
+    if (parts.length >= 2 && !tails.some((t) => CEILING_AFTER.test(t))) return {
       months: parts.reduce((sum, h) => {
         const month = MONTHS.exec(slice.slice(h.end));
         return sum + h.value + (month?.[1] || month?.[2] ? 0.5 : 0);
@@ -424,7 +426,7 @@ function depositAt(text: string, from: number, to: number, nextLabel: number, fi
   if (/^.{0,40}?已(?:全數|全額|全部)(?:退還|退回|返還)(?:押金|保證金)?$/.test(slice)) return null;
   if ((RENT_INCLUDED.test(before) && SUM_FIRST.test(slice)) || FORMERLY.test(s.slice(end, end + 60))) return null;
   // 同一筆押金分兩次交付，或月數之外明寫另加現金，須合計。
-  const moneyHits = find(slice).filter((h) => isMoney(slice, h));
+  const moneyHits = find(slice).filter((h) => isMoney(slice, h) && !ENDS_FOREIGN.test(slice.slice(Math.max(0, h.start - 8), h.start)));
   const firstMoney = moneyHits[0];
   // 「先付…,交屋再付…,入住再付…」：每一筆都要加；「再付15000元租金」是租金
   const added = !firstMoney ? [] : moneyHits.slice(1).filter((h, k) => /(?:再補|再繳|再付|再交|另加|外加|加上|另付|另繳)(?:現金|新[臺台]幣|NT\$)?$/.test(slice.slice(Math.max(moneyHits[k].end, h.start - 16), h.start))
@@ -1179,7 +1181,9 @@ const OPTIONAL_NOTICE = /(?:是否|要不要|得否|有無)(?:需|須|應|要|�
 // 「得視需要事先通知」「可事先通知乙方」：要不要通知由房東決定；「得於通知後進入」「得通知乙方並進入」則是先通知。
 const MAY_NOTIFY = /(?:(?:得|可|可以)?(?:視|依|斟酌)(?:情[況形]|狀況|需要|必要|需求|個案)+(?:得|可|再|而)?|(?<![不應須必需始方經取獲徵])(?:得|可以?)(?:自行|斟酌|考慮|選擇|儘量|盡量)?)(?:於?事先|事前|預先|先|另行)*(?:通知|告知|知會)(?![^,]{0,12}(?:後|並|始|方可|才|再))/g;
 const NO_REAL_NOTICE = /(?:甲方|出租人|房東|屋主)不受前述通知限制|通知後無論乙方是否同意[^,]*/g;
-const asksFirst = (clause: string) => NOTICE.test(clause.replace(TOLD_AFTER, "").replace(OPTIONAL_NOTICE, "").replace(MAY_NOTIFY, "").replace(NO_NOTICE, "").replace(NO_REAL_NOTICE, ""));
+// 「進入屋內張貼通知」「進屋送達通知書」：通知是進去放的一張紙，不是進去之前先講。
+const NOTICE_PAPER = /(進入|入內|進屋|入屋|屋內|房內|室內)([^,]{0,6}?)(?:張貼|黏貼|貼|送達|送|遞送|投遞|放置|留置|留下|發放|交付)[^,通公]{0,6}(?:通知|公告)(?:書|單|函|信|事項)?/g;
+const asksFirst = (clause: string) => NOTICE.test(clause.replace(NOTICE_PAPER, "$1$2").replace(TOLD_AFTER, "").replace(OPTIONAL_NOTICE, "").replace(MAY_NOTIFY, "").replace(NO_NOTICE, "").replace(NO_REAL_NOTICE, ""));
 // 「乙方應於入住時閱讀火災逃生說明」：是另一項義務，不是緊急狀況；「應於發生火災時通知」仍是
 const OWN_DUTY = /^(?![^,]*(?:發生|遇|如|若|倘|一旦))[^,]*(?:應|須|需|不得|不可)[^,]*[^,時者況形]$/;
 const EMERGENCY = /緊急|火災|火警|失火|漏水|淹水|爆裂|外洩|呼救|受困|昏倒|昏迷|救人|救護|急救|危險|急迫|災害|天災|地震|不可抗力/;
@@ -1423,6 +1427,8 @@ export function checkLeaseText(raw: string, findRaw: FindNumbers): RiskFinding[]
   // 貼上的合約常在逗號後換行，那還是同一句。
   const joined = text.replace(/([,、])\s*[\r\n]+\s*/g, "$1")
     .replace(/(押金|保證金)[:：][\r\n]+(?=相當於|等於|約定為)/g, "$1")
+    // 表格貼上時，標題和數字常分成兩行：「押金：／60000元」「每月租金／15000元」
+    .replace(/(押金|保證金|租金)[ \t]*(?:[:：][ \t]*[\r\n]+[ \t]*(?=(?:新[臺台]幣|NT\$|\$)?[ \t]*[\d,一二兩三四五六七八九十百千萬零壹貳參叁肆伍陸柒捌玖拾佰仟]+[ \t]*(?:元|圓|個))|[\r\n]+[ \t]*(?=(?:新[臺台]幣|NT\$|\$)?[ \t]*[\d,一二兩三四五六七八九十百千萬零壹貳參叁肆伍陸柒捌玖拾佰仟]+[ \t]*[元圓]))/g, "$1")
     .replace(/禁止事項[:：][\r\n]+(?:[(（][一二三四五六七八九十\d]+[)）])?/g, "禁止")
     .replace(/(?:來巡房|來看房)(?=[^。;\n]{0,16}?(?:不必|不用|無須|先進去|回頭))/g, "進屋看房")
     .replace(/先進去,回頭再跟([^,。;\n]{1,8})說/g, "先進屋,進屋後再告知$1");
