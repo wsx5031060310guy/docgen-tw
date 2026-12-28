@@ -52,7 +52,8 @@ const NOT_BUILDING = new RegExp(
 const BUSINESS_TITLE = new RegExp(`^(?:[^。;\\n]{0,12}[。;\\n]+)?(?:${BUSINESS_WORDS})室?(?:租約|租賃(?:契約|合約))書?[。;\\n]`);
 
 // 「非住宅租賃契約」「非供居住使用」：寫明不是住的。「非供居住以外之用途」則還是住的。
-const NOT_LIVING = /非(?:供|作為?|屬|為)?(?:住宅|居住|住家)(?!以外|之外)(?:使用|用途|用|之用)?/g;
+// 「不得供非住宅使用」是只能住，也不在此列。
+const NOT_LIVING = /(?<!(?:不得|不可|不能|禁止|嚴禁|不供|不作)[^,。;\n]{0,10})非(?:供|作為?|屬|為)?(?:住宅|居住|住家)(?!以外|之外)(?:使用|用途|用|之用)?/g;
 
 function subjectOf(written: string): Subject {
   if (BUSINESS_TITLE.test(written)) return "other";
@@ -304,6 +305,7 @@ const WAIVED = /(?:免(?:除|收|付|繳|予|再|另)*(?:收取|支付|繳[付�
 const WAIVED_AFTER =
   /^(?:[元圓]整?|半?倍|%|個半?月(?:的?(?:租金|房租))?)?[,(]?(?:但|惟|然|而)?(?:雙方|[甲乙]方|出租人|承租人|房東|房客|同意|約定|現|已|本次|此次|茲)*(?:全[數額部]?|一律|均)?(?:予以)?(?:免(?:予|除|於|再)*(?:收取?|支?付|繳[納交付]?|交付|給付)?|(?:不|無須|無需|毋須|毋庸)(?:予|另|再)*(?:收取?|支付|繳[納交付]?|交付|給付))(?:押租保證金|押租金|租賃保證金|履約保證金|押金|押租|保證金|擔保金)?(?:$|[,()])/;
 // 「押金以三個月租金為上限」「不超過…三個月以內」說的是上限，不是這次收多少；「60,000 元應於七日內繳付」說的是期限，不是上限。
+const FOR_OTHER_FEE = /^[元圓]?整?(?:作為?|當作|用作?|是|為|之|的)?[^,押]{0,6}(?:租金|房租|管理費|水電|電費|清潔費|搬[家運]|運費|鑰匙|家具|傢俱|預[繳付])/;
 const EACH_CEILING = /^[^,]{0,6}?(?:上限|為限|以下|以內|之內)/;
 const CEILING_AFTER = /^(?:個半?月|倍|%|[元圓]整?)[^,\d日天週周於]{0,8}?(?:上限|為限|以下|以內|之內|內)/;
 
@@ -436,14 +438,17 @@ function depositAt(text: string, from: number, to: number, nextLabel: number, fi
   if (/^(?:[^,]{0,20})(?:係|為|屬)?(?:舊約|前約|前次租約)[^,]{0,12},?已(?:退清|全數退還)/.test(slice)) return null;
   // 分期各筆用月數寫時，照實際繳的各筆相加；「分三個月繳清」沒有各筆月數，不在此列。
   if (/(?:先[付繳收交]|(?:首次|簽約時)[付繳收交])/.test(slice) && /(?:補收?|再[付繳收交]|追加)/.test(slice) && !NOT_TO_COLLECT.test(before)) {
-    const parts = find(slice).filter((h) => MONTHS.test(slice.slice(h.end)) && /(?:先[付繳收交]|(?:首次|簽約時)[付繳收交]|補收?|再[付繳收交]|追加)$/.test(slice.slice(Math.max(0, h.start - 4), h.start)));
+    const parts = find(slice).filter((h) => (MONTHS.test(slice.slice(h.end)) || (isMoney(slice, h) && !FOR_OTHER_FEE.test(slice.slice(h.end, h.end + 18)))) && /(?:先[付繳收交]|(?:首次|簽約時)[付繳收交]|補收?|再[付繳收交]|追加)$/.test(slice.slice(Math.max(0, h.start - 4), h.start)));
     const tails = parts.map((h) => s.slice(end + h.end, end + h.end + 40));
     if (tails.length >= 2 && WAIVED_AFTER.test(tails[tails.length - 1])) return null;
-    if (parts.length >= 2 && !tails.some((t) => CEILING_AFTER.test(t))) return {
+    const cash = parts.filter((h) => !MONTHS.test(slice.slice(h.end)));
+    // 全部都寫金額的，交給後面照金額加。
+    if (parts.length >= 2 && cash.length < parts.length && !tails.some((t) => CEILING_AFTER.test(t))) return {
       months: parts.reduce((sum, h) => {
         const month = MONTHS.exec(slice.slice(h.end));
-        return sum + h.value + (month?.[1] || month?.[2] ? 0.5 : 0);
+        return month ? sum + h.value + (month[1] || month[2] ? 0.5 : 0) : sum;
       }, 0),
+      ...(cash.length ? { amount: cash.reduce((sum, h) => sum + h.value, 0), additive: true } : {}),
     };
   }
   if (/^.{0,40}?已(?:全數|全額|全部)(?:退還|退回|返還)(?:押金|保證金)?$/.test(slice)) return null;
@@ -453,7 +458,7 @@ function depositAt(text: string, from: number, to: number, nextLabel: number, fi
   const firstMoney = moneyHits[0];
   // 「先付…,交屋再付…,入住再付…」：每一筆都要加；「再付15000元租金」是租金
   const added = !firstMoney ? [] : moneyHits.slice(1).filter((h, k) => /(?:再補|再繳|再付|再交|另加|外加|加上|另付|另繳)(?:現金|新[臺台]幣|NT\$)?$/.test(slice.slice(Math.max(moneyHits[k].end, h.start - 16), h.start))
-    && !/^[元圓]?整?(?:作為?|當作|用作?|是|為|之|的)?[^,押]{0,6}(?:租金|房租|管理費|水電|電費|清潔費|搬[家運]|運費|鑰匙|家具|傢俱|預[繳付])/.test(slice.slice(h.end, h.end + 18)));
+    && !FOR_OTHER_FEE.test(slice.slice(h.end, h.end + 18)));
   const addedMoney = added.at(-1);
   const forbidden = NOT_TO_COLLECT.test(before) || /(?:不得|不可|不能|禁止)[^,]{0,8}(?:提高|調[高升漲]|增加)[^,]{0,4}$/.test(before)
     || /(?:不得|不可|不能|禁止)(?:將|把)?$/.test(before) && /^(?:調[高升漲]|提高|增加|增收)[^,]{0,8}/.test(slice);
@@ -930,7 +935,7 @@ function outsideLease(s: string, start: number, ban: string): boolean {
   if (DURING.test(own)) return false;
   if (new RegExp(`${NOT_STARTED.source},?(?:[甲乙]方|承租[人方]|房客)?(?:均|皆|亦)?$`).test(s.slice(Math.max(0, start - 60), start)) && !DURING.test(said[said.length - 1] ?? "")) return true;
   if (ALREADY_ENDED.test(own) || ALREADY_ENDED.test(said[said.length - 1] ?? "")) return true;
-  return ENDED.test(own) || new RegExp(`${ENDED.source}$`).test(said[said.length - 1] ?? "") || (/繼續|仍/.test(ban) && said.some((c) => ENDED.test(c)));
+  return ENDED.test(own) || (new RegExp(`${ENDED.source}$`).test(said[said.length - 1] ?? "") && !LEASE_TOO.test(said[said.length - 1] ?? "")) || (/繼續|仍/.test(ban) && said.some((c) => ENDED.test(c)));
 }
 
 // 「不得申請租金補貼或公開本契約內容」是兩件事，後半的保密蓋不掉前半；「…登記資料複製或提供他人」才是同一件。
@@ -1203,7 +1208,7 @@ const NOTICE = new RegExp(`${NOTICE_WORDS.source}|${ASKED}`);
 const OTHER_TOPIC = /租金|房租|押金|擔保|費|續[約租]|終止|解[約除]|退租|搬|遷|轉租|出售|出賣|讓與|帳[號戶]|違約|漲|調整|改建|保險/;
 const MAY_NOT_ASK = /(?:不得|不可|不能|不准|無權|禁止)[^,]{0,6}?(?:要求|請求|主張)[^,]{0,10}?(?:通知|告知|知會|同意|預約|約定?時間)/;
 // 「進屋後再告知」「事後通知即可」：人已經進去了，不是先約時間。
-const ENTERED = "(?:事後|嗣後|(?:進入|入內|進屋|入屋|入室|進出|進房|查看|察看|檢查|檢視|巡視|查訪|帶看|修繕|維修|離開|出門|離屋|離房)[^,前先後]{0,6}?後)";
+const ENTERED = "(?:事後|嗣後|(?:進入|入內|進屋|入屋|入室|進出|進房|查看|察看|檢查|檢視|巡視|查訪|帶看|修繕|維修|離開|出門|離屋|離房)[^,前先後]{0,6}?後|(?:離開|離去|離屋|離房)(?:房屋|屋內|現場)?(?:時|前|之際)|(?:進入|入內|進屋|入屋)[^,前先後]{0,4}?時(?=再|才|始|順便))";
 // 「得入內檢查電表,事後再通知即可」：進去之前不說。
 const ONLY_AFTERWARDS = /(?:事後|(?:進[屋入去]|入[內屋])(?:屋內)?(?:之|以)?後|(?:出門|離屋|離房)後)(?:再|才|始|補)(?:行|為)?(?:通知|告[知訴]|知會|[說講])/;
 const TOLD_AFTER = new RegExp(`${ENTERED}[^,前先]{0,12}?(?:通知|告知|知會)`, "g");
@@ -1492,7 +1497,10 @@ export function checkLeaseText(raw: string, findRaw: FindNumbers): RiskFinding[]
   const sale = /買賣(?:契約|合約)/.test(text) || (/買方|賣方|買受人|出賣人/.test(text) && !/(?:房屋|住宅|套房|雅房|公寓|本)租約|月租金|押金/.test(text));
   if (sale && !/承租|出租人|房東|房客|租賃(?:契約|合約)/.test(text)) return [];
   // 貼上的合約常在逗號後換行，那還是同一句。
-  const joined = carryHeading(text).replace(/([,、])\s*[\r\n]+\s*/g, "$1")
+  const joined = carryHeading(text)
+    // 「租約終止前及終止後均不得」：租期內也算，換成其他規則認得的寫法。
+    .replace(/(?:終止|屆滿|期滿|到期|解除|結束)之?前(?:(?:或|及|與|和|暨|、|以及)[^,。;\n前]{0,4}?(?:終止|屆滿|期滿|到期|解除|結束)?之?)?後/g, "租賃期間及終止後")
+    .replace(/([,、])\s*[\r\n]+\s*/g, "$1")
     .replace(/(押金|保證金)[:：][\r\n]+(?=相當於|等於|約定為)/g, "$1")
     // 表格貼上時，標題和數字常分成兩行：「押金：／60000元」「每月租金／15000元」
     .replace(/(押金|保證金|租金)[ \t]*(?:[:：][ \t]*[\r\n]+[ \t]*(?=(?:新[臺台]幣|NT\$|\$)?[ \t]*[\d,一二兩三四五六七八九十百千萬零壹貳參叁肆伍陸柒捌玖拾佰仟]+[ \t]*(?:元|圓|個))|[\r\n]+[ \t]*(?=(?:新[臺台]幣|NT\$|\$)?[ \t]*[\d,一二兩三四五六七八九十百千萬零壹貳參叁肆伍陸柒捌玖拾佰仟]+[ \t]*[元圓]))/g, "$1")
