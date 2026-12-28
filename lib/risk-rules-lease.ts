@@ -553,14 +553,16 @@ const INCLUDED_FEE = /,?[內包]?含[^,()元圓]{0,20}[元圓]整?,?(?=一共|�
 // 「不得將月租金虛報為30000元」「不得將月租金調漲超過20000元」：不是約定的租金。「不得遲延繳納月租15000元」才是。
 const NOT_AGREED_RENT = /[虛謊浮偽假]報|(?:不得|不可|不能|禁止|不應)[^,]*(?:申報|填報|登載|記載|漲|調高|提高|超過|逾)/;
 
+const NAMED_FEE = /管理費|水電|電費|水費|瓦斯|網路費|清潔費|停車|車位|修繕費|家具|傢俱|仲介費|違約金|利息/;
+
 /** 每月租金。寫了好幾個（例如逐年調漲）就用最高的，寧可少報。讀不到回傳 null。 */
 function findMonthlyRent(sentences: string[], find: FindNumbers): number | null {
   let best: number | null = null;
   for (const written of sentences) {
-    // 已調租時，舊金額不再是換算押金的分母；新金額常省略「月租」。
-    const s = written.replace(/(?:月租金?|每月房租|房租每月|每月租金)[^押保。;]{0,40}?(?:調[整高漲升]|提高|漲|改|變更)(?:為|成|至|到)/, "月租金")
+    // 已調租時，舊金額不再是換算押金的分母；新金額常省略「月租」。「月租金15000元,管理費改為1000元」改的是管理費。
+    const s = written.replace(/(?:月租金?|每月房租|房租每月|每月租金)[^押保。;]{0,40}?(?:調[整高漲升]|提高|漲|改|變更)(?:為|成|至|到)/, (cut) => (NAMED_FEE.test(cut) ? cut : "月租金"))
       // 調降只認已經講定的；「若續約」「第二年起」才降的，現在還是原本的租金。
-      .replace(/(?:月租金?|每月房租|房租每月|每月租金)[^押保。;]{0,40}?(?:調降|降|減|調減)(?:為|成|至|到)/, (cut) => (REVISED_LATER.test(cut) ? cut : "月租金"));
+      .replace(/(?:月租金?|每月房租|房租每月|每月租金)[^押保。;]{0,40}?(?:調降|降|減|調減)(?:為|成|至|到)/, (cut) => (REVISED_LATER.test(cut) || NAMED_FEE.test(cut) ? cut : "月租金"));
     if (!/租/.test(s)) continue;
     for (const h of find(s)) {
       if (h.value <= (best ?? 0) || !isMoney(s, h)) continue;
@@ -605,7 +607,7 @@ const waivedInFull = (s: string, start: number, end: number) =>
   !/者|時/.test(s.slice(0, start)) && !REVISED_LATER.test(s.slice(0, start))
   && (WAIVED_AFTER_NAME.test(s.slice(end, end + 30)) || (WAIVED_BEFORE_NAME.test(s.slice(Math.max(0, start - 30), start)) && /^(?:,|$)/.test(s.slice(end, end + 1))));
 
-const OTHER_CHARGE = /(?<!個半?)月租|(?<!個半?月半?[之的]?)(?:租金|房租)|管理費|水電|電費|水費|瓦斯|網路費|清潔費|停車|車位|修繕費|家具|傢俱|仲介費|違約金|利息/;
+const OTHER_CHARGE = new RegExp(`(?<!個半?)月租|(?<!個半?月半?[之的]?)(?:租金|房租)|${NAMED_FEE.source}`);
 
 function checkDeposit(written: string[], subject: Subject, find: FindNumbers): RiskFinding | null {
   const sentences = written.map((s) => {
@@ -1265,7 +1267,7 @@ const URGENT_TOPIC = new RegExp(`(?:${EMERGENCY.source})(?:[、及與和或](?:$
 // 「火災或修繕需要時」「檢查或漏水時」：並列的另一項是平常的事。「進入檢查或救人」「緊急檢查或修繕」不是。
 const ORDINARY = "(?:修繕|維修|檢查|檢視|查看|巡視|抄表|清潔|消毒)";
 const OR_ORDINARY = new RegExp(
-  `(?:${EMERGENCY.source})(?:情[況形]|狀況|事[故件]|之虞|發生|等)?[或及與和、](?:為|於|因|是|有|需要?)?(?:進行|辦理)?${ORDINARY}(?![^,]{0,8}(?:${EMERGENCY.source}))`
+  `(?:${EMERGENCY.source})(?:情[況形]|狀況|事[故件]|之虞|發生|等)?[或及與和、](?:為|於|因|是|有|需要?)?(?:進行|辦理)?(?:一般|例行|定期|日常|平常)?${ORDINARY}(?![^,]{0,8}(?:${EMERGENCY.source}))`
   + `|(?<!(?:緊急|急迫|搶|進入|入內|進屋)[^,]{0,6})${ORDINARY}(?:之?需要|必要)?[或及與和、](?:為|於|因|是|有|遇)?(?:發生)?(?:${EMERGENCY.source})(?![^,]{0,2}(?:修繕|維修|檢查)?等)`,
 );
 // 「除乙方不在家外均須事先通知」「應事先通知,帶看時不在此限」：平常也能不通知就進去，等於沒有要求通知。
@@ -1447,7 +1449,9 @@ function checkEntry(sentences: string[], { landlord, tenant }: Parties): RiskFin
       if (/(?:如|若|倘)[^,]{0,12}(?:進屋|入內|進入|進房)[^,]{0,8}(?:應|須|需)(?:賠償|負責)/.test(clause) && !/(?:得|可|有權)/.test(clause)) continue;
       if (!permitted.test(clause) && uninvited.test(`${i > 0 ? clauses[i - 1] : ""},${clause}`) && remedy.test([clause.slice(enter.index), ...clauses.slice(i + 1, i + 3)].join(","))) continue;
       const near = clauses.slice(Math.max(0, i - 1), i + 2);
-      if (restrictedAfter.test(clauses[i + 1] ?? "")) continue;
+      // 「但僅限火災或例行檢查時」：例行檢查也能進來，不算只限緊急。
+      const limit = clauses[i + 1] ?? "";
+      if (restrictedAfter.test(limit) && (isUrgent(limit) || !EMERGENCY.test(limit))) continue;
       if (onlyAfter(clause.slice(0, enter.index)) || (i > 0 && (onlyAfter(near[0]) || OVERSTAY.test(near[0])))) continue;
       if (ONLY_AFTER_LEASE.test(`${clause.slice(enter.index)},${clauses[i + 1] ?? ""}`)) continue;
       if (COMMON_AREA.test(clause.slice((enter.index ?? 0) + enter[0].length))) continue;
