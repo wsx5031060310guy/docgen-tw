@@ -414,14 +414,24 @@ function depositAt(text: string, from: number, to: number, nextLabel: number, fi
   if (kept) return kept;
   if (NOT_THE_DEPOSIT.test(before) || WAIVED.test(before)) return null;
   const slice = s.slice(end, Math.min(next, end + REACH + 20));
-  const shared = slice.match(/(?:由|共)?([\d一二兩三四五六七八九十]{1,3})(?:名|位|人)[^,]{0,12},?每(?:人|位)(?:分別|各)?(?:支付|給付|出|繳|付|交|負擔)([\d一二兩三四五六七八九十]{1,3})個月(?:租金|房租)?/);
+  // 「三位室友平均分擔,每人各出一個月（15000元）」「三位室友各付15000元作為押金」：人數乘上每人那份。
   // 「每人各出一個月租金為上限,實收合計二個月」「…,但免收」：每人那份只是上限或不收，就不相乘。
-  const eachAfter = shared ? slice.slice((shared.index ?? 0) + shared[0].length) : "";
-  if (shared && WAIVED_AFTER.test(eachAfter)) return null;
-  if (shared && !EACH_CEILING.test(eachAfter)) return { months: (find(shared[1])[0]?.value ?? 0) * (find(shared[2])[0]?.value ?? 0) };
-  const sharedBefore = before.match(/([\d一二兩三四五六七八九十]{1,3})(?:名|位|人)[^,]{0,10}?(?:各|分別)(?:支付|給付|出|繳|付|交|負擔)([\d一二兩三四五六七八九十]{1,3})個月(?:租金|房租)?(?:作為?|當作?|充作?)?$/);
-  if (sharedBefore && WAIVED_AFTER.test(slice)) return null;
-  if (sharedBefore && !EACH_CEILING.test(slice)) return { months: (find(sharedBefore[1])[0]?.value ?? 0) * (find(sharedBefore[2])[0]?.value ?? 0) };
+  for (const [text, people, tail] of [
+    [slice, /([\d一二兩三四五六七八九十]{1,3})(?:名|位|人)[^,]{0,12},?每(?:人|位)(?:分別|各)?(?:支付|給付|出|繳|付|交|負擔)/, ""],
+    [before, /([\d一二兩三四五六七八九十]{1,3})(?:名|位|人)[^,]{0,10}?(?:各|分別)(?:支付|給付|出|繳|付|交|負擔)(?=[^,]*$)/, slice],
+  ] as const) {
+    const sharers = text.match(people);
+    if (!sharers) continue;
+    const from = (sharers.index ?? 0) + sharers[0].length;
+    const each = find(text).find((h) => h.start >= from && h.start <= from + 5);
+    const month = each && MONTHS.exec(text.slice(each.end));
+    if (!each || !(month || isMoney(text, each))) continue;
+    const rest = text.slice(each.end + (month?.[0].length ?? 0)).replace(/^(?:租金|房租)?(?:作為?|當作?|充作?)?/, "") + tail;
+    if (WAIVED_AFTER.test(rest)) return null;
+    if (EACH_CEILING.test(rest)) continue;
+    const count = find(sharers[1])[0]?.value ?? 0;
+    return month ? { months: count * (each.value + (month[1] || month[2] ? 0.5 : 0)) } : { amount: count * each.value };
+  }
   if (/^半個月(?:租金|房租)?(?:$|,)/.test(slice)) return { months: 0.5 };
   if (/^(?:[^,]{0,20})(?:係|為|屬)?(?:舊約|前約|前次租約)[^,]{0,12},?已(?:退清|全數退還)/.test(slice)) return null;
   // 分期各筆用月數寫時，照實際繳的各筆相加；「分三個月繳清」沒有各筆月數，不在此列。
@@ -534,7 +544,9 @@ function findMonthlyRent(sentences: string[], find: FindNumbers): number | null 
   let best: number | null = null;
   for (const written of sentences) {
     // 已調租時，舊金額不再是換算押金的分母；新金額常省略「月租」。
-    const s = written.replace(/(?:月租金?|每月房租|房租每月|每月租金)[^押保。;]{0,40}?(?:調[整高漲升]|提高|漲|改|變更)(?:為|成|至|到)/, "月租金");
+    const s = written.replace(/(?:月租金?|每月房租|房租每月|每月租金)[^押保。;]{0,40}?(?:調[整高漲升]|提高|漲|改|變更)(?:為|成|至|到)/, "月租金")
+      // 調降只認已經講定的；「若續約」「第二年起」才降的，現在還是原本的租金。
+      .replace(/(?:月租金?|每月房租|房租每月|每月租金)[^押保。;]{0,40}?(?:調降|降|減|調減)(?:為|成|至|到)/, (cut) => (REVISED_LATER.test(cut) ? cut : "月租金"));
     if (!/租/.test(s)) continue;
     for (const h of find(s)) {
       if (h.value <= (best ?? 0) || !isMoney(s, h)) continue;
@@ -1064,7 +1076,7 @@ function restrictionsOf(landlord: string, tenant: string): Restrictions {
   };
 }
 
-const NO_PUNISH = /(?:不|未|無須|免|禁止)[^,]{0,8}?(?:視|構成|屬|算|終止|解除|解約|收回|漲|加|調|提高|沒收|扣|罰|違約|要求[^,]{0,4}搬|搬離)/;
+const NO_PUNISH = /(?:不|未|無須|免|禁止)[^,]{0,8}?(?:視|構成|屬|算|終止|解除|解約|收回|漲|加|調|提高|沒收|扣|罰|違約|要求[^,]{0,4}搬|搬離)|非(?:屬|為|視|構成|算|可視|得視)/;
 // 分開看後一個後果時，另有條件的（「但乙方欠租時得終止」）不是因為申請、遷入而受罰。
 const OWN_CONDITION = new RegExp(`${BREACH}|(?<![隨即立同])時|者|違反`);
 // 「甲方於乙方欠租時得終止租約」：後果有自己的條件，不是因為申請或遷入
@@ -1435,6 +1447,38 @@ const STILL_ENTRY = /;(?=(?:但|惟|並|且|而)?(?:[甲乙]方|出租[人方]|�
 // 「得隨時進入屋內。每次進屋前均須事先通知乙方。」：下一句明講進屋前怎麼通知，也算同一件事；沒寫到進屋的不接。
 const NEXT_ENTRY = /[。\r\n]\s*(?=(?:(?:但|惟|並|且|而)?(?:[甲乙]方|出租[人方]|房東|屋主)?(?:於|在)?(?:每次|每回|凡)?(?:進(?:屋|入)|入內|入屋|看房前)[^;。\n]{0,24}?(?:通知|告知|知會|同意|許可|約|聯[絡繫]|[說講]|招呼)|每次[^;。\n]{0,16}?(?:先約|先談|同意)))/g;
 
+const LIST_NO = "一二三四五六七八九十";
+const LIST_ITEM = new RegExp(`^\\s*([(（]?)([${LIST_NO}]|\\d{1,2})([)）、.．])\\s*(\\S.*)$`);
+const LIST_HEAD = /禁止事項|(?:不得|不可|禁止|嚴禁)[^,。;\n]{0,4}(?:下列|以下|左列)|(?:下列|以下|左列)[^,。;\n]{0,4}(?:情形|情事|行為|事項)[^。;\n]{0,16}(?:終止|解除|沒收|違約)/;
+
+/** 「禁止事項：／（一）申請租金補貼／（二）遷入戶籍」：標題管到每一項，編號要從一連著數，才不會把下一條也算進去。 */
+function carryHeading(text: string): string {
+  let next = 0;
+  let mark = "";
+  let wrap = (item: string) => item;
+  return text.split("\n").map((line) => {
+    const item = next ? line.match(LIST_ITEM) : null;
+    const no = item ? LIST_NO.indexOf(item[2]) + 1 || Number(item[2]) : 0;
+    if (item && no === next && (next === 1 || mark === item[1] + item[3])) {
+      next += 1;
+      mark = item[1] + item[3];
+      return wrap(item[4]);
+    }
+    if (next && !line.trim()) return line;
+    next = 0;
+    if (!LIST_HEAD.test(line) || !/(?:[:：]|事項|行為|情[形事]|終止|解除|違約|契約|租約|押金)\s*$/.test(line)) return line;
+    next = 1;
+    const byLandlord = /(?:甲方|出租人|房東|屋主)[^,。;\n]{0,6}(?:不得|不可|禁止|嚴禁|有(?:下列|以下|左列))/.test(line);
+    const ends = !/禁止事項|不得|不可|禁止|嚴禁/.test(line);
+    wrap = (said) => {
+      if (byLandlord) return `甲方不得${said}`;
+      if (ends) return `乙方${said.replace(/^(?:乙方|承租人|房客)/, "").replace(/[者時]?[,;。]?$/, "")}者,甲方得終止租約`;
+      return /不得|不可|不能|不准|不許|禁止|嚴禁/.test(said) ? said : `禁止${said}`;
+    };
+    return line;
+  }).join("\n");
+}
+
 /** 快檢：`text` 要先經過 risk-rules-text.ts 的 normalize()。 */
 export function checkLeaseText(raw: string, findRaw: FindNumbers): RiskFinding[] {
   const text = landlordFirst(keepTicked(raw));
@@ -1448,11 +1492,11 @@ export function checkLeaseText(raw: string, findRaw: FindNumbers): RiskFinding[]
   const sale = /買賣(?:契約|合約)/.test(text) || (/買方|賣方|買受人|出賣人/.test(text) && !/(?:房屋|住宅|套房|雅房|公寓|本)租約|月租金|押金/.test(text));
   if (sale && !/承租|出租人|房東|房客|租賃(?:契約|合約)/.test(text)) return [];
   // 貼上的合約常在逗號後換行，那還是同一句。
-  const joined = text.replace(/([,、])\s*[\r\n]+\s*/g, "$1")
+  const joined = carryHeading(text).replace(/([,、])\s*[\r\n]+\s*/g, "$1")
     .replace(/(押金|保證金)[:：][\r\n]+(?=相當於|等於|約定為)/g, "$1")
     // 表格貼上時，標題和數字常分成兩行：「押金：／60000元」「每月租金／15000元」
     .replace(/(押金|保證金|租金)[ \t]*(?:[:：][ \t]*[\r\n]+[ \t]*(?=(?:新[臺台]幣|NT\$|\$)?[ \t]*[\d,一二兩三四五六七八九十百千萬零壹貳參叁肆伍陸柒捌玖拾佰仟]+[ \t]*(?:元|圓|個))|[\r\n]+[ \t]*(?=(?:新[臺台]幣|NT\$|\$)?[ \t]*[\d,一二兩三四五六七八九十百千萬零壹貳參叁肆伍陸柒捌玖拾佰仟]+[ \t]*[元圓]))/g, "$1")
-    .replace(/禁止事項[:：][\r\n]+(?:[(（][一二三四五六七八九十\d]+[)）])?/g, "禁止")
+    .replace(/禁止事項[:：][\r\n]+(?!禁止)(?:[(（][一二三四五六七八九十\d]+[)）])?/g, "禁止")
     .replace(/(?:來巡房|來看房)(?=[^。;\n]{0,16}?(?:不必|不用|無須|先進去|回頭))/g, "進屋看房")
     .replace(/先進去,回頭再跟([^,。;\n]{1,8})說/g, "先進屋,進屋後再告知$1");
   const sentences = joined.split(/[。;!?\r\n]+/);
