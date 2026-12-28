@@ -399,12 +399,15 @@ function depositAt(text: string, from: number, to: number, nextLabel: number, fi
   // 同一筆押金分兩次交付，或月數之外明寫另加現金，須合計。
   const moneyHits = find(slice).filter((h) => isMoney(slice, h));
   const firstMoney = moneyHits[0];
-  const addedMoney = firstMoney && moneyHits.find((h) => h.start > firstMoney.end && /(?:再補|再繳|再付|再交|另加|外加|加上|另付|另繳)(?:現金|新[臺台]幣|NT\$)?$/.test(slice.slice(Math.max(firstMoney.end, h.start - 16), h.start)));
+  // 「先付…,交屋再付…,入住再付…」：每一筆都要加；「再付15000元租金」是租金
+  const added = !firstMoney ? [] : moneyHits.slice(1).filter((h, k) => /(?:再補|再繳|再付|再交|另加|外加|加上|另付|另繳)(?:現金|新[臺台]幣|NT\$)?$/.test(slice.slice(Math.max(moneyHits[k].end, h.start - 16), h.start))
+    && !/^[元圓]?整?(?:作為|當作|為|之|的)?[^,押]{0,4}(?:租金|房租|管理費|水電|清潔費)/.test(slice.slice(h.end, h.end + 16)));
+  const addedMoney = added.at(-1);
   const forbidden = NOT_TO_COLLECT.test(before);
   const monthExtra = firstMoney && /(?:另加|外加|加上)(?:現金|新[臺台]幣|NT\$)?$/.test(slice.slice(Math.max(0, firstMoney.start - 16), firstMoney.start));
   // 免收、不得收、上限、改過金額的，交給下面逐筆判斷。
   const settled = !forbidden && !LABEL_CEILING.test(slice) && !revisedAfterLabel(slice) && !(addedMoney && (WAIVED_AFTER.test(s.slice(end + addedMoney.end, end + addedMoney.end + 40)) || /^[^,]{0,8}(?:為限|以內|之內|上限)/.test(slice.slice(addedMoney.end))));
-  if (settled && firstMoney && addedMoney && !/(?:月租金|每月租金|房租)[^,]{0,10}$/.test(slice.slice(0, firstMoney.start))) return { amount: firstMoney.value + addedMoney.value };
+  if (settled && firstMoney && addedMoney && !/(?:月租金|每月租金|房租)[^,]{0,10}$/.test(slice.slice(0, firstMoney.start))) return { amount: added.reduce((n, h) => n + h.value, firstMoney.value) };
   const parts = slice.match(EACH_TIME);
   const paid = parts && installmentTotal(slice, parts, find);
   if (paid !== null) return paid === "waived" ? null : paid;
@@ -771,7 +774,7 @@ const TOPICS = [/補[貼助]|津貼|租補/, /戶[籍口]|設籍|入籍/, /稅|�
 /** 條件寫在禁止句裡面。「不符合甲方所定條件時」是房東自己設的限制，仍算禁止。 */
 function inlineUnqualified(clause: string): boolean {
   const m = clause.match(NOT_ELIGIBLE);
-  if (m === null || OTHER_QUALIFICATION.test(m[1])) return false;
+  if (m === null || OTHER_QUALIFICATION.test(m[1]) || ANY_CASE.test(clause.slice(0, (m.index ?? 0) + m[0].length))) return false;
   // 「不得於不符合租金補貼資格時遷入戶籍」：條件和禁止的不是同一件事
   const ban = clause.replace(m[0], "");
   const about = TOPICS.filter((t) => t.test(m[0]));
@@ -1108,6 +1111,8 @@ const OPTIONAL_NOTICE = /(?:是否|要不要|得否|有無)(?:需|須|應|要|�
 // 「得視需要事先通知」「可事先通知乙方」：要不要通知由房東決定；「得於通知後進入」「得通知乙方並進入」則是先通知。
 const MAY_NOTIFY = /(?:(?:得|可|可以)?(?:視|依|斟酌)(?:情[況形]|狀況|需要|必要|需求|個案)+(?:得|可|再|而)?|(?<![不應須必需始方經取獲徵])(?:得|可以?)(?:自行|斟酌|考慮|選擇|儘量|盡量)?)(?:於?事先|事前|預先|先|另行)*(?:通知|告知|知會)(?![^,]{0,12}(?:後|並|始|方可|才|再))/g;
 const asksFirst = (clause: string) => NOTICE.test(clause.replace(TOLD_AFTER, "").replace(OPTIONAL_NOTICE, "").replace(MAY_NOTIFY, "").replace(NO_NOTICE, ""));
+// 「乙方應於入住時閱讀火災逃生說明」：是另一項義務，不是緊急狀況；「應於發生火災時通知」仍是
+const OWN_DUTY = /^(?![^,]*(?:發生|遇|如|若|倘|一旦))[^,]*(?:應|須|需|不得|不可)[^,]*[^,時者況形]$/;
 const EMERGENCY = /緊急|火災|火警|失火|漏水|淹水|爆裂|外洩|呼救|受困|昏倒|昏迷|救人|救護|急救|危險|急迫|災害|天災|地震|不可抗力/;
 // 「進屋檢查漏水」「為防止火災」是平常的巡查，不是已經發生的緊急狀況。
 const ROUTINE = /(?:檢查|檢視|查看|察看|查驗|巡視|巡查|確認|了解|瞭解|防止|預防|避免|防範)[^,]{0,12}?(?:漏水|火災|危險|外洩|淹水)(?:[、及或與和等之的]?(?:漏水|火災|危險|外洩|情形|狀況|情況))*/g;
@@ -1287,7 +1292,7 @@ function checkEntry(sentences: string[], { landlord, tenant }: Parties): RiskFin
       if (ONLY_AFTER_LEASE.test(`${clause.slice(enter.index)},${clauses[i + 1] ?? ""}`)) continue;
       if (COMMON_AREA.test(clause.slice((enter.index ?? 0) + enter[0].length))) continue;
       const { urgent, own } = urgentEntry(clause);
-      if (urgent || (i > 0 && isUrgent(near[0]) && WHEN_URGENT.test(near[0]) && !/除/.test(near[0]))) continue;
+      if (urgent || (i > 0 && isUrgent(near[0]) && WHEN_URGENT.test(near[0]) && !/除/.test(near[0]) && !OWN_DUTY.test(near[0]))) continue;
       const calm = near.filter((c) => c === clause || (!isUrgent(c) && !(tenantNeedNot.test(c.replace(awayThenLandlord, "")) || tellsLandlord.test(c)))).join(",");
       // 「得隨時進入屋內且乙方應事先通知甲方外出行程」：同一句裡通知的對象是房東，不是進屋前要通知承租人。
       const said = withoutOtherPurposes(own, i > 0 ? clauses[i - 1] : "");
