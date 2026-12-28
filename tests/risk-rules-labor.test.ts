@@ -493,6 +493,7 @@ describe("勞工付給公司的補償金，不算公司有給補償", () => {
     ["乙方未滿一年離職，應給付甲方合理補償五萬元及違約金三萬元", "red"],
     ["甲方每月另給付補償金三千元。乙方未滿二年離職，應賠償違約金五萬元", "yellow"],
     ["乙方已領取久任補償金。乙方未滿二年離職，應賠償違約金五萬元", "yellow"],
+    ["甲方出資提供專業培訓，乙方培訓後未滿一年離職應返還訓練費。其他約定如下。乙方任職未滿三年離職應賠償甲方三個月薪資，此項約定未提供培訓或補償", "red"],
   ])("%s", (clause, level) => expect(labor(contract(clause)).find((f) => f.id === RESIGNATION)?.level).toBe(level));
 });
 
@@ -514,4 +515,12 @@ describe("禁止公司這樣做的約定，不提醒", () => {
   it.each(["甲方不得", "公司不會", "雇主禁止主管", "甲方不應", "甲方不得以任何理由,", "任何主管均不得"])("%s…", (head) => {
     for (const act of banned) expect([head + act, idsOf(head + act)]).toEqual([head + act, []]);
   });
+});
+
+it("塞滿同一組字也很快答完", () => {
+  for (const words of ["下列不得", "不得有下列行為:1.", "遲到,", "乙方懷孕應", "未滿一年離職應", "放棄勞保"]) {
+    const started = performance.now();
+    labor(`勞動契約書\n${words.repeat(Math.ceil(50_000 / words.length))}`);
+    expect([words, performance.now() - started < 2_000]).toEqual([words, true]);
+  }
 });

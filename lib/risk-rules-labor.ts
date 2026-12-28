@@ -56,7 +56,7 @@ function isExcluded({ text, next }: Sentence, start: number, end: number): boole
 }
 
 // 「甲方不得有下列行為：1.… 2.…」「下列約定無效：(1)…」後面同一層的項目都是被禁止的寫法。
-const LIST_HEAD = /(?:不得|禁止|無效)[^:]*:$|(?:下列|以下)[^:]*(?:不得|禁止|無效)[^:]*:$/;
+const isListHead = (part: string) => part.endsWith(":") && /不得|禁止|無效/.test(part.slice(0, -1).split(":").pop() ?? "");
 const WORKER_LIST = new RegExp(`${WORKER}[^,:]{0,10}(?:不得|禁止)|禁止${WORKER}`);
 const markerOf = (s: string) =>
   s.match(/^(?:(\()?(?:(\d{1,2})|[一二三四五六七八九十]{1,3})[).、])/)?.slice(1).map(Boolean).join() ?? null;
@@ -73,7 +73,7 @@ function splitSentences(text: string): Sentence[] {
     if (banned === "") banned = marker;
     else if (marker !== null && marker !== banned) banned = null;
     if (/^第[^,]{1,5}條/.test(part)) banned = null;
-    if (LIST_HEAD.test(part) && !WORKER_LIST.test(part)) banned = "";
+    if (isListHead(part) && !WORKER_LIST.test(part)) banned = "";
     else if (banned === null) kept.push({ text: part, next: (parts[i + 1] ?? "").replace("\u0001", "") });
   });
   return kept;
@@ -88,8 +88,8 @@ const nearHit = (text: string, start: number, end: number) => {
 const nextClause = (text: string, end: number) => text.slice(end).split(",")[1] ?? "";
 
 type Skip = (text: string, start: number, end: number) => boolean;
-function findHit(sentences: Sentence[], patterns: RegExp[], skip: Skip = () => false): number {
-  return sentences.findIndex((s) => patterns.some((p) => [...s.text.matchAll(p)].some((m) => {
+function findHits(sentences: Sentence[], patterns: RegExp[], skip: Skip = () => false): Sentence[] {
+  return sentences.filter((s) => patterns.some((p) => [...s.text.matchAll(p)].some((m) => {
     const end = m.index + m[0].length;
     return !skip(s.text, m.index, end) && !isExcluded(s, m.index, end);
   })));
@@ -240,17 +240,19 @@ export function checkLaborText(text: string, find: FindNumbers): RiskFinding[] {
   const findings: RiskFinding[] = [];
   const add = (id: string, change?: Partial<Copy>) => findings.push({ id, ...COPY[id], ...change });
 
-  if (findHit(sentences, OVERTIME, (t, start, end) => OVERTIME_UNCLEAR.test(nearHit(t, start, end)) || /補休/.test(nextClause(t, end))) >= 0) add("labor-overtime-waiver");
-  if (findHit(sentences, NO_INSURANCE, (t, _, end) => INSURANCE_ENDS.test(t.slice(0, end))) >= 0) add("labor-no-insurance");
-  const resignation = findHit(sentences, RESIGNATION, (t, start, end) =>
+  if (findHits(sentences, OVERTIME, (t, start, end) => OVERTIME_UNCLEAR.test(nearHit(t, start, end)) || /補休/.test(nextClause(t, end))).length) add("labor-overtime-waiver");
+  if (findHits(sentences, NO_INSURANCE, (t, _, end) => INSURANCE_ENDS.test(t.slice(0, end))).length) add("labor-no-insurance");
+  const penalties = findHits(sentences, RESIGNATION, (t, start, end) =>
     OTHER_BREACH.test(nearHit(t, start, end)) || PAID_BY_EMPLOYER.test(t.slice(0, start + 2)) || PAID_TO_WORKER.test(t.slice(end)));
-  if (resignation >= 0) {
-    // 培訓或補償常寫在前後一句，或另一條講服務年限的地方。
-    const related = sentences.filter((s, i) => Math.abs(i - resignation) <= 1 || /服務年限/.test(s.text));
-    const trained = related.some((s) => TRAINING.test(s.text.replace(NO_TRAINING, "")));
+  if (penalties.length) {
+    // 培訓或補償常寫在前後一句，或另一條講服務年限的地方。每一項賠償都有才降成黃燈。
+    const trained = penalties.every((penalty) => {
+      const at = sentences.indexOf(penalty);
+      return sentences.some((s, i) => (Math.abs(i - at) <= 1 || /服務年限/.test(s.text)) && TRAINING.test(s.text.replace(NO_TRAINING, "")));
+    });
     add("labor-resignation-penalty", trained ? TRAINED : undefined);
   }
   if (sentences.some((s, i) => deductsFixedAmount(s, sentences[i - 1]?.text ?? "", find))) add("labor-late-deduction");
-  if (findHit(sentences, PREGNANCY) >= 0) add("labor-pregnancy-marriage");
+  if (findHits(sentences, PREGNANCY).length) add("labor-pregnancy-marriage");
   return findings;
 }
