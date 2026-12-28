@@ -4,6 +4,7 @@
 
 import type { RiskFinding } from "./risk-rules";
 import { suggestTemplate } from "./template-suggest";
+import { joinWrapped } from "./wrapped-lines";
 
 type FindNumbers = (s: string) => { value: number; start: number; end: number }[];
 
@@ -142,7 +143,7 @@ function findHits(sentences: Sentence[], patterns: RegExp[], skip: Skip = () => 
 
 // ----- 放棄加班費 -----
 const OVERTIME_PAY = "(?:加班(?:費|工資|薪資|報酬)|延長(?:工時|工作時間)[之的]?(?:工資|薪資))";
-const NOT_WAIVED = `(?<!(?:${BANNED}|${NO_NEED}|不|不同意|不願意?|未|沒有?|非|不視為|不代表|${REFUSE})(?:預先|事先|同意|自願|因此)?)`;
+const NOT_WAIVED = `(?<!(?:${BANNED}|${NO_NEED}|不|不曾|不同意|不願意?|未|無|沒有?|非|不視為|不代表|${REFUSE})(?:預先|事先|同意|自願|因此)?)`;
 // 「加班費由乙方自願放棄」「勞保乙方同意放棄」：名稱寫在前面；「加班費禁止放棄」不算，「不得拒絕放棄」還是要放棄
 const THEN_WAIVED = `(?:(?!禁止|嚴禁|切勿|請勿|免|拒絕|非)[^,不未無]){0,8}(?:(?:${BANNED}|無權)拒絕)?(?:放棄|拋棄)`;
 const OVERTIME = [
@@ -151,7 +152,7 @@ const OVERTIME = [
     // 「加班一律不另計薪」「加班均為無償」；後面接的若是交通費、津貼，講的就不是加班費。
     `(?:加班|延長工時)[^,休餐費津獎補依]{0,8}(?:費|工資)?[^,休餐費津獎補依]{0,4}(?:(?<!${BANNED})(?:不|無)(?:另行?|再|予|另外|額外)?(?:計薪|支薪|給薪|付薪|計酬|計費|計算|給付|支付|發給|發放|加給|給錢)(?!(?!加班)[^,]{0,6}[費津獎補])|無償|無薪)|` +
     `(?<!(?:${BANNED}|${NO_NEED}|${REFUSE})(?:要求|強迫|安排|使|令|從事|為|有)?(?:${WORKER})?)(?:無償|免費|無薪)加班|` +
-    `(?<!${BANNED}|如|若|毫|非|不是|並無)(?:[無毋](?!(?:須|需要?|庸|待)[^,]{0,4}(?:申請|請求|主張|提出|登記|填|簽|報|放棄|拋棄))|沒有|${NO_NEED}(?:另外?|再)?(?:行|予)?(?:發給?|給付?|付|支付|支給)|不(?:另外?|再|予|會(?:另外?|再)?)?(?:行|予)?(?:發給?|給付?|付|支付|支給|提供|支領|請領|領取?|請求|申請)|(?<!${EMPLOYER}[^,乙勞員受]{0,4})不[得可能應](?!被|遭|受)[^,重溢虛]{0,6}(?:請求|要求|主張|請領|領取|申請)(?!${WORKER}))[^,補休重溢虛]{0,6}${OVERTIME_PAY}(?!以外|之外|問題|爭議)`, "g",
+    `(?<!${BANNED}|如|若|毫|非|不是|並無)(?:[無毋](?!(?:須|需要?|庸|待)[^,]{0,4}(?:申請|請求|主張|提出|登記|填|簽|報|放棄|拋棄))|沒有|${NO_NEED}(?:另外?|再)?(?:行|予)?(?:發給?|給付?|付|支付|支給)|不(?:另外?|再|予|會(?:另外?|再)?)?(?:行|予)?(?:發給?|給付?|付|支付|支給|提供|支領|請領|領取?|請求|申請)|(?<!${EMPLOYER}[^,乙勞員受]{0,4})不[得可能應](?!被|遭|受)[^,重溢虛]{0,6}(?:請求|要求|主張|請領|領取|申請)(?!${WORKER}))(?:(?!放棄|拋棄)[^,補休重溢虛]){0,6}${OVERTIME_PAY}(?!以外|之外|問題|爭議)`, "g",
   ),
 ];
 // 「不給加班費及補休」「不得申請補休」是連補休也沒有，不能當成改用補休。
@@ -159,7 +160,7 @@ const LEAVE_JOINED = /補休[及與和或、]|[及與和或、]補休/g;
 const LEAVE_DENIED = /(?:不|無|沒有|放棄|拋棄|禁止)(?:(?!加班|改|以|而|但|僅|只|拒絕|強制|強迫)[^,]){0,8}補休|(?:不[得可能應]|無權)(?:要求|請求|主張)[^,]{0,6}補休/g;
 const withoutDeniedLeave = (s: Sentence): Sentence => ({ ...s, text: s.text.replace(LEAVE_JOINED, "").replace(LEAVE_DENIED, "") });
 // 未經同意的加班、選擇補休、沒加班或薪資已含加班費，要看個案，不判斷。
-const OVERTIME_UNCLEAR = /補休|(?:加班|延長|超時)[^,]{0,8}(?:未滿|不滿|未達|不足)|(?:未滿|不滿|未達|不足)[^,]{0,6}(?:小時|分鐘?|時數)|擅自|私自|自行(?:加班|延長|留)|非經|未[^,]{0,10}(?:同意|核准|申請|許可|批准|指派)|(?:無|未|沒有?)加班(?!費|工資|薪資|報酬)|(?<!(?:不|未|沒有?|無)[已內包]?)[已內包]含[^,]{0,6}(?:加班|延長)/;
+const OVERTIME_UNCLEAR = /補休|(?:加班|延長|超時)[^,]{0,8}(?:未滿|不滿|未達|不足)|(?:未滿|不滿|未達|不足)[^,]{0,6}(?:小時|分鐘?|時數)|擅自|私自|自行(?:加班|延長|留)|非經|未[^,]{0,10}(?:同意|核准|申請|許可|批准|指派)|(?:無[須需庸]?|未|沒有?|不(?:需要?|用|必|須|會|得|再)?)加班(?!費|工資|薪資|報酬)(?![^,]*,[^,]*加班(?!費|工資|薪資|報酬))|(?<!(?:不|未|沒有?|無)[已內包]?)[已內包]含[^,]{0,6}(?:加班|延長)/;
 
 // ----- 不投保勞保 -----
 const INSURANCE = "(?:勞工保險|勞保|勞、?健保|就業保險)";
@@ -316,7 +317,7 @@ export const laborFindingEnglish: Record<string, { title: string; detail: string
 
 export function checkLaborText(text: string, find: FindNumbers): RiskFinding[] {
   if (!isEmployment(text)) return [];
-  const sentences = splitSentences(NOT_EXCEPTIONS.reduce((t, [pattern, kept]) => t.replace(pattern, kept), text));
+  const sentences = splitSentences(NOT_EXCEPTIONS.reduce((t, [pattern, kept]) => t.replace(pattern, kept), joinWrapped(text)));
   const findings: RiskFinding[] = [];
   const add = (id: string, change?: Partial<Copy>) => findings.push({ id, ...COPY[id], ...change });
 
