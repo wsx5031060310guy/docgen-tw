@@ -277,7 +277,7 @@ function keptDeposit(text: string, find: FindNumbers): StatedDeposit | null {
   const left = hits.find((h) => LEFT.test(text.slice(0, h.start)));
   if (left) {
     const rest = text.slice(left.end).split(",")[0];
-    return NOT_KEPT.test(rest) || (/退|還/.test(rest) && !LEASE_END.test(rest)) ? null : measure(left);
+    return NOT_KEPT.test(rest.replace(/不(?:得|可|能)?[^,]{0,6}?(?:抵充?|沒收)/g, "")) || (/退|還/.test(rest) && !LEASE_END.test(rest)) ? null : measure(left);
   }
   const was = measure(hits[0]);
   if (!was) return null;
@@ -293,6 +293,9 @@ function keptDeposit(text: string, find: FindNumbers): StatedDeposit | null {
     const part = measure(h);
     if (was.months && part?.months) returned += part.months;
     else if (was.amount && part?.amount) returned += part.amount;
+    // 「原收四個月,已退回15000元」：單位不同，交給外面用月租換算再相減。
+    else if (was.months && part?.amount) return { months: was.months, amount: -part.amount, additive: true };
+    else if (was.amount && part?.months) return { months: -part.months, amount: was.amount, additive: true };
     else return null;
   }
   if (!returned) return null;
@@ -690,8 +693,10 @@ function checkDeposit(written: string[], subject: Subject, find: FindNumbers): R
       }
       if (d && !added && !main) main = m[0];
       if (d?.additive) additive = true;
-      months = Math.max(months, d?.months ?? 0);
-      amount = Math.max(amount, d?.amount ?? 0);
+      if (!d) return;
+      // 負的是已退回、單位不同的那一部分，留著等換算後相減。
+      months = (d.months ?? 0) < 0 ? d.months! : Math.max(months, d.months ?? 0);
+      amount = (d.amount ?? 0) < 0 ? d.amount! : Math.max(amount, d.amount ?? 0);
     });
     pledgesBefore(s.length);
   }
@@ -703,7 +708,7 @@ function checkDeposit(written: string[], subject: Subject, find: FindNumbers): R
   // 「押金 30000 元,另收履約保證金三個月租金」：知道月租就換算後加總，不知道才只報寫明的月數。
   if (amount + extraAmount === 0 || (byMonths && !extras.length && !additive)) return byMonths;
   const rent = rentOf();
-  if (rent === null) return byMonths;
+  if (rent === null) return amount < 0 ? null : byMonths;
   // 一筆寫幾個月、另收的寫金額：換成同一種再加
   const total = (additive ? months + amount / rent : Math.max(months, amount / rent)) + extras.reduce((n, e) => n + Math.max(e.months, e.amount / rent), 0);
   return depositFinding(subject, total, months + extraMonths > 0 && extras.length > 0 ? undefined : { deposit: amount + extraAmount + (additive ? months * rent : 0), rent });
@@ -1011,6 +1016,9 @@ function isBan(s: string, m: RegExpMatchArray, landlordOnly: RegExp, tenant: Reg
   // 「不得持偽造收據報稅」「不得重複申請」只禁止造假；「不得因承租人申請補貼而調漲租金」是保護承租人。
   // 「不得以本租約為由申請租金補貼」後面沒有接漲租、終止，禁止的就是申請本身。
   if (ABUSE_ONLY.test(m[0]) || inlineUnqualified(before + m[0]) || (/^(?:不得|不可|不能|不准)(?:因|藉|以)|^(?:同意|承諾|保證|切結|約定|答應)[^,]{0,8}不(?:因|藉|以)/.test(m[0]) && RETALIATE.test(after))) return false;
+  // 「第三人不得遷入戶籍」「不得將租金補貼申請撤回」：管的是別人，或不准的是撤回。
+  if (/(?:第三人|第三者|他人|別人|親友|訪客|非承租人)(?:均|皆|亦|一律)?$/.test(before) && !/乙方|(?<!非)承租[人方]|房客|租客/.test(before)) return false;
+  if (/^[之的]?(?:申請|案件?)?(?:撤回|撤銷|取消)/.test(after)) return false;
   // 「不得將未實際居住者之戶籍遷入」「不得以他人名義申請」限制的是別人，不是承租人自己。
   if (THIRD_PARTY.test(m[0].replace(/非(?:承租人|承租方|乙方|房客|本人)/g, "他人")) && !/(?:自己|本人|承租人|承租方|乙方|房客)[^,]{0,3}(?:或|及|與|和|、)/.test(m[0])) return false;
   // 「不得以甲方名義申請」：不准的是冒房東的名；「不得將戶籍遷入後拒絕遷出」：遷入本身可以
@@ -1326,7 +1334,9 @@ function withoutOutsiders(tenant: string): (clause: string) => string {
   const talked = new RegExp(`(?<!(?:${tenant}))[跟向和與]${several}(?:事先|事前|先)?(?:通知|告知|知會|預約|約定?(?:好)?時間|[說講約]好|談妥)${alsoTenant}`, "g");
   const agreed = new RegExp(`(?<!(?:${tenant})[及與和或、][^,]{0,6})${OUTSIDER}[之的]?(?:事先|事前|書面)*(?:同意|許可|允許|准許|答應)後?`, "g");
   const eitherOne = new RegExp(`(?<!(?:[無毋]須|[無毋]需|不須|不需要?|不必|不用|免|未)[^,]{0,6})(?:通知|告知|知會)${several}(?=或[^,]{0,6}?(?:${tenant}))`, "g");
-  return (clause) => clause.replace(eitherOne, "").replace(told, "").replace(talked, "").replace(agreed, "");
+  // 「通知乙方或管理員即可」：只跟管理員說也行，等於不必通知承租人。
+  const orOthers = new RegExp(`(?:通知|告知|知會)(?:${tenant})或[^,]{0,4}?(?:管理[員室處]|管委會|管理委員會|物業|警衛|保全|鄰居|仲介|房仲)`, "g");
+  return (clause) => clause.replace(eitherOne, "").replace(orOthers, "").replace(told, "").replace(talked, "").replace(agreed, "");
 }
 
 function checkEntry(sentences: string[], { landlord, tenant }: Parties): RiskFinding | null {
