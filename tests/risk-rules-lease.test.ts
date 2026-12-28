@@ -3003,3 +3003,34 @@ it("別的費用退款不減押金；押金改價後以新的為準", () => {
   }
   expect(wrong).toEqual([]);
 });
+
+it("押金全數退還就歸零；前一份租約的押金不算進這一份", () => {
+  const wrong: string[] = [];
+  const expectAnswer = (text: string, expected: Answer) => { if (answer(`${text}。`) !== expected) wrong.push(text); };
+  for (const back of ["已全數退還", "業經全數退還", "已全額返還", "已全部退還乙方", "已如數退還", "已退清", "全數已退還", "已退還全部"]) {
+    for (const text of [`押金三個月。押金${back}`, `押金三個月，押金${back}`, `押金二個月，另收履約保證金一個月。履約保證金${back}`]) expectAnswer(text, "-");
+  }
+  for (const text of ["押金於租約終止後全數退還", "押金若已全數退還，甲方應出具收據", "押金尚未全數退還", "前次租約押金已全數退還", "前任房客押金已全數退還", "管理費已全數退還"]) expectAnswer(`押金三個月。${text}`, 3);
+  for (const old of ["前次租約", "前一份租約", "舊租約", "上一份契約", "前約", "上期租約", "先前之租約", "舊約"]) {
+    for (const text of [`本約押二付一。${old}採押三付一，該租約已終止`, `本約押金二個月。${old}押金為三個月，業已終止`, `${old}押金三個月，本約押金二個月`, `${old}採押三付一，本約採押二付一`]) expectAnswer(text, "-");
+    for (const text of [`${old}押金二個月，本約押金三個月`, `${old}採押二付一，本約採押三付一`, `${old}押金三個月轉作本約押金`, `沿用${old}押金三個月`]) expectAnswer(text, 3);
+  }
+  expect(wrong).toEqual([]);
+});
+
+it("「不得因甲而乙」禁止的是乙；「甲方不得…，但得加收租金」後半照樣提醒", () => {
+  const wrong: string[] = [];
+  const expectAnswer = (text: string, expected: Answer) => { if (answer(`${text}。`) !== expected) wrong.push(text); };
+  for (const [act, id] of [["申請租金補貼", SUBSIDY], ["遷入戶籍", HOUSEHOLD], ["申報租金支出", TAX]] as [string, Answer][]) {
+    for (const what of ["停止繳付租金", "拒付租金", "遲延繳租", "要求減租", "拒絕遷出", "要求甲方配合", "主張抵銷租金", "擅自扣減租金", "不繳管理費"]) {
+      expectAnswer(`乙方不得因${act}而${what}`, "-");
+      expectAnswer(`乙方不得以${act}為由${what}`, "-");
+    }
+    for (const text of [`乙方不得因個人因素${act}`, `乙方不得因任何理由${act}`, `乙方不得以任何方式${act}`, `乙方不得因節省支出而${act}`, `乙方不得藉故${act}`, `乙方若${act}，甲方不得拒絕，亦不得終止租約，但得加收1000元租金`]) expectAnswer(text, id);
+    for (const landlord of ["甲方不得拒絕續約", "甲方應予配合", "甲方不得終止租約", "甲方不得異議", "甲方應提供文件", "甲方不得拒絕"]) {
+      for (const but of ["但得加收1000元租金", "惟租金每月調漲一千元", "但乙方應賠償甲方稅金", "但甲方得沒收押金"]) expectAnswer(`乙方若${act}，${landlord}，${but}`, id);
+      for (const but of ["但不得調漲租金", "但乙方應自行準備文件", "惟乙方欠租時甲方得終止租約", "但費用由乙方負擔", "但應於一週前通知"]) expectAnswer(`乙方若${act}，${landlord}，${but}`, "-");
+    }
+  }
+  expect(wrong).toEqual([]);
+});
