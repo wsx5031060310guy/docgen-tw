@@ -867,3 +867,18 @@ it("每一種否定詞在每條規則都認得", () => {
   }
   expect(wrong).toEqual([]);
 });
+
+it("「不得被要求」是保護勞工；「並非無效」是說條款有效", () => {
+  const violations = [["乙方自願放棄加班費", OVERTIME], ["加班不給加班費", OVERTIME], ["甲方不投保勞保", INSURANCE], ["乙方未滿一年離職須賠償甲方五萬元", RESIGNATION], ["遲到一次扣500元", LATE], ["乙方懷孕應離職", PREGNANCY]];
+  const valid = ["此條款並非無效", "該約定仍為有效", "並非違法", "該約定並非不生效力", "不得視為無效", "此約定不因此無效", "並無違法", "此條款未違法"];
+  const invalid = ["此條款無效", "該約定無效", "該約定違法", "該約定不生效力", "乙方不受此約定拘束", "視為未約定"];
+  const passive = ["不得被要求", "不應被要求", "不得被強迫", "無須被迫", "不受強迫", "不得遭要求", "不會被要求"];
+  const wrong: string[] = [];
+  const expectIds = (clause: string, ids: string[]) => { if (idsOf(clause).join() !== ids.join()) wrong.push(clause); };
+  for (const [clause, id] of violations) {
+    for (const more of valid) expectIds(`${clause}，${more}`, [id]);
+    for (const more of invalid) expectIds(`${clause}，${more}`, []);
+  }
+  for (const no of passive) for (const act of ["放棄加班費", "放棄勞保", "懷孕即離職", "無償加班", "自行投保勞保"]) expectIds(`乙方${no}${act}`, []);
+  expect(wrong).toEqual([]);
+});
