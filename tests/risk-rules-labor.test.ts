@@ -601,3 +601,23 @@ it("塞滿同一組字也很快答完", () => {
     expect([words, performance.now() - started < 2_000]).toEqual([words, true]);
   }
 });
+
+it("換成同義詞，結果不變", () => {
+  const sentences: [string, string | null][] = [
+    ["乙方同意放棄加班費", OVERTIME], ["乙方不得向甲方請求加班費", OVERTIME], ["加班不給加班費", OVERTIME], ["乙方應無償加班", OVERTIME],
+    ["試用期間甲方不為乙方投保勞保", INSURANCE], ["勞保由乙方自行投保", INSURANCE], ["乙方提前離職，應賠償甲方三個月薪資", RESIGNATION], ["乙方未滿一年離職，應給付甲方五萬元", RESIGNATION],
+    ["乙方遲到一次扣薪五百元", LATE], ["乙方懷孕應離職", PREGNANCY], ["乙方結婚時，甲方得解僱", PREGNANCY],
+    ["甲方不得要求乙方放棄加班費", null], ["甲方不得因乙方懷孕而解僱", null], ["乙方不同意懷孕即離職", null], ["乙方離職後，甲方不再為其投保勞保", null], ["未經主管核准者，不給加班費", null],
+    ["加班未滿三十分鐘者，不給加班費", null], ["乙方無須自行投保勞保", null], ["甲方提前終止契約，應賠償乙方三萬元", null], ["甲方不得有下列行為：\n1. 要求乙方放棄加班費\n2. 不投保勞保", null],
+  ];
+  const synonyms = [
+    ["乙方", "勞工", "員工", "受僱人"], ["甲方", "雇主", "公司"], ["不得", "不可", "不能", "不應"], ["放棄", "拋棄"], ["加班費", "加班工資", "延長工時工資"], ["不給", "不付", "不發"],
+    ["投保", "加保", "納保"], ["勞保", "勞工保險", "勞健保"], ["離職", "辭職"], ["提前", "提早", "中途"], ["者，", "時，", "的話，"], ["無須", "無需", "毋須", "不必", "不用"],
+    ["未滿", "不滿", "未達", "不足"], ["薪資", "薪水", "工資"], ["無償", "免費", "無薪"], ["自行", "自己", "自費"], ["解僱", "解雇", "資遣", "辭退"], ["扣薪", "扣款", "罰款"],
+  ];
+  const wrong = sentences.flatMap(([sentence, id]) => synonyms.flatMap((words) => {
+    const used = words.find((word) => sentence.includes(word));
+    return (used ? words : words.slice(0, 1)).map((word) => (used ? sentence.replaceAll(used, word) : sentence)).filter((text) => idsOf(text).join() !== (id ?? ""));
+  }));
+  expect([...new Set(wrong)]).toEqual([]);
+});
