@@ -94,7 +94,8 @@ type Skip = (text: string, start: number, end: number) => boolean;
 function findHits(sentences: Sentence[], patterns: RegExp[], skip: Skip = () => false): Sentence[] {
   return sentences.filter((s) => patterns.some((p) => [...s.text.matchAll(p)].some((m) => {
     const end = m.index + m[0].length;
-    return !skip(s.text, m.index, end) && !isExcluded(s, m.index, end);
+    const from = Math.max(0, m.index - LOOK_AROUND);
+    return !skip(s.text.slice(from, end + LOOK_AROUND), m.index - from, end - from) && !isExcluded(s, m.index, end);
   })));
 }
 
@@ -172,12 +173,14 @@ const fairRate = (before: string) => /每一?分鐘[^,]{0,8}$/.test(before) ? 5 
 function deductsFixedAmount(s: Sentence, previous: string, find: FindNumbers): boolean {
   return [...s.text.matchAll(LATE)].some((m) => {
     const end = m.index + m[0].length;
-    if (isExcluded(s, m.index, end) || LATE_UNCLEAR.test(nearHit(s.text, m.index, end)) || /[自從由於以][^,]{0,6}(?:全勤|獎金|津貼)/.test(nextClause(s.text, end))) return false;
+    const from = Math.max(0, m.index - LOOK_AROUND);
+    const near = s.text.slice(from, end + LOOK_AROUND);
+    if (isExcluded(s, m.index, end) || LATE_UNCLEAR.test(nearHit(near, m.index - from, end - from)) || /[自從由於以][^,]{0,6}(?:全勤|獎金|津貼)/.test(nextClause(near, end - from))) return false;
     const after = s.text.slice(end, end + 24);
     // 上一句在講全勤獎金，這句又沒說扣的是薪水，可能只是扣獎金。
     if (/全勤/.test(previous) && !/薪|工資/.test(after)) return false;
     return new RegExp(`^[^,]{0,4}${COUNT}[天日]之?[^,]{0,2}(?:薪|工資)`).test(after) ||
-      find(after).some((n) => n.value > fairRate(s.text.slice(0, end) + after.slice(0, n.start)) && /^(?:元|圓|塊)/.test(after.slice(n.end)) && /^[^,]{0,10}$|^[^,]{0,4},每次[^,]{0,6}$/.test(after.slice(0, n.start)));
+      find(after).some((n) => n.value > fairRate(s.text.slice(from, end) + after.slice(0, n.start)) && /^(?:元|圓|塊)/.test(after.slice(n.end)) && /^[^,]{0,10}$|^[^,]{0,4},每次[^,]{0,6}$/.test(after.slice(0, n.start)));
   });
 }
 
