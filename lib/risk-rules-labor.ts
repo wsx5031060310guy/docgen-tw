@@ -108,7 +108,14 @@ const nearHit = (text: string, start: number, end: number) => {
   const [previous = "", own] = ["", ...text.slice(0, start).split(",")].slice(-2);
   return (CONDITION.test(previous) ? `${previous},` : "") + own + text.slice(start, end) + text.slice(end).split(",")[0];
 };
+// 「如發現甲方不投保勞保,可向主管機關檢舉」「公司不給加班費,應補發差額」：講的是違規之後怎麼救濟。「不得申訴」「自行負責」不算。
+const REMEDY = new RegExp(
+  `(?<!(?:${BANNED}|無權|放棄|拋棄|不)[^,]{0,8})(?:檢舉|舉發|申訴|申請調解|主管機關|勞工局|勞保局|罰鍰|裁罰|求償|賠償(?:${WORKER}|其)|補(?:繳|給|發|付|足)[^,獎]{0,6}(?:加班費|差額|保險費|保費|工資|薪|$)|` +
+  `(?:${EMPLOYER}|應|須)[^,乙勞員受]{0,4}負[^,]{0,8}責任?|${WORKER}[^,不]{0,4}(?:得|可|有權)(?:不經預告)?[^,不]{0,8}(?:終止|請求(?!補休)))`,
+);
 const nextClause = (text: string, end: number) => text.slice(end).split(",")[1] ?? "";
+
+const remedied = (text: string, start: number, end: number) => REMEDY.test(`${nearHit(text, start, end)},${nextClause(text, end)}`);
 
 type Skip = (text: string, start: number, end: number) => boolean;
 function findHits(sentences: Sentence[], patterns: RegExp[], skip: Skip = () => false): Sentence[] {
@@ -283,8 +290,8 @@ export function checkLaborText(text: string, find: FindNumbers): RiskFinding[] {
   const findings: RiskFinding[] = [];
   const add = (id: string, change?: Partial<Copy>) => findings.push({ id, ...COPY[id], ...change });
 
-  if (findHits(sentences.map(withoutDeniedLeave), OVERTIME, (t, start, end) => OVERTIME_UNCLEAR.test(nearHit(t, start, end)) || /補休/.test(nextClause(t, end))).length) add("labor-overtime-waiver");
-  if (findHits(sentences, NO_INSURANCE, (t, _, end) => INSURANCE_ENDS.test(t.slice(0, end))).length) add("labor-no-insurance");
+  if (findHits(sentences.map(withoutDeniedLeave), OVERTIME, (t, start, end) => OVERTIME_UNCLEAR.test(nearHit(t, start, end)) || /補休/.test(nextClause(t, end)) || remedied(t, start, end)).length) add("labor-overtime-waiver");
+  if (findHits(sentences, NO_INSURANCE, (t, start, end) => INSURANCE_ENDS.test(t.slice(0, end)) || remedied(t, start, end)).length) add("labor-no-insurance");
   const penalties = findHits(sentences, RESIGNATION, (t, start, end) =>
     OTHER_BREACH.test(nearHit(t, start, end)) || PAID_BY_EMPLOYER.test(t.slice(0, start + 2)) || PAID_TO_WORKER.test(t.slice(end)));
   if (penalties.length) {
@@ -296,6 +303,6 @@ export function checkLaborText(text: string, find: FindNumbers): RiskFinding[] {
     add("labor-resignation-penalty", trained ? TRAINED : undefined);
   }
   if (sentences.some((s, i) => deductsFixedAmount(s, sentences[i - 1]?.text ?? "", find))) add("labor-late-deduction");
-  if (findHits(sentences, PREGNANCY).length) add("labor-pregnancy-marriage");
+  if (findHits(sentences, PREGNANCY, (t, start, end) => /檢舉|舉發|申訴/.test(nextClause(t, end)) && remedied(t, start, end)).length) add("labor-pregnancy-marriage");
   return findings;
 }

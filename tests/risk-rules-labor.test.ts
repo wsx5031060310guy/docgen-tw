@@ -882,3 +882,17 @@ it("「不得被要求」是保護勞工；「並非無效」是說條款有效"
   for (const no of passive) for (const act of ["放棄加班費", "放棄勞保", "懷孕即離職", "無償加班", "自行投保勞保"]) expectIds(`乙方${no}${act}`, []);
   expect(wrong).toEqual([]);
 });
+
+it("寫的是違規之後怎麼救濟，不算叫勞工放棄；連救濟都不准的照樣提醒", () => {
+  const when = ["如發現", "乙方如發現", "若查獲", "倘", "乙方發現", "一旦", "經查", "", "遇"];
+  const remedies = ["可向主管機關檢舉", "乙方得向勞工局申訴", "甲方應負賠償責任", "應賠償乙方損失", "乙方得不經預告終止契約", "甲方應受罰鍰", "應補發加班費差額", "應補繳保險費", "乙方得請求損害賠償"];
+  const noRemedy = ["乙方不得申訴", "乙方不得檢舉", "乙方放棄申訴", "乙方無權請求賠償", "由乙方自行負責", "乙方不得異議", "乙方不得請求賠償", "乙方不得向主管機關檢舉", "乙方同意不提出申訴", "乙方自負責任", "年終補發獎金", "乙方不得終止契約"];
+  const wrong: string[] = [];
+  const expectIds = (clause: string, ids: string[]) => { if (idsOf(clause).join() !== ids.join()) wrong.push(clause); };
+  for (const [breach, id] of [["甲方不投保勞保", INSURANCE], ["公司不給加班費", OVERTIME]]) {
+    for (const lead of when) for (const remedy of remedies) expectIds(`${lead}${breach}，${remedy}`, []);
+    for (const more of noRemedy) expectIds(`${breach}，${more}`, [id]);
+  }
+  for (const [clause, ids] of [["遲到一次扣500元，乙方得申訴", [LATE]], ["乙方未滿一年離職須賠償甲方五萬元，乙方得申訴", [RESIGNATION]], ["乙方懷孕應離職，甲方應補給一個月薪資", [PREGNANCY]], ["公司如因乙方懷孕要求離職，乙方得檢舉", []], ["如甲方營運困難，加班不給加班費", [OVERTIME]], ["如乙方為兼職，甲方不投保勞保", [INSURANCE]]] as [string, string[]][]) expectIds(clause, ids);
+  expect(wrong).toEqual([]);
+});
