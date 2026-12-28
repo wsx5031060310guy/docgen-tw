@@ -1127,3 +1127,20 @@ it("加班費禁止放棄、公司提前終止由公司賠、兩個否定抵銷�
   ];
   expect(cases.filter(([expected, clause]) => idsOf(clause).join() !== expected.join())).toEqual([]);
 });
+
+it("「是否無效由法院認定」沒有說它無效，照樣提醒；明白寫無效的才不提醒", () => {
+  const wrong: string[] = [];
+  const clauses: [string, string][] = [
+    ["乙方同意放棄加班費", OVERTIME], ["乙方自願放棄勞保", INSURANCE], ["乙方未滿一年離職應賠償甲方三個月薪資", RESIGNATION],
+    ["乙方遲到一次扣薪五百元", LATE], ["乙方懷孕應自動離職", PREGNANCY],
+  ];
+  for (const [clause, id] of clauses) for (const join of ["，", "。"]) {
+    for (const doubt of ["是否無效由法院認定", "有無違法另行認定", "縱使無效，雙方仍願遵守", "如經認定無效，另行協議", "若被認定違法，改依其他約定", "可能無效，乙方已知悉", "是否違法，由主管機關認定"]) {
+      if (idsOf(`${clause}${join}該條款${doubt}。`).join() !== id) wrong.push(`${clause}${join}該條款${doubt}`);
+    }
+    for (const invalid of ["無效", "依法無效", "均屬無效", "應為無效", "違法，不生效力", "不具效力"]) {
+      if (idsOf(`${clause}${join}該約定${invalid}。`).length) wrong.push(`${clause}${join}該約定${invalid}`);
+    }
+  }
+  expect(wrong).toEqual([]);
+});
