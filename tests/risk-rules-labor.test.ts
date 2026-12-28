@@ -910,3 +910,20 @@ it("後面接的是不相干的權利或義務，照樣提醒；自願放棄再�
   for (const forced of ["如甲方要求", "若公司強迫", "倘雇主迫使", "一旦公司要求", "甲方強迫"]) for (const right of ["加班費", "勞保"]) for (const more of ["乙方得向主管機關檢舉", "甲方應負法律責任", "乙方得終止契約"]) expectIds(`${forced}乙方放棄${right}，${more}`, []);
   expect(wrong).toEqual([]);
 });
+
+it("「不得拒絕放棄」是逼勞工接受；全勤獎金後面寫明罰款、另外繳錢的照樣提醒", () => {
+  const wrong: string[] = [];
+  const expectIds = (clause: string, ids: string[]) => { if (idsOf(clause).join() !== ids.join()) wrong.push(clause); };
+  for (const no of ["不得", "不可", "不能", "不應", "無權", "不准", "禁止", "不得以任何理由"]) {
+    for (const [act, id] of [["放棄加班費", OVERTIME], ["放棄勞保", INSURANCE], ["無償加班", OVERTIME], ["懷孕即離職之約定", PREGNANCY]]) expectIds(`乙方${no}拒絕${act}`, [id]);
+  }
+  for (const clause of ["乙方得拒絕放棄加班費", "乙方拒絕放棄加班費", "乙方有權拒絕放棄勞保", "乙方得拒絕無償加班", "甲方不得因乙方拒絕放棄加班費而解僱", "乙方拒絕放棄加班費者，甲方不得為不利處分"]) expectIds(clause, []);
+  for (const bonus of ["全勤者另發獎金1000元", "全勤獎金每月2000元", "每月全勤另給1000元"]) {
+    for (const fine of ["乙方遲到一次罰款500元，由乙方另行繳交", "乙方遲到一次罰款500元", "遲到一次罰500元", "遲到一次樂捐200元", "遲到一次扣薪500元", "遲到一次扣500元，由乙方以現金繳納", "遲到每次罰金300元"]) expectIds(`${bonus}。${fine}`, [LATE]);
+    for (const less of ["遲到一次扣500元", "遲到一次扣全勤獎金500元", "遲到一次罰扣全勤獎金500元", "遲到三次不發獎金", "遲到一次罰扣500元，自全勤獎金中扣除", "遲到一次扣200元，扣完為止"]) expectIds(`${bonus}。${less}`, []);
+  }
+  expectIds("第五條 全勤獎金每月2000元。\n第六條 遲到一次扣500元", [LATE]);
+  expectIds("第五條 全勤獎金每月2000元，遲到一次扣500元", []);
+  for (const both of ["取消全勤獎金，遲到一次並扣500元", "全勤獎金取消之外，遲到一次扣500元", "全勤獎金每月2000元。遲到一次另扣500元", "除取消全勤獎金以外，遲到一次再扣300元"]) expectIds(both, [LATE]);
+  expect(wrong).toEqual([]);
+});

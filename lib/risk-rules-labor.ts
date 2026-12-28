@@ -40,8 +40,10 @@ const EMPLOYER_BANNED = new RegExp(
 );
 // 「甲方如未投保勞保，應賠償」講的是違約時怎麼辦。
 const EMPLOYER_DEFAULT = new RegExp(`(?:如|若|倘)有?${EMPLOYER}(?:有?(?:未|不|拒|違)|有(?:前|上|下|該|此))|${EMPLOYER}(?:如|若|倘)有?(?:未|不|拒|違)`);
+// 「不得拒絕放棄」「無權拒絕」是逼勞工接受，不算拒絕
+const REFUSE = `(?<!(?:${BANNED}|無權)[^,]{0,6})拒絕`;
 // 「乙方不同意懷孕即離職」：勞工明白拒絕；「不得拒絕」不算。
-const REJECTED = new RegExp(`${WORKER}[^,]{0,4}(?:不(?:同意|接受|承諾|願意?)|(?<!${BANNED})拒絕|反對)[^,]{0,10}$`);
+const REJECTED = new RegExp(`${WORKER}[^,]{0,4}(?:不(?:同意|接受|承諾|願意?)|${REFUSE}|反對)[^,]{0,10}$`);
 // 「並不違法」「不受勞基法拘束」是在說條款有效，不是無效。
 const VOID = /(?<!(?:不|非|未|沒有?|無)[^,]{0,6})(?:無效|不生效|不具?效力|違法)|得拒絕(?=之|$)|視為未約定|不受(?:(?:其|此|該|本|前)[^,]{0,4})?拘束/;
 const VOID_CLAUSE = new RegExp(`^(?:如有)?(?:(?:該|此|前|其|上述)[^,]{0,10}|${WORKER}|均|一律|概|應?屬|視為|依法|應?為){0,3}(?:${VOID.source})`);
@@ -132,13 +134,13 @@ function findHits(sentences: Sentence[], patterns: RegExp[], skip: Skip = () => 
 
 // ----- 放棄加班費 -----
 const OVERTIME_PAY = "(?:加班(?:費|工資|薪資|報酬)|延長(?:工時|工作時間)[之的]?(?:工資|薪資))";
-const NOT_WAIVED = `(?<!(?:${BANNED}|${NO_NEED}|不|不同意|不願意?|未|沒有?|非|不視為|不代表|拒絕)(?:預先|事先|同意|自願|因此)?)`;
+const NOT_WAIVED = `(?<!(?:${BANNED}|${NO_NEED}|不|不同意|不願意?|未|沒有?|非|不視為|不代表|${REFUSE})(?:預先|事先|同意|自願|因此)?)`;
 const OVERTIME = [
   new RegExp(`${NOT_WAIVED}(?:放棄|拋棄)[^,補休改]{0,12}${OVERTIME_PAY}|${OVERTIME_PAY}[^,不未無]{0,8}(?:放棄|拋棄)`, "g"),
   new RegExp(
     // 「加班一律不另計薪」「加班均為無償」；後面接的若是交通費、津貼，講的就不是加班費。
     `(?:加班|延長工時)[^,休餐費津獎補依]{0,8}(?:費|工資)?[^,休餐費津獎補依]{0,4}(?:(?<!${BANNED})(?:不|無)(?:另行?|再|予|另外|額外)?(?:計薪|支薪|給薪|付薪|計酬|計費|計算|給付|支付|發給|發放|加給|給錢)(?!(?!加班)[^,]{0,6}[費津獎補])|無償|無薪)|` +
-    `(?<!(?:${BANNED}|${NO_NEED}|(?<!${BANNED})拒絕)(?:要求|強迫|安排|使|令|從事|為|有)?(?:${WORKER})?)(?:無償|免費|無薪)加班|` +
+    `(?<!(?:${BANNED}|${NO_NEED}|${REFUSE})(?:要求|強迫|安排|使|令|從事|為|有)?(?:${WORKER})?)(?:無償|免費|無薪)加班|` +
     `(?<!${BANNED}|如|若|毫)(?:[無毋](?!(?:須|需要?|庸|待)[^,]{0,4}(?:申請|請求|主張|提出|登記|填|簽|報|放棄|拋棄))|沒有|${NO_NEED}(?:另外?|再)?(?:行|予)?(?:發給?|給付?|付|支付|支給)|不(?:另外?|再|予|會(?:另外?|再)?)?(?:行|予)?(?:發給?|給付?|付|支付|支給|提供|支領|請領|領取?|請求|申請)|(?<!${EMPLOYER}[^,乙勞員受]{0,4})不[得可能應](?!被|遭|受)[^,重溢虛]{0,6}(?:請求|要求|主張|請領|領取|申請)(?!${WORKER}))[^,補休重溢虛]{0,6}${OVERTIME_PAY}(?!以外|之外|問題|爭議)`, "g",
   ),
 ];
@@ -222,8 +224,10 @@ function deductsFixedAmount(s: Sentence, previous: string, find: FindNumbers): b
     const near = s.text.slice(from, end + LOOK_AROUND);
     if (isExcluded(s, m.index, end) || LATE_UNCLEAR.test(nearHit(near, m.index - from, end - from).replace(LATE_BESIDES, "")) || /[自從由於以][^,]{0,6}(?:全勤|獎金|津貼)/.test(nextClause(near, end - from))) return false;
     const after = s.text.slice(end, end + 24);
-    // 上一句在講全勤獎金，這句又沒說扣的是薪水，可能只是扣獎金。
-    if (/全勤/.test(previous) && !/薪|工資/.test(after)) return false;
+    // 上一句在講全勤獎金，這句只寫「扣」又沒說扣什麼，可能只是扣獎金。寫明罰款、另外繳錢，或已經是另一條的，不是。
+    const maybeBonus = (/扣$/.test(m[0]) || /^扣/.test(after)) && !/(?:另|再|並|外)[^,]{0,3}扣$/.test(m[0]) && !/(?:以?外|之外),/.test(s.text.slice(from, end));
+    const bonusBefore = /全勤/.test(s.text.slice(from, m.index)) || (/全勤/.test(previous) && !/^第[^,條]{1,6}條/.test(s.text));
+    if (bonusBefore && maybeBonus && !/薪|工資|繳|另付|現金|自付/.test(s.text.slice(end, end + 40))) return false;
     return new RegExp(`^[^,]{0,4}${COUNT}[天日]之?[^,]{0,2}(?:薪|工資)`).test(after) ||
       find(after).some((n) => n.value > fairRate(s.text.slice(from, end) + after.slice(0, n.start)) && /^(?:元|圓|塊)/.test(after.slice(n.end)) && /^[^,]{0,10}$|^[^,]{0,4},每次[^,]{0,6}$/.test(after.slice(0, n.start)));
   });
