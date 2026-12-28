@@ -1466,3 +1466,279 @@ it.each([
   ["房屋有漏水之虞須立即處理者，甲方得隨時進入屋內。", "-"],
   ["乙方須遵守火災預防規定，甲方得隨時進入屋內。", ENTRY],
 ] as [string, Answer][])("第十七版：%s → %s", (text, expected) => expect(answer(text)).toBe(expected));
+
+describe("第十八版四項審查意見", () => {
+  it.each([
+    ["乙方申請租金補貼不需要取得甲方同意。", "-"],
+    ["乙方遷入戶籍不需要經甲方同意。", "-"],
+  ] as [string, Answer][])("完整否定詞：%s", (text, expected) => expect(answer(text)).toBe(expected));
+
+  it("代為保管鑰匙不改變甲乙方身分", () => {
+    expect(home("承租人應為甲方保管鑰匙。甲方得隨時進入屋內。")).toEqual([ENTRY]);
+    expect(home("承租人為甲方保管鑰匙。甲方得隨時進入屋內。")).toEqual([ENTRY]);
+  });
+
+  it.each(["承租人（以下簡稱甲方）", "承租人為甲方", "甲方：承租人"])("明確定義承租人是甲方：%s", (role) => {
+    expect(home(`${role}。甲方得隨時進入屋內。`)).toEqual([]);
+    expect(home(`${role}。乙方得隨時進入屋內。`)).toEqual([ENTRY]);
+  });
+
+  it.each([
+    "雙方同意刪除『甲方得隨時進入屋內』之條款。",
+    "『甲方得隨時進入屋內』之約定無效。",
+  ])("引用並刪除或否定進屋條款：%s", (text) => expect(home(text)).toEqual([]));
+
+  it.each([
+    "乙方可以選擇不申請租金補貼。",
+    "乙方可以選擇不遷入戶籍。",
+    "乙方可以選擇不報稅。",
+  ])("承租人自行選擇：%s", (text) => expect(home(text)).toEqual([]));
+});
+
+// 每格先依句意標示期望值，再由模板與主詞產生句子；不拼接語法不通的片段。
+const tenantNames = ["乙方", "承租人", "房客", "租客"];
+const landlordNames = ["甲方", "出租人", "房東", "屋主"];
+const rightActs = [
+  { action: "申請租金補貼", id: SUBSIDY },
+  { action: "遷入戶籍", id: HOUSEHOLD },
+  { action: "在本屋設籍", id: HOUSEHOLD },
+  { action: "申報租金支出", id: TAX },
+  { action: "用租金報稅", id: TAX },
+] as const;
+type MatrixCell = { label: string; text: string; expected: Answer };
+const rightsMatrix: MatrixCell[] = tenantNames.flatMap((tenant, i) => rightActs.flatMap(({ action, id }) => {
+  const landlord = landlordNames[i];
+  const danger = [
+    ["不得", `${tenant}不得${action}。`],
+    ["不可", `${tenant}不可${action}。`],
+    ["不能", `${tenant}不能${action}。`],
+    ["禁止", `禁止${tenant}${action}。`],
+    ["不准", `${landlord}不准${tenant}${action}。`],
+    ["不同意", `${landlord}不同意${tenant}${action}。`],
+    ["須經同意", `${tenant}${action}須經${landlord}同意。`],
+    ["需要同意", `${tenant}${action}需要${landlord}同意。`],
+    ["要同意", `${tenant}${action}要${landlord}同意。`],
+    ["未經同意不得", `${tenant}未經${landlord}同意不得${action}。`],
+    ["不論資格均不得", `${tenant}不論是否符合資格均不得${action}。`],
+    ["視為違約", `${tenant}${action}視為違約。`],
+    ["即終止租約", `${tenant}若${action}，${landlord}即終止租約。`],
+    ["押金沒收", `${tenant}若${action}，押金一律沒收。`],
+    ["租金調漲", `${tenant}若${action}，租金即調漲二千元。`],
+  ] as const;
+  const safe = [
+    ["不需要同意", `${tenant}${action}不需要取得${landlord}同意。`],
+    ["不須同意", `${tenant}${action}不須經${landlord}同意。`],
+    ["不用同意", `${tenant}${action}不用經${landlord}同意。`],
+    ["不必同意", `${tenant}${action}不必經${landlord}同意。`],
+    ["無須同意", `${tenant}${action}無須經${landlord}同意。`],
+    ["無需同意", `${tenant}${action}無需取得${landlord}同意。`],
+    ["毋須同意", `${tenant}${action}毋須經${landlord}同意。`],
+    ["免經同意", `${tenant}${action}免經${landlord}同意。`],
+    ["得", `${tenant}得${action}。`],
+    ["可以", `${tenant}可以${action}。`],
+    ["有權", `${tenant}有權${action}。`],
+    ["可以選擇不", `${tenant}可以選擇不${action}。`],
+    ["自行決定是否", `${tenant}得自行決定是否${action}。`],
+    ["可不", `${tenant}可不${action}。`],
+    ["不得禁止", `${landlord}不得禁止${tenant}${action}。`],
+    ["不得拒絕", `${landlord}不得拒絕${tenant}${action}。`],
+    ["不得限制", `${landlord}不得限制${tenant}${action}。`],
+    ["禁令無效", `「${tenant}不得${action}」之約定無效。`],
+    ["禁令刪除", `雙方同意刪除「${tenant}不得${action}」之條款。`],
+    ["禁令不生效力", `「${tenant}不得${action}」之約定不生效力。`],
+    ["應配合", `${landlord}應配合${tenant}${action}。`],
+    ["應提供文件", `${landlord}應提供${tenant}${action}所需文件。`],
+    ["終止後才限制", `租約終止後，${tenant}不得再${action}。`],
+  ] as const;
+  return [
+    ...danger.map(([label, text]) => ({ label: `${tenant}/${action}/${label}`, text, expected: id })),
+    ...safe.map(([label, text]) => ({ label: `${tenant}/${action}/${label}`, text, expected: "-" as const })),
+  ];
+}));
+
+const entryMatrix: MatrixCell[] = landlordNames.flatMap((landlord, i) => {
+  const tenant = tenantNames[i];
+  return [
+    { label: `${landlord}/得隨時進入`, text: `${landlord}得隨時進入屋內。`, expected: ENTRY },
+    { label: `${landlord}/可隨時進出`, text: `${landlord}可隨時進出租屋。`, expected: ENTRY },
+    { label: `${landlord}/不必通知即可進入`, text: `${landlord}不必通知${tenant}即可進入屋內。`, expected: ENTRY },
+    { label: `${landlord}/須事先通知`, text: `${landlord}進入屋內須事先通知${tenant}。`, expected: "-" },
+    { label: `${landlord}/經同意`, text: `${landlord}經${tenant}同意後始得進入屋內。`, expected: "-" },
+    { label: `${landlord}/緊急時`, text: `遇緊急情況時${landlord}得隨時進入屋內。`, expected: "-" },
+    { label: `${landlord}/刪除`, text: `雙方同意刪除『${landlord}得隨時進入屋內』之條款。`, expected: "-" },
+    { label: `${landlord}/無效`, text: `『${landlord}得隨時進入屋內』之約定無效。`, expected: "-" },
+    { label: `${landlord}/不得隨時`, text: `${landlord}不得隨時進入屋內。`, expected: "-" },
+    { label: `${landlord}/終止後`, text: `租約終止後${landlord}得隨時進入屋內。`, expected: "-" },
+  ];
+});
+
+it("權利與進屋交叉表", () => {
+  const cells = [...rightsMatrix, ...entryMatrix];
+  const wrong = cells.flatMap(({ label, text, expected }) => {
+    const actual = answer(text);
+    return actual === expected ? [] : [`${label}: ${text} 期望 ${expected}，實得 ${actual}`];
+  });
+  expect(wrong, `${wrong.length}/${cells.length} 格判錯\n${wrong.join("\n")}`).toEqual([]);
+});
+
+// 獨立寫的租約用語；先按句意決定答案，不以交叉表模板改寫。
+const extraForty: [string, Answer][] = [
+  ["乙方自行決定要不要申請租金補貼，甲方不得干涉。", "-"],
+  ["未經屋主書面許可，租客不可辦理租補。", SUBSIDY],
+  ["房東禁止房客向主管機關請領租屋補助。", SUBSIDY],
+  ["乙方申請租金補貼，出租人不得以此調高房租。", "-"],
+  ["乙方申請租補即視同違約。", SUBSIDY],
+  ["乙方申請租金補貼所需資料由甲方提供。", "-"],
+  ["甲方同意乙方依法申請租金補貼。", "-"],
+  ["乙方一旦請領租屋補助，保證金全數沒收。", SUBSIDY],
+  ["乙方不申請租金補貼，亦不影響承租資格。", "-"],
+  ["房客請領租補前應先取得房東書面同意。", SUBSIDY],
+  ["承租人如將戶籍設於本址，甲方得解除契約。", HOUSEHOLD],
+  ["乙方得自行決定是否於本址設籍。", "-"],
+  ["出租人應協助房客辦理遷入戶籍手續。", "-"],
+  ["租客設籍本屋，屋主即調高月租。", HOUSEHOLD],
+  ["甲方不得以乙方遷入戶籍為由扣留押金。", "-"],
+  ["未經出租人書面同意，承租人不得設籍本址。", HOUSEHOLD],
+  ["乙方可選擇不在租賃房屋設籍。", "-"],
+  ["乙方遷入戶籍後，租約終止時應遷出。", "-"],
+  ["租客若將戶籍遷入本屋，即視為違約。", HOUSEHOLD],
+  ["不得將非實際居住者戶籍遷入本屋。", "-"],
+  ["房客若將租金支出列報綜所稅，屋主得終止租約。", TAX],
+  ["甲方應開立乙方報稅所需之租金收據。", "-"],
+  ["租客不得以本約租金申報所得稅扣除額。", TAX],
+  ["乙方得依法申報租賃費用，甲方應提供憑證。", "-"],
+  ["房東不接受承租人用本屋租金抵稅。", TAX],
+  ["承租人可自行決定不申報租金支出。", "-"],
+  ["乙方報稅後，租金每月加收三千元。", TAX],
+  ["甲方不得妨礙乙方申報租金支出。", "-"],
+  ["租客申報房租費用須先取得屋主書面同意。", TAX],
+  ["不得將管理費列入租金支出申報。", "-"],
+  ["屋主為查看屋況可不經通知逕自入內。", ENTRY],
+  ["甲方每次進屋前應與乙方約定時間。", "-"],
+  ["房東得保留鑰匙並隨時進入承租房屋。", ENTRY],
+  ["雙方議定廢止『出租人可隨時進入屋內』之特約。", "-"],
+  ["出租人進入室內須先取得房客同意。", "-"],
+  ["屋主得於任何時間開門進屋巡視。", ENTRY],
+  ["遇漏水等緊急事故時房東可即刻入內搶修。", "-"],
+  ["房東不得自行進入租客房間。", "-"],
+  ["承租人替屋主保管備用鑰匙。屋主仍可隨時進屋。", ENTRY],
+  ["甲方可隨時進入屋內之約定不生效力。", "-"],
+];
+
+it("40 句獨立租約寫法", () => {
+  expect(extraForty).toHaveLength(40);
+  const wrong = extraForty.flatMap(([text, expected]) => {
+    const actual = answer(text);
+    return actual === expected ? [] : [`${text} 期望 ${expected}，實得 ${actual}`];
+  });
+  expect(wrong, `${wrong.length}/40 句判錯\n${wrong.join("\n")}`).toEqual([]);
+});
+
+it.each(["不需要取得甲方同意", "可以選擇不申請租金補貼", "管理費列入租金支出申報", "甲方得隨時進入屋內"])("兩萬字重複詞 1 秒內完成：%s", (word) => {
+  const text = `住宅租賃契約。${word.repeat(Math.ceil(20000 / word.length))}。`;
+  const started = performance.now();
+  runTextOnlyRiskCheck(text);
+  expect(performance.now() - started).toBeLessThan(1000);
+});
+
+describe("第十八版：甲方是哪一方", () => {
+  it.each([
+    "承租人：王小明（以下簡稱甲方），出租人：李大華（以下簡稱乙方）。",
+    "承租人：王大為（以下簡稱「甲方」）。",
+    "承租人王小明（下稱甲方）。",
+    "承租人：台灣某某科技股份有限公司台北分公司（以下簡稱甲方）。",
+    "承租人陳得勝以下簡稱甲方。",
+    "承租人為甲方，出租人為乙方。",
+    "承租人（甲方）：王小明。",
+    "承租人：王大為（甲方）。",
+    "甲方（承租人）：王小明。",
+    "甲方：王小明（承租人）。",
+    "甲方：陳可欣（承租人）。",
+    "甲方即承租人。",
+    "甲方：承租人 王小明。",
+    "甲方承租乙方之房屋。",
+    "承租人：王小明，以下簡稱甲方。",
+    "承租人王小明（甲方）。",
+    "承租人為甲方、出租人為乙方。",
+    "甲方：承租人王小明。",
+    "甲方為承租人，乙方為出租人。",
+    "承租人即甲方應按月繳租。",
+    "房客：林不凡（以下稱甲方）。",
+    "承租人（以下簡稱為甲方）。",
+  ])("甲方是承租人，自己隨時進屋不提醒：%s", (text) => {
+    expect(answer(`${text}甲方得隨時進入屋內。`)).toBe("-");
+  });
+  it.each([
+    "承租人應為甲方保管鑰匙。",
+    "承租人應向甲方繳納租金。",
+    "承租人應將鑰匙交給出租人（甲方）。",
+    "承租人應交付押金予甲方。",
+    "出租人（以下簡稱甲方）、承租人（以下簡稱乙方）。",
+    "承租人應通知屋主（甲方）。",
+    "承租人願為甲方代收信件，",
+    "甲方應通知承租人。",
+    "甲方將房屋出租予承租人（乙方）。",
+    "甲方：王小明（出租人）、乙方：李大華（承租人）。",
+    "甲方將房屋出租予王小明（承租人）。",
+    "甲方為承租人投保火險。",
+    "承租人不得要求屋主（甲方）換鎖。",
+    "承租人王小明與出租人李大華（以下簡稱甲方）簽約。",
+    "甲方應通知王小明（承租人）。",
+    "承租人有損壞時通知房東（甲方）。",
+    "承租人為甲方之利益保管房屋。",
+    "房東（甲方）、房客（乙方）。",
+  ])("甲方是房東，隨時進屋要提醒：%s", (text) => {
+    expect(answer(`${text}甲方得隨時進入屋內。`)).toBe(ENTRY);
+  });
+});
+
+describe("第十八版：刪除、無效、自由選擇與事後處罰", () => {
+  it.each([
+    ["甲方得隨時進入屋內之約定乙方不得主張無效。", ENTRY],
+    ["「甲方得隨時進入屋內」之約定乙方不得主張無效。", ENTRY],
+    ["甲方得隨時進入屋內，乙方主張本條約定無效者，視為違約。", ENTRY],
+    ["甲方得隨時進入屋內之約定依法不生效力。", "-"],
+    ["「甲方得隨時進入屋內」之條款，依法無效。", "-"],
+    ["刪除原第八條「甲方得隨時進入屋內」。", "-"],
+    ["乙方可以選擇不申請租金補貼，甲方不得干涉。", "-"],
+    ["乙方可以選擇不申請租金補貼，如申請則租金調漲。", SUBSIDY],
+    ["乙方申請租金補貼需要甲方同意。", SUBSIDY],
+    ["乙方申請租金補貼需甲方書面同意。", SUBSIDY],
+    ["乙方申請租金補貼應先取得甲方同意。", SUBSIDY],
+    ["乙方申請租金補貼不需甲方同意。", "-"],
+    ["乙方申請租金補貼並不需要甲方書面同意。", "-"],
+    ["乙方遷入戶籍不必經甲方同意。", "-"],
+    ["乙方遷入戶籍需經甲方同意。", HOUSEHOLD],
+    ["乙方同意不遷入戶籍。", HOUSEHOLD],
+    ["乙方同意不將租金列入報稅扣除額。", TAX],
+    ["管理費不得列入租金支出扣除額。", "-"],
+    ["乙方不得申報租金支出扣除額。", TAX],
+    ["乙方得自由決定不設籍。", "-"],
+    ["乙方不得設籍，亦不影響本約效力。", HOUSEHOLD],
+    ["乙方報稅後押金沒收。", TAX],
+    ["乙方申報租金支出後，租金每月調漲一千元。", TAX],
+    ["乙方同意不設籍，亦不影響本約效力。", HOUSEHOLD],
+    ["「甲方得隨時進入屋內」之約定，乙方不得主張無效。", ENTRY],
+    ["「甲方得隨時進入屋內」之約定違反規定無效。", "-"],
+    ["甲方得隨時進入屋內之約定，乙方承認並非無效。", ENTRY],
+    ["甲方得隨時進入屋內之約定，自本約簽訂日起無效。", "-"],
+    ["乙方申請租金補貼後，租金每月調漲一千元。", SUBSIDY],
+    ["乙方設籍後，租金每月調漲一千元。", HOUSEHOLD],
+    ["乙方如申報租金支出，租金每月調漲一千元。", TAX],
+    ["乙方報稅後，租金調漲一千元。", TAX],
+    ["乙方如報稅，則押金沒收。", TAX],
+    ["乙方將租金列報扣除額後，甲方得調漲租金。", TAX],
+    ["乙方申請租金補貼後甲方得終止租約。", SUBSIDY],
+    ["乙方申請租金補貼後押金沒收。", SUBSIDY],
+    ["乙方報稅者，押金沒收。", TAX],
+    ["租金不得列入扣除額申報。", TAX],
+    ["承租人設籍後房東得沒收押金。", HOUSEHOLD],
+    ["乙方申請租金補貼後，甲方應提供所需文件。", "-"],
+    ["乙方得於申請租金補貼後終止租約。", "-"],
+    ["乙方申報租金支出後，甲方不得調漲租金。", "-"],
+    ["乙方設籍後租金不得調漲。", "-"],
+    ["乙方遷入戶籍後，租金仍為每月一萬元。", "-"],
+    ["乙方申請租金補貼後租金不變。", "-"],
+    ["乙方報稅後押金照常退還。", "-"],
+  ] as [string, Answer][])("%s → %s", (text, expected) => expect(answer(text)).toBe(expected));
+});
