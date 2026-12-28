@@ -1941,36 +1941,60 @@ const DEPOSIT_REVIEW: RiskFinding = {
   referLawyer: false,
 };
 const DEPOSIT_CHANGES = /分(?:[\d一二兩三四五六七八九十壹貳參]{1,3})?(?:期|次|筆|批)|逐期|每(?:期|筆)(?:繳|付|交)|改約|修約|換約|重簽|變更(?:契約|金額|為|成)|更正(?:押金|金額|為|成)|調(?:整|降|低|高|漲)|減少|減免|改(?:收|為|成|約定)|(?:退款|退清|退還|退回|返還|歸還|還清|已退|退足)|分擔|為上限|先(?:付|繳|交)[^,]{0,22},?(?:再|另)(?:付|繳|交)|(?:補|追加)(?:收|繳|付)/;
-const FOLLOWUP_CHANGE = /^(?:但|而|惟)?(?:甲方|乙方|房東|房客|出租人|承租人|雙方)?(?:已|現|另)?(?:同意|協議|約定)?(?:將(?:前述|上述|該筆)?(?:款項|金額))?(?:改收|調(?:整|降|低|高)|變更)(?:為|成|至)/;
-const NEARBY_REFUND = /^(?:但|而|惟)?(?:甲方|乙方|房東|房客|出租人|承租人|雙方)?(?:現已|已經?|業經|尚未|未|仍待|應|須)?(?:全數|全額|全部|部分|一部)?(?:退清|退款|退還|退回|返還|歸還|還清)/;
+const OWN_FINANCIAL_TOPIC = /^(?:但|而|惟)?(?:水電|管理|清潔|停車|修繕|鑰匙|仲介|匯款|搬家|其他)[^,]{0,5}費/;
+const SINGLE_DEPOSIT_PREFIX = /^[:：=]?(?:新[臺台]幣|NT\$?|\$|相當於|等於|約定為|金額為|由(?:乙方|承租人|房客)|(?:乙方|承租人|房客)|須|應|為|收取|收|以現金|現金|支付|繳交|交付|繳納|付){0,5}$/;
+const SINGLE_DEPOSIT_SUFFIX = /^(?:[元圓]整?|個半?月半?(?:[之的])?(?:月?租金|房租)?)(?:[整正]|租金){0,2}$/;
+const BEFORE_DEPOSIT_SUFFIX = /^(?:[元圓]整?|個半?月半?(?:月?租金|房租)?)?(?:[之的]|(?:作為?|當作?|充作?|係|是|為))?$/;
 const RENT_AMENDMENT = /(?:月租金|月租|每月(?:房租|租金))[^,]{0,22}(?:改(?:為|收)|調(?:整|降|低|高|漲)|變更)|(?:改約|修約)[^,]{0,18}(?:租金|月租)/;
 
-function needsDepositReview(sentences: string[], subject: Subject, find: FindNumbers): boolean {
+/** Public red requires an isolated declaration, never sums or refund/revision inference. */
+function needsDepositReview(sentences: string[], subject: Subject, find: FindNumbers, candidate: RiskFinding | null): boolean {
   if (subject === "other") return false;
   const mentions = sentences.map((sentence) => [...sentence.matchAll(DEPOSIT)]);
-  if (!mentions.some((items) => items.length) && !sentences.some((sentence) => [...sentence.matchAll(PLEDGE_AND_PAY)].length > 0)) return false;
-  let amounts = 0;
+  const pledges = sentences.map((sentence) => [...sentence.matchAll(PLEDGE_AND_PAY)]);
+  if (!mentions.some((items) => items.length) && !pledges.some((items) => items.length)) return false;
+  const direct: StatedDeposit[] = [];
+  const simple = (h: NumberHit, tail: string): StatedDeposit => {
+    const month = MONTHS.exec(tail);
+    return month ? { months: h.value + (month[1] || month[2] ? 0.5 : 0) } : { amount: h.value };
+  };
   const complex = sentences.some((sentence, i) => {
     const hits = mentions[i];
     if (RENT_AMENDMENT.test(sentence)) return true;
-    if (!hits.length) return (i > 0 && mentions[i - 1].length > 0 && !OTHER_REFUND.test(sentence) && (NEARBY_REFUND.test(sentence) || FOLLOWUP_CHANGE.test(sentence)))
-      || ([...sentence.matchAll(PLEDGE_AND_PAY)].length > 0 && DEPOSIT_CHANGES.test(sentence));
+    const followsDeposit = i > 0 && (mentions[i - 1].length > 0 || pledges[i - 1].length > 0);
+    // A nearby continuation with no independently named charge is not safe evidence for red.
+    if (!hits.length) {
+      for (const p of pledges[i]) direct.push({ months: find(sentence.slice(p.index + 1, p.index + 3))[0]?.value });
+      return (followsDeposit || pledges[i].length > 0) && !OWN_FINANCIAL_TOPIC.test(sentence)
+        && !OTHER_REFUND.test(sentence) && DEPOSIT_CHANGES.test(sentence);
+    }
+    for (const p of pledges[i]) direct.push({ months: find(sentence.slice(p.index + 1, p.index + 3))[0]?.value });
     return hits.some((m, k) => {
       const start = m.index;
       const end = start + m[0].length;
       const portion = sentence.slice(end, hits[k + 1]?.index);
-      const lead = sentence.slice(Math.max(0, start - 20), start).split(",").pop() ?? "";
-      // 明確是別的費用的退費，不用把本押金降成不確定。
-      const relevant = portion.split(",").filter((part) => !OTHER_REFUND.test(part)).join(",");
-      if (find(portion.split(",", 1)[0]).length || find(lead).length) amounts += 1;
+      const [first, ...rest] = portion.split(",");
+      const lead = sentence.slice(Math.max(0, start - 45), start).split(",").pop() ?? "";
+      const relevant = [first, ...rest].filter((part) => !OTHER_REFUND.test(part) && !OWN_FINANCIAL_TOPIC.test(part)).join(",");
+      const afterNumber = find(first)[0];
+      const beforeNumber = find(lead).at(-1);
+      if (afterNumber && SINGLE_DEPOSIT_PREFIX.test(first.slice(0, afterNumber.start)) && SINGLE_DEPOSIT_SUFFIX.test(first.slice(afterNumber.end))) {
+        direct.push(simple(afterNumber, first.slice(afterNumber.end)));
+      } else if (beforeNumber && BEFORE_DEPOSIT_SUFFIX.test(lead.slice(beforeNumber.end)) && (isNtMoney(lead, beforeNumber)
+        || MONTHS.test(lead.slice(beforeNumber.end)) || /[萬千百]$/.test(lead.slice(0, beforeNumber.end)))) {
+        direct.push(simple(beforeNumber, lead.slice(beforeNumber.end)));
+      }
       return DEPOSIT_CHANGES.test(relevant) || DEPOSIT_CHANGES.test(lead);
     });
   });
-  return complex || amounts > 1;
+  if (complex || direct.length > 1) return true;
+  if (!candidate) return false;
+  if (direct.length !== 1) return true;
+  const rent = direct[0].amount ? findMonthlyRent(sentences, find) : null;
+  const fromOneAmount = direct[0].months ?? (rent ? (direct[0].amount ?? 0) / rent : 0);
+  return fromOneAmount <= 2 || depositFinding(subject, fromOneAmount)?.params?.months !== candidate.params?.months;
 }
 
-
-/** 快檢：`text` 要先經過 risk-rules-text.ts 的 normalize()。 */
 interface LeaseEvidence {
   deposit: RiskFinding | null;
   inspectDeposit: boolean;
@@ -2010,9 +2034,10 @@ export function collectLeaseEvidence(raw: string, findRaw: FindNumbers): LeaseEv
   const entrySentences = joined.replace(ENTRY_OPTIONAL_JOIN, ",").replace(STILL_ENTRY, ",").replace(NEXT_ENTRY, ",").replace(PREV_ENTRY, "$1,").split(/[。;!?\r\n]+/);
   const subject = subjectOf(text);
   // 店面、辦公室、土地、車位、設備：不適用住宅的公告，也不能直接說押金違法。
+  const deposit = /租|押金/.test(text) ? checkDeposit(sentences, subject, find) : null;
   return {
-    deposit: /租|押金/.test(text) ? checkDeposit(sentences, subject, find) : null,
-    inspectDeposit: needsDepositReview(sentences, subject, find),
+    deposit,
+    inspectDeposit: needsDepositReview(sentences, subject, find, deposit),
     ...(subject === "other" ? { bans: [], uncertainBans: new Set<string>() } : checkBans(sentences.map(canonicalBan), PARTIES, find)),
     entry: checkEntry(entrySentences, PARTIES),
     inspectEntry: needsEntryConsentReview(entrySentences),
