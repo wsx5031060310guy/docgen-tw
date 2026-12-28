@@ -254,7 +254,7 @@ function keptDeposit(text: string, find: FindNumbers): StatedDeposit | null {
 const WAIVED = /(?:免(?:除|收|付|繳|予|再|另)*(?:收取|支付|繳[付納]|交付|給付)?|(?<![尚仍還迄])未(?:另|再|予)*收取?|不(?:另|再|需|須|予|用|必)*(?:要?付|給|收取?|支付|繳[付納]?|交付|給付)|無(?:須|需)(?:收取|支付|繳[付納]|交付|給付)?)(?:乙方|承租人|房客)?[之的]?(?:任何|原|全部|全額)?$/;
 // 「押金為60000元,但免予收取」：寫了金額卻不收。後面還接別的字（「免付利息」「續約時免收」）就不是免收押金。
 const WAIVED_AFTER =
-  /^(?:[元圓]整?|個半?月(?:的?(?:租金|房租))?)?[,(]?(?:但|惟|然|而)?(?:雙方|[甲乙]方|出租人|承租人|房東|房客|同意|約定|現|已|本次|此次|茲)*(?:全[數額部]?|一律|均)?(?:予以)?(?:免(?:予|除|於|再)*(?:收取?|支?付|繳[納交付]?|交付|給付)?|(?:不|無須|無需|毋須|毋庸)(?:予|另|再)*(?:收取?|支付|繳[納交付]?|交付|給付))(?:押金|保證金)?(?:$|[,()])/;
+  /^(?:[元圓]整?|個半?月(?:的?(?:租金|房租))?)?[,(]?(?:但|惟|然|而)?(?:雙方|[甲乙]方|出租人|承租人|房東|房客|同意|約定|現|已|本次|此次|茲)*(?:全[數額部]?|一律|均)?(?:予以)?(?:免(?:予|除|於|再)*(?:收取?|支?付|繳[納交付]?|交付|給付)?|(?:不|無須|無需|毋須|毋庸)(?:予|另|再)*(?:收取?|支付|繳[納交付]?|交付|給付))(?:押租保證金|押租金|租賃保證金|履約保證金|押金|押租|保證金|擔保金)?(?:$|[,()])/;
 // 「押金以三個月租金為上限」「不超過…三個月以內」說的是上限，不是這次收多少；「60,000 元應於七日內繳付」說的是期限，不是上限。
 const CEILING_AFTER = /^(?:個半?月|倍|[元圓]整?)[^,\d日天週周於]{0,8}?(?:上限|為限|以下|以內|之內|內)/;
 
@@ -849,6 +849,8 @@ function restrictionsOf(landlord: string, tenant: string): Restrictions {
 const NO_PUNISH = /(?:不|未|無須|免|禁止)[^,]{0,8}?(?:視|構成|屬|算|終止|解除|解約|收回|漲|加|調|提高|沒收|罰|違約)/;
 // 分開看後一個後果時，另有條件的（「但乙方欠租時得終止」）不是因為申請、遷入而受罰。
 const OWN_CONDITION = new RegExp(`${BREACH}|(?<![隨即立同])時|者|違反`);
+// 「甲方於乙方欠租時得終止租約」：後果有自己的條件，不是因為申請或遷入
+const OTHER_BREACH_WHEN = new RegExp(`於[^,]{0,8}${BREACH}[^,]{0,8}(?:時|者|後)`);
 const NEW_CONDITION = /如|若|倘|逾期|未|不實|(?:終止|屆滿|退租|遷出|搬離)[^,]{0,4}(?:時|後|前)/;
 const CONDITION = /如|若|倘|一旦|凡|只要|要是|擅自|私自/;
 
@@ -888,7 +890,8 @@ function isRestricted(s: string, act: RegExp, rules: Restrictions): boolean {
       || (ACT_ONLY.test(after) && !MAY_OR_NEED_NOT.test(before) && rules.impliedNext.test(next));
     if (!inClause) return false;
     const punishesAlone = (c: string) => rules.punished.test(c) && !NO_PUNISH.test(c.replace(/不(?:予|再)?(?:續[租約]|出租)/g, "")) && !rules.tenantMay.test(c);
-    const punishes = (c: string) => {
+    const punishes = (raw: string) => {
+      const c = raw.replace(/於(?:發現|知悉|得知|查獲)(?:時|後)/, ""); // 「甲方得於發現時終止租約」
       if (punishesAlone(c)) return true;
       let actor = "";
       return c.split(rules.nextConsequence).some((part, k) => {
@@ -899,7 +902,7 @@ function isRestricted(s: string, act: RegExp, rules: Restrictions): boolean {
       });
     };
     if (punishes(after)) return holds(after, next);
-    if (/[的之]$/.test(after) || NEW_CONDITION.test(next)) return false;
+    if (/[的之]$/.test(after) || NEW_CONDITION.test(next) || OTHER_BREACH_WHEN.test(next)) return false;
     if (punishes(next)) return holds(next, second);
     // 「甲方不得終止租約,但得沒收押金」：和寫在同一個子句是同一個意思
     if (/^[但惟]/.test(second ?? "") && rules.punished.test(next) && punishes(next + second)) return holds(second ?? "", clauses[i + 3]?.slice(0, AROUND));
@@ -968,7 +971,13 @@ const EXCEPT_URGENT = new RegExp(`除(?!外)[^,除]{0,12}?(?:${EMERGENCY.source}
 const ALSO_ROUTINE = /(?:或|及|與|和|、)(?:為|於|因|是|有)?(?:例行|定期|平時|平常|日常|帶看|看屋)|(?:例行|定期|平時|平常|日常|帶看|看屋)[^,]{0,8}(?:或|及|與|和|、)/;
 // 「火災保險」「漏水責任」「火災警報器」只是提到，不是發生了緊急狀況；「火災警報器響起時」才是。
 const URGENT_TOPIC = new RegExp(`(?:${EMERGENCY.source})(?:[、及與和或](?:${EMERGENCY.source}))*(?:之|的)?(?:相關)?(?:保險|險|責任|(?:應|須)?負|(?:警報|偵測|感應|感知)器(?![^,]{0,4}(?:響|作動|鳴|啟動)))`, "g");
-const isUrgent = (clause: string) => !ALSO_ROUTINE.test(clause) && EMERGENCY.test(clause.replace(ROUTINE, "").replace(NOT_URGENT, "").replace(EXCEPT_URGENT, "").replace(URGENT_TOPIC, ""));
+// 「火災或修繕需要時」「檢查或漏水時」：並列的另一項是平常的事。「進入檢查或救人」「緊急檢查或修繕」不是。
+const ORDINARY = "(?:修繕|維修|檢查|檢視|查看|巡視|抄表|清潔|消毒)";
+const OR_ORDINARY = new RegExp(
+  `(?:${EMERGENCY.source})(?:情[況形]|狀況|事[故件]|之虞|發生|等)?[或及與和、](?:為|於|因|是|有|需要?)?(?:進行|辦理)?${ORDINARY}(?![^,]{0,8}(?:${EMERGENCY.source}))`
+  + `|(?<!(?:緊急|急迫|搶|進入|入內|進屋)[^,]{0,6})${ORDINARY}(?:之?需要|必要)?[或及與和、](?:為|於|因|是|有|遇)?(?:發生)?(?:${EMERGENCY.source})(?![^,]{0,2}(?:修繕|維修|檢查)?等)`,
+);
+const isUrgent = (clause: string) => !ALSO_ROUTINE.test(clause) && !OR_ORDINARY.test(clause) && EMERGENCY.test(clause.replace(ROUTINE, "").replace(NOT_URGENT, "").replace(EXCEPT_URGENT, "").replace(URGENT_TOPIC, ""));
 // 前一句是「發生火災時」「如遇緊急情況」才是進屋的條件；「乙方應投保火災保險」只是提到火災。
 const WHEN_URGENT = /如|若|倘|遇|於|因|為|發生|情[況形]|狀況|之虞|必要|[時者際故]$/;
 // 「得隨時進入屋內且應於火災時協助疏散」：「且應」後面是另一件事，緊急要寫在進屋那一段，或前一段的條件裡、後一段的「以…為限」。
