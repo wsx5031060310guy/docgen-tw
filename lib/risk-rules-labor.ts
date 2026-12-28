@@ -110,12 +110,16 @@ const nearHit = (text: string, start: number, end: number) => {
 };
 // 「如發現甲方不投保勞保,可向主管機關檢舉」「公司不給加班費,應補發差額」：講的是違規之後怎麼救濟。「不得申訴」「自行負責」不算。
 const REMEDY = new RegExp(
-  `(?<!(?:${BANNED}|無權|放棄|拋棄|不)[^,]{0,8})(?:檢舉|舉發|申訴|申請調解|主管機關|勞工局|勞保局|罰鍰|裁罰|求償|賠償(?:${WORKER}|其)|補(?:繳|給|發|付|足)[^,獎]{0,6}(?:加班費|差額|保險費|保費|工資|薪|$)|` +
-  `(?:${EMPLOYER}|應|須)[^,乙勞員受]{0,4}負[^,]{0,8}責任?|${WORKER}[^,不]{0,4}(?:得|可|有權)(?:不經預告)?[^,不]{0,8}(?:終止|請求(?!補休)))`,
+  `(?<!(?:${BANNED}|無權|放棄|拋棄|不)[^,]{0,8})(?:檢舉|舉發|申訴|申請調解|(?:主管機關|勞工局|勞保局)(?![^,]{0,8}(?:核[備定准]|備查|登記|公告|規定|標準))|罰鍰|裁罰|求償|賠償(?:${WORKER}|其)|補(?:繳|給|發|付|足)[^,獎]{0,6}(?:加班費|差額|保險費|保費|工資|薪|$)|` +
+  `(?:${EMPLOYER}|應|須)[^,乙勞員受]{0,4}負[^,]{0,4}(?:賠償|補償|補給付|違約|法律|民事|刑事|行政|違法|全部|一切|完全)[^,]{0,4}責任?|${WORKER}[^,不]{0,4}(?:得|可|有權)(?:(?:不經預告|立即|隨時|即|據此|依法|因此){0,2}終止|[^,不]{0,8}請求[^,]{0,6}(?:賠償|補償|給付|補[給發繳]|加班費|差額|工資|損害|投保|加保)))`,
 );
 const nextClause = (text: string, end: number) => text.slice(end).split(",")[1] ?? "";
 
-const remedied = (text: string, start: number, end: number) => REMEDY.test(`${nearHit(text, start, end)},${nextClause(text, end)}`);
+// 「自願放棄加班費,乙方得請求賠償」還是放棄；「如公司要求乙方放棄加班費,乙方得檢舉」才是講違規
+const GIVES_UP = /放棄|拋棄|自願|同意/;
+const FORCED = /如|若|倘|一旦|遇|發現|查獲|經查|要求|強迫|迫使|脅迫/;
+const remedied = (text: string, start: number, end: number) =>
+  (!GIVES_UP.test(nearHit(text, start, end)) || FORCED.test(nearHit(text, start, end))) && REMEDY.test(`${nearHit(text, start, end)},${nextClause(text, end)}`);
 
 type Skip = (text: string, start: number, end: number) => boolean;
 function findHits(sentences: Sentence[], patterns: RegExp[], skip: Skip = () => false): Sentence[] {

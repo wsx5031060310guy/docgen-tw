@@ -896,3 +896,17 @@ it("寫的是違規之後怎麼救濟，不算叫勞工放棄；連救濟都不�
   for (const [clause, ids] of [["遲到一次扣500元，乙方得申訴", [LATE]], ["乙方未滿一年離職須賠償甲方五萬元，乙方得申訴", [RESIGNATION]], ["乙方懷孕應離職，甲方應補給一個月薪資", [PREGNANCY]], ["公司如因乙方懷孕要求離職，乙方得檢舉", []], ["如甲方營運困難，加班不給加班費", [OVERTIME]], ["如乙方為兼職，甲方不投保勞保", [INSURANCE]]] as [string, string[]][]) expectIds(clause, ids);
   expect(wrong).toEqual([]);
 });
+
+it("後面接的是不相干的權利或義務，照樣提醒；自願放棄再寫救濟也一樣", () => {
+  const givesUp: [string, string][] = [["乙方自願放棄加班費", OVERTIME], ["乙方同意放棄加班費", OVERTIME], ["乙方拋棄加班費請求權", OVERTIME], ["乙方自願放棄勞保", INSURANCE], ["乙方同意不投保勞保", INSURANCE]];
+  const breaches: [string, string][] = [["加班不給加班費", OVERTIME], ["公司不給加班費", OVERTIME], ["甲方不投保勞保", INSURANCE]];
+  const unrelated = ["乙方得請求特別休假", "甲方應負保密責任", "乙方得請求服務證明書", "甲方應負管理責任", "乙方得請求事假", "乙方得請求查閱出勤紀錄", "甲方應負通知責任", "乙方應負保管責任", "乙方得請求調整班表", "甲方應負安全衛生責任", "乙方得請求年終獎金", "乙方得於三十日前預告終止契約", "乙方得提前三十日終止契約", "工作規則報主管機關備查", "出勤紀錄依主管機關規定保存", "團體協約經勞工局核備", "本契約報主管機關核定", "乙方得於試用期間終止契約", "甲方得終止契約"];
+  const remedies = ["乙方得立即終止契約", "乙方得依法終止契約", "乙方得終止契約", "得向勞保局申訴", "由主管機關裁罰", "乙方得通報主管機關", "甲方應負一切法律責任", "甲方應負損害賠償責任", "乙方得請求給付差額", "乙方得請求賠償"];
+  const wrong: string[] = [];
+  const expectIds = (clause: string, ids: string[]) => { if (idsOf(clause).join() !== ids.join()) wrong.push(clause); };
+  for (const [clause, id] of [...givesUp, ...breaches]) for (const more of unrelated) expectIds(`${clause}，${more}`, [id]);
+  for (const [clause, id] of givesUp) for (const more of ["乙方得請求損害賠償", "甲方應負賠償責任", "乙方得向勞工局申訴"]) expectIds(`${clause}，${more}`, [id]);
+  for (const [clause] of breaches.slice(1)) for (const more of remedies) expectIds(`${clause}，${more}`, []);
+  for (const forced of ["如甲方要求", "若公司強迫", "倘雇主迫使", "一旦公司要求", "甲方強迫"]) for (const right of ["加班費", "勞保"]) for (const more of ["乙方得向主管機關檢舉", "甲方應負法律責任", "乙方得終止契約"]) expectIds(`${forced}乙方放棄${right}，${more}`, []);
+  expect(wrong).toEqual([]);
+});
