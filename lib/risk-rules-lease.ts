@@ -261,6 +261,9 @@ const CEILING_AFTER = /^(?:個半?月|倍|[元圓]整?)[^,\d日天週周於]{0,8
 // 「押金由 60,000 元調降為 30,000 元」：後面那個才是現在的押金。
 const REVISED = /^(?:[元圓]整?|個半?月半?(?:份)?(?:租金|房租)?),?(?:現|今|嗣|後|經|雙方|合意|同意|協議|約定)*(?:調[降整升高漲]?|降|減|改|變更|修[正改])[低少]?(?:為|至|成|到)/;
 
+// 「押金於滿一年後由60000元調降為30000元」「若續約則由…」：調整還沒發生，現在收的是前面那個數字。
+const CHANGES_LATER = /(?:若|如(?!下)|倘|續約|滿|次年|第[二三四五\d]年)[^,()]{0,12}$/;
+
 // 「押金不得按三個月租金收取,應按二個月租金收取」：禁止的那個數字不是約定；「不得低於三個月」則真的要收這麼多。
 const NOT_THIS_MUCH = /(?:不得|不可|不能|不應|不准|禁止|並非|不是|而非)(?![^,]{0,8}(?:低於|少於|不足|小於))[^,]*$/;
 
@@ -368,7 +371,7 @@ function depositAt(text: string, from: number, to: number, nextLabel: number, fi
     const gap = slice.slice(ceilingEnd, h.start).replace(/^,(?=.)/, ceilingEnd ? "" : ",");
     const after = s.slice(end + h.end, end + h.end + 16);
     if (WAIVED_AFTER.test(s.slice(end + h.end, end + h.end + 40))) return null;
-    const ceiling = after.match(CEILING_AFTER) ?? after.match(REVISED) ?? (NOT_THIS_MUCH.test(gap) ? after.match(/^[^,]*/) : null);
+    const ceiling = after.match(CEILING_AFTER) ?? (CHANGES_LATER.test(gap) ? null : after.match(REVISED)) ?? (NOT_THIS_MUCH.test(gap) ? after.match(/^[^,]*/) : null);
     if (ceiling) {
       ceilingEnd = h.end + ceiling[0].length; // 上限、調整前的金額後面才是實收：「…為上限,本次收取 30000 元」
       continue;
@@ -382,13 +385,14 @@ function depositAt(text: string, from: number, to: number, nextLabel: number, fi
     }
     // 「按月租額之百分之三百計收」「月租的 300%」
     if (/租[^,]{0,6}$/.test(gap.replace(/百分之$/, "")) && (/百分之$/.test(gap) || /^%/.test(after)) && sameDeposit(gap)) return { months: h.value / 100 };
-    const month = after.match(MONTHS);
+    const later = CHANGES_LATER.test(gap) && REVISED.test(after) ? after.match(/^個(半)?月(半)?/) : null;
+    const month = after.match(MONTHS) ?? later;
     if (month && /(?:分[成為作]?|第)$/.test(gap)) continue; // 「押金分三個月繳清」「於第三個月支付」說的是怎麼付、何時付
     if (month || (TIMES_RENT.test(after) && (timesRent || /租/.test(gap + after)))) {
       // 「押金 60,000 元（即四個月租金）」可以；「押金 30,000 元,租期四個月」不行。
       const parts = gap.split(/[元圓]/);
       const linked = parts.length === 1 ? !/[,、].*租金/.test(gap) : CONNECTS.test(parts[parts.length - 1]) && /[^,]$/.test(gap);
-      if (linked && sameDeposit(gap)) return { months: h.value + (month?.[1] || month?.[2] || (!month && /^倍半/.test(after)) ? 0.5 : 0) };
+      if (linked && (sameDeposit(gap) || later)) return { months: h.value + (month?.[1] || month?.[2] || (!month && /^倍半/.test(after)) ? 0.5 : 0) };
     } else if (amount === undefined && isMoney(s, { value: h.value, start: end + h.start, end: end + h.end })) {
       if (sameDeposit(gap) && !/[元圓]|[,、].*租金/.test(gap)) amount = h.value;
     }
@@ -463,7 +467,20 @@ const REVISED_LATER = /若|如|倘|續|滿|後|(?<!即日)起|次年|第[二三�
 const SAME_OR_SUM = /(?:連同|加上|包含|包括|含|即|稱|為|該|此|上[述開]|前[述開揭]|[兩二三各]筆)[^,]{0,4}$|\($/;
 const INCLUDES = /^[(,]?(?:已|內)?(?:包含|包括|含)/;
 
-function checkDeposit(sentences: string[], subject: Subject, find: FindNumbers): RiskFinding | null {
+// 「押金及履約保證金各30000元」：兩筆都是這個數字，拆成兩筆來算。
+const EACH_ALIKE = new RegExp(`(${DEPOSIT.source})(?:以?及|與|和|暨|、)(${DEPOSIT.source})(?:應|均|皆|須|需)?(?:分別)?各(?:別)?(?:應|須|需)?(?:為|是|計|收取?|付|繳[納付]?|交付)?([^,]{1,30})`, "g");
+
+// 「押金原為60000元。雙方同意免收押金。」：另起一句講好不收，前面那筆就不算；有條件的（續約、滿一年、信用良好者）不算。
+const AGREED = "(?:雙方|兩造|合意|同意|協議)[^,\\d]{0,8}";
+const NO_LONGER = "(?:免(?:予|除)?(?:收取?|支?付|繳[納交付]?)|不(?:予|再)?(?:收取?|支付|繳[納交付]?))";
+const WAIVED_BEFORE_NAME = new RegExp(`${AGREED}${NO_LONGER}$`);
+const WAIVED_AFTER_NAME = new RegExp(`^${AGREED}${NO_LONGER}(?:,|$)`);
+const waivedInFull = (s: string, start: number, end: number) =>
+  !/者|時/.test(s.slice(0, start)) && !REVISED_LATER.test(s.slice(0, start))
+  && (WAIVED_AFTER_NAME.test(s.slice(end, end + 30)) || (WAIVED_BEFORE_NAME.test(s.slice(Math.max(0, start - 30), start)) && /^(?:,|$)/.test(s.slice(end, end + 1))));
+
+function checkDeposit(written: string[], subject: Subject, find: FindNumbers): RiskFinding | null {
+  const sentences = written.map((s) => s.replace(EACH_ALIKE, "$1$3,另收$2$3"));
   let months = 0;
   let amount = 0;
   let main = ""; // 主押金寫的是哪個名稱
@@ -475,6 +492,10 @@ function checkDeposit(sentences: string[], subject: Subject, find: FindNumbers):
     const terms = [...s.matchAll(DEPOSIT)];
     terms.forEach((m, i) => {
       const d = depositAt(s, m.index, m.index + m[0].length, terms[i + 1]?.index ?? s.length, find);
+      if (!d && (more.has(m[0]) || main === m[0]) && waivedInFull(s, m.index, m.index + m[0].length)) {
+        if (!more.delete(m[0])) months = amount = 0;
+        return;
+      }
       const lead = s.slice(Math.max(0, m.index - 20), m.index).split(",").pop() ?? "";
       const added = d !== null && ONE_MORE.test(lead) && !INSTEAD.test(lead);
       if (added && !months && !amount) early = { name: m[0], sentence: s };
