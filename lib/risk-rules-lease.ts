@@ -281,7 +281,7 @@ function keptDeposit(text: string, find: FindNumbers): StatedDeposit | null {
   }
   const was = measure(hits[0]);
   if (!was) return null;
-  let returned = 0;
+  const returned = { months: 0, amount: 0 };
   let previous = hits[0].end;
   for (const h of hits.slice(1)) {
     const lead = text.slice(previous, h.start);
@@ -291,15 +291,15 @@ function keptDeposit(text: string, find: FindNumbers): StatedDeposit | null {
     // 「屆滿時抵充租金」「得抵充租金」「尚未抵充」：還沒抵，跟還沒退一樣，押金還在房東手上
     if (pendingRefund(lead) || LEASE_END.test(lead) || (!back && /[未不]/.test(lead)) || NOT_YET.test(lead.replace(/(?:已|現|再)?(?:退回|退還|返還)/, ""))) continue;
     const part = measure(h);
-    if (was.months && part?.months) returned += part.months;
-    else if (was.amount && part?.amount) returned += part.amount;
-    // 「原收四個月,已退回15000元」：單位不同，交給外面用月租換算再相減。
-    else if (was.months && part?.amount) return { months: was.months, amount: -part.amount, additive: true };
-    else if (was.amount && part?.months) return { months: -part.months, amount: was.amount, additive: true };
-    else return null;
+    if (!part) return null;
+    returned.months += part.months ?? 0;
+    returned.amount += part.amount ?? 0;
   }
-  if (!returned) return null;
-  return was.months ? { months: was.months - returned } : { amount: (was.amount ?? 0) - returned };
+  if (!returned.months && !returned.amount) return null;
+  const kept = { months: (was.months ?? 0) - returned.months, amount: (was.amount ?? 0) - returned.amount };
+  // 「原收四個月,已退回15000元」：單位不同，負的那一份交給外面用月租換算再相減。
+  if (was.months ? returned.amount : returned.months) return { ...kept, additive: true };
+  return was.months ? { months: kept.months } : { amount: kept.amount };
 }
 
 // 「雙方同意免收押金 60000 元」：沒有收這筆押金。
@@ -599,10 +599,14 @@ const waivedInFull = (s: string, start: number, end: number) =>
   !/者|時/.test(s.slice(0, start)) && !REVISED_LATER.test(s.slice(0, start))
   && (WAIVED_AFTER_NAME.test(s.slice(end, end + 30)) || (WAIVED_BEFORE_NAME.test(s.slice(Math.max(0, start - 30), start)) && /^(?:,|$)/.test(s.slice(end, end + 1))));
 
+const OTHER_CHARGE = /(?<!個半?)月租|(?<!個半?月半?[之的]?)(?:租金|房租)|管理費|水電|電費|水費|瓦斯|網路費|清潔費|停車|車位|修繕費|家具|傢俱|仲介費|違約金|利息/;
+
 function checkDeposit(written: string[], subject: Subject, find: FindNumbers): RiskFinding | null {
   const sentences = written.map((s) => {
     // 草案或口頭談過的押金，已由後面實際約定取代。
-    s = s.replace(/(?:押金|保證金|擔保金)[^。;]{0,25}?(?:個月|元)[^。;]{0,35}?(?:改(?:為|成)|(?:更正|修正|(?<!調)降)為|僅收|只收|實際(?:押金|保證金)|現版僅收|(?:僅供|只供)[^,]{0,18}?(?:參考|參照),?(?:本期|本次|現|目前)?(?:實際)?(?:收|收取))(?=[^,]{0,12}?(?:個月|元))/, (old) => /(?:若|如|倘|續約|將來|未來|日後)[^,]{0,16}?(?:改|收|議定)/.test(old) ? old : "押金");
+    s = s.replace(/(?:押金|保證金|擔保金)[^。;]{0,25}?(?:個月|元)[^。;]{0,35}?(?:改(?:為|成)|(?:更正|修正|(?<!調)降)為|僅收|只收|實際(?:押金|保證金)|現版僅收|(?:僅供|只供)[^,]{0,18}?(?:參考|參照),?(?:本期|本次|現|目前)?(?:實際)?(?:收|收取))(?=[^,]{0,12}?(?:個月|元))/, (old) => (
+      // 「押金60000元,管理費原為2000元,雙方同意改為1000元」：改的是管理費，押金沒變。
+      /(?:若|如|倘|續約|將來|未來|日後)[^,]{0,16}?(?:改|收|議定)/.test(old) || OTHER_CHARGE.test(old.split(/押金|保證金|擔保金/).pop() ?? "") ? old : "押金"));
     const paid = s.match(/(?:簽約|訂約|交屋)時付([\d一二兩三四五六七八九十萬千仟百佰壹貳參叁肆伍陸柒捌玖拾拾佰仟萬]+元)[(]([\d一二兩三四五六七八九十萬千仟百佰壹貳參叁肆伍陸柒捌玖拾]+元)是首月租金,其餘全是押金[)]/);
     if (paid) return `${s},押金${(find(paid[1])[0]?.value ?? 0) - (find(paid[2])[0]?.value ?? 0)}元`;
     const lower = s.match(/(?:不必|不用|無須)(?:交|付|繳)?[\d一二兩三四五六七八九十]{1,3}個月押金,(?:只|改)?收([\d一二兩三四五六七八九十]{1,3}個月)/);
