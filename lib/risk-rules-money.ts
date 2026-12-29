@@ -29,7 +29,10 @@ const AGREE = "(?:雙方同意|雙方約定|甲方同意)?";
 // Every quieting phrase is listed and tied to the charge itself, so that unrelated terms
 // ("手續費免收", "乙方不得轉讓本契約") never hide a stated rate.
 const NOT_AGREED = new RegExp(`主張|聲稱|原約定|舊約|原約|草案|舉例|例如|其後|^前${COUNT}個?[月期]|^自第${COUNT}(?:個月|月|期)起|${COUNT}(?:個月|期|次)為止`);
-const SUMMED = /(?:總計|合計|累計).*(?:元|圓|%)/;
+const summed = (clause: string) => {
+  const at = clause.search(/總計|合計|累計/);
+  return at >= 0 && /[元圓%]/.test(clause.slice(at));
+};
 const FORBIDDEN = new RegExp(`(?:不得|並無)(?:另行|另|再|向乙方|按月|按日){0,2}(?:收取|計收|加計|請求)?(?:任何|前項|上開)?(?:每月|每日)?${CHARGE}|不得(?:向乙方)?(?:收取|計收|計罰|計息|加計)$`);
 const LIMITED = /最高|不超過|不得超過|不得逾|為限|上限|至多|僅|只/;
 const LIMIT_SCOPE = new RegExp(`${CHARGE}|收取|計收|計罰|元|圓|%|${COUNT}(?:個月|期|次|日|天)`);
@@ -46,7 +49,7 @@ const PENALTY_CAPPED = /(?:違約金|罰款|罰金)[^,]{0,24}(?:為限|上限|�
 const PENALTY_ONCE = /(?:違約金|罰款|罰金)[^,]{0,8}(?:一次性|以一次計|以一次為限|僅收一次|不按日)/;
 const CONDITION = /^(?:乙方)?(?:如|若|倘)|[者時]$/;
 
-const uncertain = (clause: string) => NOT_AGREED.test(clause) || SUMMED.test(clause) || FORBIDDEN.test(clause) ||
+const uncertain = (clause: string) => NOT_AGREED.test(clause) || summed(clause) || FORBIDDEN.test(clause) ||
   (LIMITED.test(clause) && LIMIT_SCOPE.test(clause) && !LOAN_TERM.test(clause));
 // "如期清償者，利息免收" is a conditional discount: the stated rate still applies otherwise.
 const waives = (sentences: string[], pattern: RegExp) => sentences.some((s) =>
@@ -94,6 +97,11 @@ export function findMoneyRates(sentences: string[], findNumbers: FindNumbers, on
     if (clauses.some(uncertain)) continue;
     const daysRaw = clauses.map((clause) => clause.match(PERIOD_DAYS)?.[1]).filter((v): v is string => Boolean(v));
     const days = daysRaw.length === 1 ? amount(daysRaw[0], findNumbers) : null;
+    // onceFrom[i]: some clause from i onwards calls the fine one-time. Built backwards to stay linear.
+    const onceFrom: boolean[] = [];
+    for (let i = price === null ? -1 : clauses.length - 1; i >= 0; i--) {
+      onceFrom[i] = Boolean(onceFrom[i + 1]) || (oneTime.test(clauses[i]) && !/報酬|總價|價金/.test(clauses[i]));
+    }
     for (const [i, clause] of clauses.entries()) {
       if (principal !== null) {
         for (const { period, pattern } of INTEREST) {
@@ -117,8 +125,7 @@ export function findMoneyRates(sentences: string[], findNumbers: FindNumbers, on
       if (price !== null) {
         const match = clause.match(PENALTY);
         const value = match ? amount(match[1], findNumbers) : null;
-        const once = clauses.slice(i).some((c) => oneTime.test(c) && !/報酬|總價|價金/.test(c));
-        if (value !== null && !once) penalty = higher(penalty, value / price * 100, clause);
+        if (value !== null && !onceFrom[i]) penalty = higher(penalty, value / price * 100, clause);
       }
     }
   }

@@ -148,6 +148,16 @@ describe("不確定的金額不換算", () => {
     expect(moneyFlags(text)).toEqual([]);
   });
 
+  it.each([
+    ["逗號很多", "總價 50,000 元，" + "約，每逾一日罰款 5,000 元，".repeat(3_000)],
+    ["同一段一直出現合計", "本金 100,000 元，每月利息 5,000 元，" + "合計".repeat(24_000)],
+    ["同一段一直出現利息", "本金 100,000 元，每月利息 5,000 元，" + "不得收取利息違約金".repeat(5_000)],
+  ])("故意刁難的長文也低於一秒：%s", (_, text) => {
+    const start = performance.now();
+    runTextOnlyRiskCheck(text);
+    expect(performance.now() - start).toBeLessThan(1_000);
+  });
+
   it("五萬字快檢低於一秒", () => {
     const text = "一般約定與簽署。".repeat(6250);
     const start = performance.now();
