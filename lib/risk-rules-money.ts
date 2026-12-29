@@ -54,7 +54,7 @@ function currentPart(sentence: string): string {
   }
   return kept.join(",");
 }
-const NOT_AGREED = new RegExp(`其後|^前${COUNT}個?[月期]|^自第${COUNT}(?:個月|月|期)起|${COUNT}(?:個月|期|次)為止`);
+const NOT_AGREED = new RegExp(`其後|^前${COUNT}個?[月期]|^自第${COUNT}(?:個月|月|期)起(?!仍)|${COUNT}(?:個月|期|次)為止`);
 const summed = (clause: string) => {
   const at = clause.search(/總計|合計|累計/);
   return at >= 0 && sameCharge(clause) && /[元圓%]/.test(clause.slice(at));
@@ -65,7 +65,7 @@ const NO_LIMIT = /(?:不設|未設|並無|無|沒有|不訂|未訂)(?:任何|最
 // A limit without a subject of its own ("但以五日為限") continues the clause before it.
 const sameCharge = (clause: string) => INTEREST_WORD.test(clause) || FINE_WORD.test(clause) ||
   /^(?:但|惟|且|並|合計|總計|累計|總額|最高|至多|以|僅|只|不超過|不得超過|不得逾|上限)/.test(clause);
-const limited = (clause: string) => sameCharge(clause) && LIMITED.test(clause) && LIMIT_SCOPE.test(clause) && !LOAN_TERM.test(clause);
+const limited = (clause: string) => sameCharge(clause) && !/免收|免付|免除|減免/.test(clause) && LIMITED.test(clause) && LIMIT_SCOPE.test(clause) && !LOAN_TERM.test(clause);
 const LIMIT_SCOPE = new RegExp(`${CHARGE}|百分之|收取|計收|計罰|元|圓|%|${COUNT}(?:個月|期|次|日|天)`);
 const LOAN_TERM = /^(?:借款|還款|清償)?期[間限]/;
 // Only a full waiver counts: "前三個月利息免收" still leaves the stated rate for the other months.
@@ -109,11 +109,24 @@ const aboutLateness = (clause: string, i: number, all: string[]) => !OTHER_PENAL
 
 // "A,例如 B": A is agreed, B is not. "A,以上僅為舉例": neither is.
 const EXAMPLE_ABOVE = /^(?:以上|上述|上開|前述|前開|前揭|此|係|皆|均|僅|純)/;
-const agreedPart = (sentence: string) => {
-  const clauses = sentence.split(",");
+// "若雙方日後另行簽約,借款…": what follows depends on an agreement nobody has made yet.
+const NOT_YET_AGREED = /^(?:雙方|兩造|甲乙雙方)?(?:如|若|倘|待|俟|日後|將來|未來)[^,]{0,10}(?:簽約|簽訂|簽署|訂約|訂立|立約|合意|議定|續約|續借|另行約定|另行協議|成立)/;
+// The sentence itself says it is not the deal: a draft, a refused offer, history, someone else's terms, a deleted clause.
+const NOT_THE_DEAL = new RegExp("未定案|(?<!取代[^,]{0,8})草稿|初擬|不具(?:法律)?拘束力|無拘束力|僅供[^,]{0,8}參考|" +
+  "(?:無|未|未達成|尚未|未予)(?:達成)?合意|婉拒|未(?:予)?(?:採用|採納|援引|同意)|舊案|沿革|(?:早[於已]|業[已於]|已於)[^,]{0,10}清償|" +
+  "與(?:他人|第三人)[^,]{0,4}(?:簽訂|約定)|(?:全條|本條|該條|全文|該約定|前開約定|上開約定)[^,]{0,8}刪除|失其效力");
+// "以上條件僅供參考" as a sentence of its own takes back what stands before it.
+const TAKES_BACK_ABOVE = /^(?:以上|上述|上開|前述|前開|前揭)[^,]{0,10}(?:舉例|參考|草稿|草案|未定案|不具(?:法律)?拘束力)/;
+// "例如未按時交付圖說": the example is about something else, not the amounts that follow.
+const OTHER_EXAMPLE = /例如(?!以下|下列|下述|如下)[^,\d]{2,}$/;
+const agreedPart = (whole: string) => {
+  if (NOT_THE_DEAL.test(whole)) return "";
+  const all = whole.split(",").filter((clause) => !OTHER_EXAMPLE.test(clause));
+  const later = all.findIndex((clause) => NOT_YET_AGREED.test(clause));
+  const clauses = later < 0 ? all : all.slice(0, later);
   const from = clauses.findIndex((clause) => HEARSAY.test(clause));
   if (from >= 0 && EXAMPLE_ABOVE.test(clauses[from])) return "";
-  return from < 0 ? sentence : clauses.slice(0, from).join(",");
+  return (from < 0 ? clauses : clauses.slice(0, from)).join(",");
 };
 
 const uncertain = (clause: string) => NOT_AGREED.test(clause) || summed(clause) || FORBIDDEN.test(clause) ||
@@ -169,13 +182,20 @@ function higher(best: MoneyRate | null, yuan: number, base: number, periods: num
   return !best || next.rate > best.rate ? next : best;
 }
 
+// A repayment that also settles another debt is not principal plus interest. Handling and service fees are
+// left out of the list on purpose: added to a loan they are a usual way to disguise interest (民法 §206).
+// ponytail: the whole conversion is dropped; subtract the named amount if real contracts need it.
+const OTHER_DEBT = /(?:其中|包含|包括|內含|含|併同|連同|加計)[^,]{0,16}(?:代墊|墊付|貨款|租金|押金|保證金|報酬|價金|工資|醫療費|學費|欠款|賠償|稅)|[元圓](?:整)?(?:為|係|屬)[^,]{0,16}(?:代墊|墊付|貨款|租金|押金|保證金|報酬|價金|工資|醫療費|學費|欠款|賠償|稅)/;
+
 export function findMoneyRates(all: string[], findNumbers: FindNumbers, oneTime: RegExp,
   stated: { loan: number | null; penalty: number | null } = { loan: null, penalty: null }): {
   loan: MoneyRate | null; penalty: MoneyRate | null;
 } {
-  const sentences = all.map((sentence) => currentPart(agreedPart(sentence))); // every scan below shares this list: amounts, rates, waivers and caps
+  const takenBack = all.findLastIndex((sentence) => TAKES_BACK_ABOVE.test(sentence));
+  const sentences = all.slice(takenBack + 1).map((sentence) => currentPart(agreedPart(sentence))); // every scan below shares this list: amounts, rates, waivers and caps
   const principal = waived(sentences, waivesInterest) ? null : uniqueBase(sentences, LOAN_BASE, findNumbers);
   const price = waived(sentences, waivesFine) || sentences.some(capped) ? null : uniqueBase(sentences, PRICE_BASE, findNumbers);
+  const mixedRepayment = sentences.some((sentence) => OTHER_DEBT.test(sentence));
   let loan: MoneyRate | null = null;
   let penalty: MoneyRate | null = null;
 
@@ -205,7 +225,7 @@ export function findMoneyRates(all: string[], findNumbers: FindNumbers, oneTime:
           const value = amount(periodInterest[1], findNumbers);
           if (value !== null) loan = higher(loan, value, principal, 365 / days, `每${days}日一期、${clause}`, stated.loan);
         }
-        const repayment = clause.match(REPAYMENT);
+        const repayment = mixedRepayment ? null : clause.match(REPAYMENT);
         if (repayment) {
           const months = amount(repayment[1], findNumbers);
           const value = amount(repayment[2], findNumbers);
