@@ -156,16 +156,52 @@ export const leaseRiskFindingEnglish: typeof riskFindingEnglish = {
   "lease-landlord-enters-anytime": { title: "Landlord may enter at any time or without notice", detail: "This clause lets the landlord enter without arranging a time. During the lease the landlord must keep the property fit for the agreed use (Civil Code §423), and item 9 of the required terms for residential lease forms calls for advance notice of necessary repair work. The notice does not spell out other kinds of entry, so this is a warning about likely disputes, not a statement that the clause is void.", suggestion: "Agree on a time in advance, for example three days' notice for repairs or inspections, with an exception for emergencies such as fire or water leaks." },
 };
 
+// Findings specific to the pasted-text checker; keep the original 13-rule table unchanged.
+export const textCheckRiskFindingEnglish: typeof riskFindingEnglish = {
+  "employ-hourly-below-min-wage": {
+    title: "Hourly wage of NT${hourly} is below the NT${minWage} minimum",
+    detail: "{context}The minimum hourly wage is NT${minWage}. Check the latest official rate; wages may not fall below this standard.",
+    suggestion: "Raise the hourly wage to at least NT${minWage}.",
+  },
+  "missing-jurisdiction": {
+    title: "No court of first instance specified",
+    detail: "The contract does not specify the court of first instance for disputes. Without an agreement, Civil Procedure Act §1 generally places jurisdiction with the court of the defendant's domicile, which may be unfavorable to you.",
+    suggestion: "Add a clause agreeing on Taiwan Taipei District Court as the court of first instance for disputes arising from this contract.",
+  },
+  "missing-penalty": {
+    title: "No breach or damages clause specified",
+    detail: "Without an express breach clause, a damages claim relies on the general rules of Civil Code §227 for nonperformance or incomplete performance, which can be harder to prove.",
+    suggestion: "Add a penalty clause (consider 0.1–0.3% per day with an overall cap), or specify how damages are calculated.",
+  },
+  "missing-signature-clause": {
+    title: "No signing or sealing method mentioned",
+    detail: "The contract does not specify how the parties sign or seal it, which may affect how its formation is determined.",
+    suggestion: "State that each party keeps one signed copy, or specify an electronic signature method (Electronic Signatures Act §5).",
+  },
+  "high-value-text": {
+    title: "Amount of NT${amount} detected",
+    detail: "For a contract worth at least NT$1 million, a lawyer should review breach, warranties, and intellectual property terms to reduce litigation risk.",
+    suggestion: "Seek a lawyer referral or ask counsel familiar with your industry to review the contract.",
+  },
+};
+
 type RiskFindingCopy = { id: string; title: string; detail: string; suggestion: string; params?: Record<string, number | string> };
 
 // English display copy for a finding; each field falls back to the original Traditional Chinese text.
 export function englishRiskFinding(f: RiskFindingCopy): { title: string; detail: string; suggestion: string } {
-  const copy = riskFindingEnglish[f.id] ?? leaseRiskFindingEnglish[f.id] ?? laborFindingEnglish[f.id];
+  const copy = riskFindingEnglish[f.id] ?? leaseRiskFindingEnglish[f.id] ?? laborFindingEnglish[f.id] ?? textCheckRiskFindingEnglish[f.id];
   if (!copy) return { title: f.title, detail: f.detail, suggestion: f.suggestion };
+  const amount = f.id === "high-value-text" ? f.title.match(/NT\$([\d,]+)/)?.[1] : undefined;
+  const start = f.id === "employ-hourly-below-min-wage" ? f.detail.match(/^到職日 ([\d/]+) 適用 ([\d-]+) 起的標準，/) : null;
+  const effective = f.id === "employ-hourly-below-min-wage" ? f.detail.match(/自 ([\d-]+) 起每小時/)?.[1] : undefined;
+  const context = start
+    ? `For a start date of ${start[1]}, the standard effective ${start[2]} applies. `
+    : effective ? `The announced standard effective ${effective} applies. ` : undefined;
+  const params = { ...f.params, ...(amount ? { amount } : {}), ...(context ? { context } : {}) };
   return {
-    title: fillRiskTemplate(copy.title, f.params) ?? f.title,
-    detail: fillRiskTemplate(copy.detail, f.params) ?? f.detail,
-    suggestion: fillRiskTemplate(copy.suggestion, f.params) ?? f.suggestion,
+    title: fillRiskTemplate(copy.title, params) ?? f.title,
+    detail: fillRiskTemplate(copy.detail, params) ?? f.detail,
+    suggestion: fillRiskTemplate(copy.suggestion, params) ?? f.suggestion,
   };
 }
 
