@@ -28,7 +28,8 @@ const WAIVE = "(?:免收|免付|免計|免除|不收|不計|不予計收|不予�
 const AGREE = "(?:雙方同意|雙方約定|甲方同意)?";
 // Every quieting phrase is listed and tied to the charge itself, so that unrelated terms
 // ("手續費免收", "乙方不得轉讓本契約") never hide a stated rate.
-const NOT_AGREED = new RegExp(`主張|聲稱|原約定|舊約|原約|草案|舉例|例如|其後|^前${COUNT}個?[月期]|^自第${COUNT}(?:個月|月|期)起|${COUNT}(?:個月|期|次)為止`);
+const NOT_THIS_DEAL = /主張|聲稱|原約定|舊約|原約|草案|舉例|例如/;
+const NOT_AGREED = new RegExp(`其後|^前${COUNT}個?[月期]|^自第${COUNT}(?:個月|月|期)起|${COUNT}(?:個月|期|次)為止`);
 const summed = (clause: string) => {
   const at = clause.search(/總計|合計|累計/);
   return at >= 0 && /[元圓%]/.test(clause.slice(at));
@@ -49,6 +50,11 @@ const PENALTY_CAPPED = /(?:違約金|罰款|罰金)[^,]{0,24}(?:為限|上限|�
 const PENALTY_ONCE = /(?:違約金|罰款|罰金)[^,]{0,8}(?:一次性|以一次計|以一次為限|僅收一次|不按日)/;
 const CONDITION = /^(?:乙方)?(?:如|若|倘)|[者時]$/;
 
+// A cap or one-time wording on another penalty (early termination, confidentiality…) says nothing about the late fine.
+const OTHER_PENALTY = /解約|終止|解除|提前|保密|競業|轉包|轉讓|轉租|中途|瑕疵|侵權/;
+const aboutLateness = (clause: string, i: number, all: string[]) => !OTHER_PENALTY.test(clause) &&
+  !(i > 0 && /[者時]$/.test(all[i - 1]) && OTHER_PENALTY.test(all[i - 1]));
+
 const uncertain = (clause: string) => NOT_AGREED.test(clause) || summed(clause) || FORBIDDEN.test(clause) ||
   (LIMITED.test(clause) && LIMIT_SCOPE.test(clause) && !LOAN_TERM.test(clause));
 // "如期清償者，利息免收" is a conditional discount: the stated rate still applies otherwise.
@@ -65,6 +71,7 @@ function amount(raw: string, findNumbers: FindNumbers): number | null {
 function uniqueBase(sentences: string[], pattern: RegExp, findNumbers: FindNumbers): number | null {
   let found: number | null = null;
   for (const sentence of sentences) {
+    if (NOT_THIS_DEAL.test(sentence)) continue;
     for (const clause of sentence.split(",")) {
       const match = clause.match(pattern);
       if (!match) continue;
@@ -85,22 +92,22 @@ function higher(best: MoneyRate | null, rate: number, from: string): MoneyRate |
 export function findMoneyRates(sentences: string[], findNumbers: FindNumbers, oneTime: RegExp): {
   loan: MoneyRate | null; penalty: MoneyRate | null;
 } {
-  const all = sentences.join(",").split(",");
   const principal = waives(sentences, INTEREST_WAIVED) ? null : uniqueBase(sentences, LOAN_BASE, findNumbers);
-  const price = waives(sentences, PENALTY_WAIVED) || all.some((c) => PENALTY_CAPPED.test(c) || PENALTY_ONCE.test(c))
+  const price = waives(sentences, PENALTY_WAIVED) || sentences.some((s) =>
+    s.split(",").filter(aboutLateness).some((c) => PENALTY_CAPPED.test(c) || PENALTY_ONCE.test(c)))
     ? null : uniqueBase(sentences, PRICE_BASE, findNumbers);
   let loan: MoneyRate | null = null;
   let penalty: MoneyRate | null = null;
 
   for (const sentence of sentences) {
     const clauses = sentence.split(",");
-    if (clauses.some(uncertain)) continue;
+    if (NOT_THIS_DEAL.test(sentence) || clauses.filter(aboutLateness).some(uncertain)) continue;
     const daysRaw = clauses.map((clause) => clause.match(PERIOD_DAYS)?.[1]).filter((v): v is string => Boolean(v));
     const days = daysRaw.length === 1 ? amount(daysRaw[0], findNumbers) : null;
     // onceFrom[i]: some clause from i onwards calls the fine one-time. Built backwards to stay linear.
     const onceFrom: boolean[] = [];
     for (let i = price === null ? -1 : clauses.length - 1; i >= 0; i--) {
-      onceFrom[i] = Boolean(onceFrom[i + 1]) || (oneTime.test(clauses[i]) && !/報酬|總價|價金/.test(clauses[i]));
+      onceFrom[i] = Boolean(onceFrom[i + 1]) || (aboutLateness(clauses[i], i, clauses) && oneTime.test(clauses[i]) && !/報酬|總價|價金/.test(clauses[i]));
     }
     for (const [i, clause] of clauses.entries()) {
       if (principal !== null) {
