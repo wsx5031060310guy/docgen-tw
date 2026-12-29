@@ -1,5 +1,5 @@
 // Money-based rates: accept only complete, explicitly listed clauses. The caller
-// passes normalized sentences and its existing Chinese/Arabic number parser.
+// passes normalized sentences, its Chinese/Arabic number parser and its one-time-fine pattern.
 type NumberHit = { value: number; start: number; end: number };
 type FindNumbers = (text: string) => NumberHit[];
 export type MoneyRate = { rate: number; from: string };
@@ -22,11 +22,35 @@ const REPAYMENT = new RegExp(`^${NUMBER}個月後應(?:償還|返還)${CURRENCY}
 const PENALTY = new RegExp(
   `^(?:每逾一日罰款|逾期一日罰款|每日罰款|逾期每日加計違約金|逾期一日扣|每遲延一日應給付違約金)${CURRENCY}${NUMBER}${YUAN}(?:整)?$`,
 );
-// An unqualified amount in these contexts is not an agreed recurring charge.
-const UNCERTAIN = /不得|並無|最高|不超過|為限|上限|僅|只|前三個月|其後|自第[\d一二兩三四五六七八九十]{1,3}(?:個月|月|期)起|為止|主張|聲稱|原約定|舊約|原約|草案|總計|合計|累計|舉例|例如/;
-// Any later sentence may waive the charge or cap its total, so these are checked on the whole text.
-const WAIVED = /免收|免付|免計|免除|免息|無息|不計息|不收|不予計收|不予收取|停止計收/;
-const CAPPED = /(?:違約金|罰款|罰金).{0,40}(?:為限|上限|不超過|不得超過|不得逾|最高|至多|封頂)/;
+const COUNT = "[\\d一二兩三四五六七八九十]{1,3}";
+const CHARGE = "(?:利息|違約金|罰款|罰金)";
+const WAIVE = "(?:免收|免付|免計|免除|不收|不計|不予計收|不予收取|停止計收)";
+const AGREE = "(?:雙方同意|雙方約定|甲方同意)?";
+// Every quieting phrase is listed and tied to the charge itself, so that unrelated terms
+// ("手續費免收", "乙方不得轉讓本契約") never hide a stated rate.
+const NOT_AGREED = new RegExp(`主張|聲稱|原約定|舊約|原約|草案|舉例|例如|其後|^前${COUNT}個?[月期]|^自第${COUNT}(?:個月|月|期)起|${COUNT}(?:個月|期|次)為止`);
+const SUMMED = /(?:總計|合計|累計).*(?:元|圓|%)/;
+const FORBIDDEN = new RegExp(`(?:不得|並無)(?:另行|另|再|向乙方|按月|按日){0,2}(?:收取|計收|加計|請求)?(?:任何|前項|上開)?(?:每月|每日)?${CHARGE}|不得(?:向乙方)?(?:收取|計收|計罰|計息|加計)$`);
+const LIMITED = /最高|不超過|不得超過|不得逾|為限|上限|至多|僅|只/;
+const LIMIT_SCOPE = new RegExp(`${CHARGE}|收取|計收|計罰|元|圓|%|${COUNT}(?:個月|期|次|日|天)`);
+const LOAN_TERM = /^(?:借款|還款|清償)?期[間限]/;
+const INTEREST_WAIVED = new RegExp(
+  `^${AGREE}(?:(?:本借款|本件借款|借款|前項|上開|前${COUNT}個?[月期])之?)?利息(?:部分)?(?:全部|全數|全額|一律|均)?${WAIVE}$|` +
+  `^${AGREE}(?:自第${COUNT}(?:個月|月|期)起)?${WAIVE}(?:全部|一切|前${COUNT}個?[月期]之?)?利息$|` +
+  `^${AGREE}(?:本借款|本件借款|借款)?(?:改為|變更為|為|係|屬)?(?:無息|免息|不計息)(?:借款|借貸)?$`,
+);
+const PENALTY_WAIVED = new RegExp(
+  `^${AGREE}(?:(?:前項|上開|逾期)之?)?(?:違約金|罰款|罰金)(?:部分)?(?:全部|全數|全額|一律|均)?${WAIVE}$|^${AGREE}${WAIVE}(?:全部|一切)?(?:違約金|罰款|罰金)$`,
+);
+const PENALTY_CAPPED = /(?:違約金|罰款|罰金)[^,]{0,24}(?:為限|上限|不超過|不得超過|不得逾|最高|至多|封頂)/;
+const PENALTY_ONCE = /(?:違約金|罰款|罰金)[^,]{0,8}(?:一次性|以一次計|以一次為限|僅收一次|不按日)/;
+const CONDITION = /^(?:乙方)?(?:如|若|倘)|[者時]$/;
+
+const uncertain = (clause: string) => NOT_AGREED.test(clause) || SUMMED.test(clause) || FORBIDDEN.test(clause) ||
+  (LIMITED.test(clause) && LIMIT_SCOPE.test(clause) && !LOAN_TERM.test(clause));
+// "如期清償者，利息免收" is a conditional discount: the stated rate still applies otherwise.
+const waives = (sentences: string[], pattern: RegExp) => sentences.some((s) =>
+  s.split(",").some((clause, i, all) => pattern.test(clause) && !(i > 0 && CONDITION.test(all[i - 1]))));
 const round = (value: number) => Number(value.toFixed(4));
 
 function amount(raw: string, findNumbers: FindNumbers): number | null {
@@ -41,7 +65,7 @@ function uniqueBase(sentences: string[], pattern: RegExp, findNumbers: FindNumbe
     for (const clause of sentence.split(",")) {
       const match = clause.match(pattern);
       if (!match) continue;
-      const value = amount(match[1], findNumbers);
+      const value = /^[另再]/.test(clause) ? null : amount(match[1], findNumbers); // a second loan, even of the same size
       if (value === null || (found !== null && found !== value)) return null;
       found = value;
     }
@@ -55,21 +79,22 @@ function higher(best: MoneyRate | null, rate: number, from: string): MoneyRate |
   return !best || next.rate > best.rate ? next : best;
 }
 
-export function findMoneyRates(sentences: string[], findNumbers: FindNumbers): {
+export function findMoneyRates(sentences: string[], findNumbers: FindNumbers, oneTime: RegExp): {
   loan: MoneyRate | null; penalty: MoneyRate | null;
 } {
-  if (sentences.some((s) => WAIVED.test(s))) return { loan: null, penalty: null };
-  const principal = uniqueBase(sentences, LOAN_BASE, findNumbers);
-  const price = sentences.some((s) => CAPPED.test(s)) ? null : uniqueBase(sentences, PRICE_BASE, findNumbers);
+  const all = sentences.join(",").split(",");
+  const principal = waives(sentences, INTEREST_WAIVED) ? null : uniqueBase(sentences, LOAN_BASE, findNumbers);
+  const price = waives(sentences, PENALTY_WAIVED) || all.some((c) => PENALTY_CAPPED.test(c) || PENALTY_ONCE.test(c))
+    ? null : uniqueBase(sentences, PRICE_BASE, findNumbers);
   let loan: MoneyRate | null = null;
   let penalty: MoneyRate | null = null;
 
   for (const sentence of sentences) {
-    if (UNCERTAIN.test(sentence)) continue;
     const clauses = sentence.split(",");
+    if (clauses.some(uncertain)) continue;
     const daysRaw = clauses.map((clause) => clause.match(PERIOD_DAYS)?.[1]).filter((v): v is string => Boolean(v));
     const days = daysRaw.length === 1 ? amount(daysRaw[0], findNumbers) : null;
-    for (const clause of clauses) {
+    for (const [i, clause] of clauses.entries()) {
       if (principal !== null) {
         for (const { period, pattern } of INTEREST) {
           const match = clause.match(pattern);
@@ -92,7 +117,8 @@ export function findMoneyRates(sentences: string[], findNumbers: FindNumbers): {
       if (price !== null) {
         const match = clause.match(PENALTY);
         const value = match ? amount(match[1], findNumbers) : null;
-        if (value !== null) penalty = higher(penalty, value / price * 100, clause);
+        const once = clauses.slice(i).some((c) => oneTime.test(c) && !/報酬|總價|價金/.test(c));
+        if (value !== null && !once) penalty = higher(penalty, value / price * 100, clause);
       }
     }
   }

@@ -664,7 +664,7 @@ function runExtractedRules(sentences: string[]): RiskFinding[] {
     runRiskCheck({ templateId, values, fullText: "" });
   const findings: RiskFinding[] = [];
 
-  const money = findMoneyRates(sentences, findNumbers);
+  const money = findMoneyRates(sentences, findNumbers, ONE_TIME);
   const statedLoan = findLoanRate(sentences);
   const loan = money.loan && (!statedLoan || money.loan.rate > statedLoan.rate) ? money.loan : statedLoan;
   if (loan) {
