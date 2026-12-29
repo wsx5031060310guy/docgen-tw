@@ -9,7 +9,8 @@ const NUMBER = "([\\d.零〇○一壹二貳兩三參叁四肆五伍六陸七柒�
 const CURRENCY = "(?:新[臺台]幣|NT\\$)?";
 const YUAN = "(?:元|圓)";
 const LOAN_BASE = new RegExp(`(?:借款本金|借款|借貸|貸與|本金)${CURRENCY}${NUMBER}${YUAN}(?:整)?`, "g");
-const PRICE_BASE = new RegExp(`(?:報酬總額|總報酬|報酬|總價|價金|承攬總額)${CURRENCY}${NUMBER}${YUAN}(?:整)?`, "g");
+// A late penalty counts against whichever is stated nearest: the price or the principal.
+const PRICE_BASE = new RegExp(`(?:借款本金|借款|借貸|貸與|本金|報酬總額|總報酬|報酬|總價|價金|承攬總額)${CURRENCY}${NUMBER}${YUAN}(?:整)?`, "g");
 // An instalment (「每月償還本金 5,000 元」「第一期報酬」) is not the whole amount, unless nothing else is stated.
 const INSTALMENT = /(?:[償返歸攤繳]?還|清償|第[^,]{1,4}期[^,]{0,4}|每[月期週周年][^,]{0,4})[之的]?(?:借款)?$/;
 const INTEREST = [
@@ -94,7 +95,7 @@ export function findMoneyRates(text: string[], findNumbers: FindNumbers,
 
   for (let i = 0; i < text.length; i++) {
     const principal = principals[i];
-    const price = prices[i] ?? principals[i]; // a loan counts its late penalty against the principal
+    const price = prices[i];
     const periodDays = days[i];
     const sentence = text[i];
     if (principal !== null) {
