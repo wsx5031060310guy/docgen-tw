@@ -212,6 +212,20 @@ describe("簽署邀請信", () => {
 });
 
 describe("修改合約內容", () => {
+  it("修改條文仍保留建立編號，且不接受請求覆寫編號", async () => {
+    vi.stubEnv("DATABASE_URL", "postgresql://fake.invalid/fake");
+    const original = { id: "first", hash: "original-hash" };
+    fake.existing = { id: "demo", uid: "tester", templateId: "freelance", signingStatus: "AWAITING_RECIPIENT", values: { ...NAMES, __submission: original } };
+    const response = await editValues(
+      new Request("http://localhost/api", { method: "PATCH", body: JSON.stringify({ values: { ...NAMES, amount: "120000", __submission: { id: "stolen", hash: "bad" } } }) }),
+      { params: Promise.resolve({ id: "demo" }) },
+    );
+    expect(response.status).toBe(200);
+    expect(fake.updated?.values).toMatchObject({ amount: "120000", __submission: original });
+    expect(fake.snapshot?.values).toMatchObject({ __submission: original });
+    expect(fake.updated?.content).not.toContain("__submission");
+  });
+
   it.each([
     ["乙方建立，送 a", "b", { creator_party: "a" }],
     ["乙方建立，沒有送", "b", {}],

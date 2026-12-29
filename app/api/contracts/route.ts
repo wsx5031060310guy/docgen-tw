@@ -2,8 +2,9 @@ import { NextResponse } from "next/server";
 import crypto from "node:crypto";
 import { buildContractDocument } from "@/lib/templates";
 import { persistSignaturePng } from "@/lib/services/signing_service";
-import { createContract } from "@/lib/contract-store";
+import { createContract, createContractOnce, findContractBySubmission, type StoredContract } from "@/lib/contract-store";
 import { checkContractNumbers } from "@/lib/contract-number-check";
+import { submissionContent } from "@/lib/contract-submission";
 import { numberSubmitError } from "@/lib/i18n/pages/contract-new";
 import { creatorNameOf, normalizeCreatorParty } from "@/lib/contract-party";
 import { parseMilestonesFromValues } from "@/lib/milestone-parser";
@@ -17,6 +18,7 @@ import {
 } from "@/lib/billing";
 import {
   claimDraft,
+  findDraft,
   markDraftContract,
   releaseDraft,
 } from "@/lib/contract-bot";
@@ -30,6 +32,7 @@ interface CreateContractPayload {
   autoMilestones?: boolean;
   draftId?: string;
   draftToken?: string;
+  submissionId?: string;
 }
 
 // GET /api/contracts?status=&template=&q=
@@ -84,6 +87,9 @@ export async function POST(req: Request) {
   } catch {
     return NextResponse.json({ error: "Invalid JSON" }, { status: 400 });
   }
+  if (!body || typeof body !== "object" || Array.isArray(body)) {
+    return NextResponse.json({ error: "Invalid JSON" }, { status: 400 });
+  }
 
   const {
     templateId,
@@ -94,7 +100,11 @@ export async function POST(req: Request) {
     autoMilestones,
     draftId,
     draftToken,
+    submissionId,
   } = body;
+  if (submissionId !== undefined && (typeof submissionId !== "string" || !/^[0-9a-f]{8}-[0-9a-f]{4}-4[0-9a-f]{3}-[89ab][0-9a-f]{3}-[0-9a-f]{12}$/i.test(submissionId))) {
+    return NextResponse.json({ error: "送出編號無效" }, { status: 400 });
+  }
   if (
     (draftId !== undefined && typeof draftId !== "string") ||
     (draftToken !== undefined && typeof draftToken !== "string") ||
@@ -103,9 +113,10 @@ export async function POST(req: Request) {
     return NextResponse.json({ error: "草稿編號與授權 token 必須一起提供" }, { status: 400 });
   }
   // partyASignature 是建立者的簽名；建立者是乙方時由 values.creator_party 標示。
-  if (!templateId || !rawValues || !partyASignature) {
+  if (typeof templateId !== "string" || !templateId.trim() || !rawValues || typeof rawValues !== "object" || Array.isArray(rawValues) || typeof partyASignature !== "string" || !partyASignature.trim()) {
     return NextResponse.json({ error: "缺少必要欄位（範本/欄位/甲方簽名）" }, { status: 400 });
   }
+  if (Object.hasOwn(rawValues, "__submission")) return NextResponse.json({ error: "欄位名稱無效" }, { status: 400 });
   const values = normalizeCreatorParty(templateId, rawValues);
   if (!values) {
     return NextResponse.json({ error: "建立者身分只能是甲方或乙方" }, { status: 400 });
@@ -116,14 +127,47 @@ export async function POST(req: Request) {
     return NextResponse.json({ error: numberSubmitError(templateId, ...numberError) }, { status: 400 });
   }
 
+  const submission = submissionId ? {
+    id: submissionId.toLowerCase(),
+    hash: crypto.createHash("sha256").update(submissionContent({ templateId, values, recipientName, recipientEmail, autoMilestones })).digest("hex"),
+  } : undefined;
+  const duplicateResponse = (existing: StoredContract, ownerUid: string, fromDraft: boolean) => {
+    if ((existing.values.__submission as unknown as { hash?: string } | undefined)?.hash !== submission?.hash) {
+      return NextResponse.json({ error: "同一送出編號的內容已變更，請重新送出" }, { status: 409 });
+    }
+    const origin = req.headers.get("origin") ?? process.env.NEXT_PUBLIC_SITE_URL ?? "http://localhost:3000";
+    return NextResponse.json({
+      id: existing.id, values: existing.values, document: buildContractDocument(existing.templateId, existing.values),
+      signingStatus: existing.signingStatus, signingToken: existing.signingToken,
+      senderSignatureUrl: existing.senderSignatureUrl,
+      recipientSignUrl: `${origin}/contracts/${existing.id}/sign?token=${existing.signingToken}`,
+      alreadyCreated: true, milestonesCreated: 0,
+      ...(fromDraft ? {} : { uid: ownerUid }),
+    });
+  };
+
   // Identity + monthly quota gate (FREE = 3 / month).
   const claimedDraft = draftId && draftToken ? await claimDraft(draftId, draftToken) : null;
   if (draftId && !claimedDraft) {
+    const validDraft = await findDraft(draftId, draftToken!);
+    if (validDraft && submission) {
+      // The first request may still be saving its signature. Wait briefly for its contract.
+      for (let attempt = 0; attempt < 50; attempt += 1) {
+        const existing = await findContractBySubmission(validDraft.uid, submission.id);
+        if (existing) return duplicateResponse(existing, validDraft.uid, true);
+        if (req.signal.aborted) break;
+        await new Promise((resolve) => setTimeout(resolve, 500));
+      }
+    }
     return NextResponse.json({ error: "草稿連結無效、已過期或已使用" }, { status: 409 });
   }
   let uid = claimedDraft?.uid ?? readUidFromRequest(req as unknown as Request);
   const setUidCookie = !claimedDraft && !uid;
   if (!uid) uid = newUid();
+  if (submission) {
+    const existing = await findContractBySubmission(uid, submission.id);
+    if (existing) return duplicateResponse(existing, uid, Boolean(claimedDraft));
+  }
   let status;
   try {
     status = await getBillingStatus(uid);
@@ -157,7 +201,7 @@ export async function POST(req: Request) {
     // Persist sender signature image, hash for audit
     const tempId = crypto.randomBytes(8).toString("hex");
     const sigRecord = await persistSignaturePng(tempId, partyASignature);
-    stored = await createContract({
+    const input = {
       templateId,
       values,
       client: creatorNameOf(values),
@@ -172,7 +216,13 @@ export async function POST(req: Request) {
       recipientName: recipientName ?? null,
       recipientEmail: recipientEmail ?? null,
       uid,
-    });
+      submission,
+    };
+    const result = submission
+      ? await createContractOnce(input)
+      : { contract: await createContract(input), alreadyCreated: false };
+    stored = result.contract;
+    if (result.alreadyCreated) return duplicateResponse(stored, uid, Boolean(claimedDraft));
   } catch (error) {
     if (claimedDraft) await releaseDraft(claimedDraft.id);
     throw error;
@@ -231,6 +281,7 @@ export async function POST(req: Request) {
       document,
       signingStatus: stored.signingStatus,
       signingToken: stored.signingToken,
+      senderSignatureUrl: stored.senderSignatureUrl,
       recipientSignUrl,
       milestonesCreated,
       // A draft link may be opened by anyone holding it; don't echo the owner's uid.
