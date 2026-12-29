@@ -28,7 +28,9 @@ const WAIVE = "(?:免收|免付|免計|免除|不收|不計|不予計收|不予�
 const AGREE = "(?:雙方同意|雙方約定|甲方同意)?";
 // Every quieting phrase is listed and tied to the charge itself, so that unrelated terms
 // ("手續費免收", "乙方不得轉讓本契約") never hide a stated rate.
-const NOT_THIS_DEAL = /主張|聲稱|原約定|舊約|原約|草案|舉例|例如/;
+const SUPERSEDED = /舊約|原約|草案/;
+const STILL_APPLIES = /仍|繼續|維持|沿用|不變/;
+const NOT_THIS_DEAL = new RegExp(`${SUPERSEDED.source}|主張|聲稱|舉例|例如`);
 const NOT_AGREED = new RegExp(`其後|^前${COUNT}個?[月期]|^自第${COUNT}(?:個月|月|期)起|${COUNT}(?:個月|期|次)為止`);
 const summed = (clause: string) => {
   const at = clause.search(/總計|合計|累計/);
@@ -92,8 +94,10 @@ function higher(best: MoneyRate | null, rate: number, from: string): MoneyRate |
 export function findMoneyRates(sentences: string[], findNumbers: FindNumbers, oneTime: RegExp): {
   loan: MoneyRate | null; penalty: MoneyRate | null;
 } {
-  const principal = waives(sentences, INTEREST_WAIVED) ? null : uniqueBase(sentences, LOAN_BASE, findNumbers);
-  const price = waives(sentences, PENALTY_WAIVED) || sentences.some((s) =>
+  // Waivers and caps of a replaced agreement no longer protect anyone, so they must not quiet the current terms.
+  const terms = sentences.filter((s) => !SUPERSEDED.test(s) || STILL_APPLIES.test(s));
+  const principal = waives(terms, INTEREST_WAIVED) ? null : uniqueBase(sentences, LOAN_BASE, findNumbers);
+  const price = waives(terms, PENALTY_WAIVED) || terms.some((s) =>
     s.split(",").filter(aboutLateness).some((c) => PENALTY_CAPPED.test(c) || PENALTY_ONCE.test(c)))
     ? null : uniqueBase(sentences, PRICE_BASE, findNumbers);
   let loan: MoneyRate | null = null;
