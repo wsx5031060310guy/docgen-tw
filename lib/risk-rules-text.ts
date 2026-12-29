@@ -7,6 +7,7 @@
 import { findDates, minWageForStart, runRiskCheck, type RiskFinding, summarizeRisk } from "./risk-rules";
 import { checkLaborText } from "./risk-rules-labor";
 import { checkLeaseText } from "./risk-rules-lease";
+import { findMoneyRates } from "./risk-rules-money";
 
 const DIGITS: Record<string, number> = {
   零: 0, 〇: 0, "○": 0, 一: 1, 壹: 1, 二: 2, 貳: 2, 兩: 2, 三: 3, 參: 3, 叁: 3, 四: 4, 肆: 4,
@@ -663,7 +664,9 @@ function runExtractedRules(sentences: string[]): RiskFinding[] {
     runRiskCheck({ templateId, values, fullText: "" });
   const findings: RiskFinding[] = [];
 
-  const loan = findLoanRate(sentences);
+  const money = findMoneyRates(sentences, findNumbers);
+  const statedLoan = findLoanRate(sentences);
+  const loan = money.loan && (!statedLoan || money.loan.rate > statedLoan.rate) ? money.loan : statedLoan;
   if (loan) {
     const note = loan.from ? `（由${loan.from} 換算）` : "";
     findings.push(
@@ -673,8 +676,12 @@ function runExtractedRules(sentences: string[]): RiskFinding[] {
       })),
     );
   }
-  const penalty = findDailyPenalty(sentences);
-  if (penalty !== null) findings.push(...check("freelance", { penalty_rate: String(penalty) }));
+  const statedPenalty = findDailyPenalty(sentences);
+  const moneyPenalty = money.penalty && (statedPenalty === null || money.penalty.rate > statedPenalty) ? money.penalty : null;
+  const penalty = moneyPenalty?.rate ?? statedPenalty;
+  if (penalty !== null) findings.push(...check("freelance", { penalty_rate: String(penalty) }).map((f) => ({
+    ...f, detail: f.detail + (moneyPenalty ? `（由${moneyPenalty.from} 換算）` : ""),
+  })));
   const hours = findDailyHours(sentences);
   if (hours !== null) findings.push(...check("employ", { work_hours: String(hours) }));
   return findings;
