@@ -172,7 +172,6 @@ const LANDLORD = "(?:甲方|出租人|出租方|房東|屋主)";
 // 「承租人（以下簡稱甲方）」：甲乙和一般寫法相反，看不出誰是誰就不判斷。
 const SWAPPED = /(?:承租[人方]?|房客)[^。;\n出乙]{0,30}甲方|甲方[^。;\n出乙]{0,20}(?:承租|房客)/;
 const RENT = "(?:租金|房租|租賃費用)";
-const NOT_TENANT = "乙承房租客";
 const ACTS: [RiskFinding, string][] = [
   [SUBSIDY, `(?:申請|請領|申領|領取|申辦)${gap(10, "，、")}(?:租金補貼|租金補助|租屋補貼|租屋補助|房租補貼|房租補助|租屋津貼|租補)(?:之?申請|方案)?`],
   [TAX, `(?:申報|列報)${gap(8)}${RENT}(?:支出)?(?:列舉|特別|扣除額?|或){0,4}|${RENT}(?:支出)?${gap(6)}(?:報稅|抵稅|節稅|(?:申報|列報|列為)(?:綜合|個人){0,2}(?:所得稅|綜所稅)?[之的]?(?:列舉|特別)?(?:扣除額?)?)(?:扣抵|使用)?`],
@@ -180,11 +179,11 @@ const ACTS: [RiskFinding, string][] = [
 ];
 const BAN = "(?:均|皆|亦|也|並|且|絕對|一律)?(?:不得|不可以?|不能|不准|不許|禁止|嚴禁)";
 const ANY_ACT = ACTS.map(([, act]) => act).join("|");
-const BANNED = whole(`${gap(20, "退還終期")}(?<who>${TENANT}${gap(10)})?${BAN}(?<acts>${gap(16, NOT_TENANT.slice(0, 2) + "客")}(?:${ANY_ACT})(?:[、或及與和並]${gap(8)}(?:${ANY_ACT})){0,2})`);
+const BANNED = whole(`${gap(20, "退還終期")}(?<who>${TENANT}${gap(10)})?${BAN}(?<acts>${gap(16, "乙承客讓使同兩二筆份收費供續")}(?:${ANY_ACT})(?:[、或及與和並]${gap(8)}(?:${ANY_ACT})){0,2})`);
 const UNTOLD = "(?:(?:不經|無須|無需|毋須|毋庸|不必|不用|不)(?:事先|事前)?(?:通知|告知|預告))?";
-const ANY_TIME = whole(`${gap(20, "退還後")}(?<who>${LANDLORD}${gap(10)})?(?:得|可以?|有權)${gap(8, "內")}${UNTOLD}(?:隨時|任意時間)${UNTOLD}${gap(10)}(?:進入|進出|入內|進屋|進房)${gap(16, "急災漏火通約社區公共")}`);
+const ANY_TIME = whole(`${gap(20, "退還後")}(?<who>${LANDLORD}${gap(10, "乙承客")})?(?:得|可以?|有權)${gap(8, "內依")}${UNTOLD}(?:隨時|任意時間)${UNTOLD}${gap(10, "依請邀")}(?:(?:進入|進出)${gap(8, "急災漏火通約社區公共機車頂梯")}(?:屋|住宅|住處|處所|租賃物|標的|房間|套房|雅房|室內)|入內|進屋|進房)${gap(16, "急災漏火通約社區公共機車頂梯")}`);
 // 搬走以後、交屋以前的事，不是租期內的限制
-const NOT_DURING = /(?:退租|返還|交還|點交|清空|搬離|搬遷|遷出|交屋|屆滿|期滿|終止|到期)[^,]{0,12}[前後]/;
+const NOT_DURING = /(?:退租|返還|交還|點交|清空|搬離|搬遷|遷出|交屋|屆滿|期滿|終止|結束|到期)[^,]{0,12}[前後]/;
 const NO_NOTICE = whole(`(?:且|並)?(?:無須|無需|毋須|毋庸|不必|不用|不須|不需|免)(?:事先|事前|另行|先行?|提前)?(?:通知|告知|知會)(?:或徵得)?(?:${TENANT})?(?:同意)?`);
 
 const DEPOSIT_WORD = /押|保證金|擔保金/;
@@ -192,12 +191,12 @@ const MONEY = "(?:新[臺台]幣|NT\\$|\\$)?";
 const N = "\\d[\\d.]*|[零一二兩三四五六七八九十百千萬壹貳參肆伍陸柒捌玖拾佰仟]+";
 const CHANGED = "退還扣抵補加減續調改讓折分筆各";
 const NUMERAL = "\\d一二兩三四五六七八九十";
-const DEPOSIT = whole(`${gap(20, CHANGED)}(?:應|須)?${gap(12, CHANGED)}(?:押租?金|押租保證金|履約保證金)${gap(6, CHANGED + NUMERAL)}(?:(?<months>${N})個月(?:之|的)?(?:租金|房租)?(?:總額)?(?:(?:共|計|共計|即|合計)${MONEY}(?:${N})[元圓]整?)?|${MONEY}(?<amount>${N})[元圓]整?)(?:予${LANDLORD}|作為${gap(6)}擔保)?`);
+const DEPOSIT = whole(`${gap(20, CHANGED)}(?:應|須)?${gap(12, CHANGED)}(?:押租?金|押租保證金|履約保證金)(?:之|的)?(?:金額|數額|總額)?(?:約定|訂)?(?:為|是|計|共計?|合計|相當於|等於|以|收取?|繳納?|:){0,2}(?:(?<months>${N})個月(?:之|的)?(?:租金|房租)?(?:總額)?(?:(?:共|計|共計|即|合計)${MONEY}(?:${N})[元圓]整?)?|${MONEY}(?<amount>${N})[元圓]整?)(?:予${LANDLORD}|作為${gap(6)}擔保)?`);
 const RENT_IS = whole(`${gap(20, CHANGED)}(?:應|須)?${gap(6, CHANGED)}(?:月租金?|租金|房租)${gap(5, CHANGED + NUMERAL)}${MONEY}(?<amount>${N})[元圓]整?`);
 const NUMBER = new RegExp(N);
 const RETURNED_AT_END = /^[^,但免]{0,12}(?:屆滿|期滿|終止|到期)[^,但免]{0,12}(?:返還|退還)[^,但免]{0,6}$/;
-// 談到金額會變、會退、可以不收，就看不出最後收多少。
-const UNSETTLED = /(?:已|業經|全數|全額)[^,。;\n]{0,8}[退返]|調[高漲升降整]|提高|降為|減為|改為|改以|優惠|折|免收|免付|分期|分[\d一二兩三四]{1,2}[期筆次]|補繳|已退|退回|先前|原押金|舊|外幣|日[圓幣]|美[元金]|人民幣|港幣|歐元/;
+// 談到金額會變、會退、可以不收，或租金不是按月算，就看不出最後收幾個月。
+const UNSETTLED = /每(?!(?:個|一)?月)[^,。;\n]{0,4}租|(?:租金|房租)[^,。;\n]{0,4}每(?!(?:個|一)?月)|[週周日年季]租(?!賃)|(?:已|業經|全數|全額)[^,。;\n]{0,8}[退返]|調[高漲升降整]|提高|降為|減為|改為|改以|優惠|折|免收|免付|分期|分[\d一二兩三四]{1,2}[期筆次]|補繳|已退|退回|先前|原押金|舊|外幣|日[圓幣]|美[元金]|人民幣|港幣|歐元/;
 
 function deposit(text: string, sentences: string[][], find: FindNumbers): RiskFinding | null {
   if (UNSETTLED.test(text)) return null;
@@ -245,7 +244,7 @@ export function checkLeaseText(text: string, find: FindNumbers): RiskFinding[] {
     bans.forEach((ban, i) => {
       // 這一段沒寫是誰，就要前面寫的是承租人、而且沒提到房東
       const before = clauses.slice(0, i).join();
-      if (!ban || (!ban.who && (new RegExp(LANDLORD).test(before) || !new RegExp(TENANT).test(before)))) return;
+      if (!ban || new RegExp(LANDLORD).test(clauses[i]) || (!ban.who && (new RegExp(LANDLORD).test(before) || !new RegExp(TENANT).test(before)))) return;
       for (const [finding, act] of ACTS) if (new RegExp(act).test(ban.acts)) found.add(finding);
     });
   }

@@ -50,6 +50,11 @@ describe("看不懂就不出聲", () => {
     expect(said(lease, wording.lease)).toEqual([]);
   });
 
+  it("另外找人專挑會說錯的句子出題，一句都不可以提醒", () => {
+    expect(wording.laborQuiet.filter((text) => labor(text) !== "")).toEqual([]);
+    expect(wording.leaseQuiet.filter((text) => lease(text) !== "")).toEqual([]);
+  });
+
   it("前後文讓意思反過來", () => {
     const quiet = (check: (text: string) => string, texts: string[]) => texts.filter((text) => check(text) !== "");
     expect(quiet(labor, [

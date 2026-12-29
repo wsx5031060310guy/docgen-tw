@@ -14,6 +14,8 @@ const STARTS_NEW_ITEM = new RegExp(`^(?:$|${NUMBERING})`);
 const ABOUT_CLAUSES = /不得記載|不得約定|無效|效力|作廢|刪除|不生效|不適用|違法|範例|舉例|例如|錯誤|修正前|修訂前|舊約|原約|前約|前次|前租約|先前|草案|草稿/;
 const TITLE = /^[^,]{0,20}(?:契約|合約|協議|約定|同意)書?$/;
 const POINTS_BACK = /^(?:但|惟|然|上述|前述|前項|前開|上開|前條|本條|本項|該|此|以上|除)/;
+// 在轉述或評論別人的寫法，不是雙方的約定
+const REPORTED = /主張|聲稱|舉發|檢舉|申訴|杜絕|被迫|歧視|刁難|干預|私自|要求[^,]{0,8}(?:放棄|不得|離職)|實屬|屬於?違|糾紛|市價|行情/;
 const QUOTED = /[「」『』"“”□☐☑■(){}\[\]]/;
 
 /** 每一句切成逗號分隔的片段；不能單獨看懂的句子整句略過。整份在談條款效力時，回傳空清單。 */
@@ -30,7 +32,7 @@ export function directSentences(text: string): string[][] {
     sentences.forEach((raw, n) => {
       const s = raw.replace(LEADING_NUMBER, "");
       const skip = underHeading || (n === 0 && cutOff) || (n === sentences.length - 1 && lastIsOpen)
-        || QUOTED.test(s) || POINTS_BACK.test(sentences[n + 1] ?? "") || POINTS_BACK.test((sentences[n + 1] === "" || n === sentences.length - 1 ? lines[i + 1] ?? "" : "").replace(LEADING_NUMBER, ""));
+        || QUOTED.test(s) || REPORTED.test(s) || POINTS_BACK.test(sentences[n + 1] ?? "") || POINTS_BACK.test((sentences[n + 1] === "" || n === sentences.length - 1 ? lines[i + 1] ?? "" : "").replace(LEADING_NUMBER, ""));
       if (/:$/.test(s)) underHeading = true;
       if (s && !skip) found.push(s.split(","));
     });
@@ -39,7 +41,7 @@ export function directSentences(text: string): string[][] {
   return found;
 }
 
-const RISKY = "不無毋未沒非裁免勿禁除但惟若如倘因拒刪效止否假偽冒虛詐別他她其重複溢舊原曾已另代協轉廢銷撤停限僅只洩漏妨阻害擾違得可應須需准許允意願";
+const RISKY = "不無毋未沒非裁免勿禁除但惟若如倘因拒刪效止否假偽冒虛詐幫別鄰隔他她其重複溢舊原曾已另代協轉變廢銷撤停限僅只洩漏妨阻害擾違得可應須需准許允意願";
 
 /** 樣式中間可以夾的字，最多 n 個；more 是這個位置另外不能出現的字。 */
 export const gap = (n: number, more = "") => `(?:(?![${RISKY}${more}])[^,]){0,${n}}?`;
