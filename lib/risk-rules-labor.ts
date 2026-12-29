@@ -69,6 +69,7 @@ const LEFT_JOB = /離職|退休|退保|停職|留職|(?:報到|到職)[^,後]{0,
 // 甲乙角色與慣例相反時，以下樣式中的甲方、乙方不能直接套用。
 // 後面要接標點、「以下」或另一方才算角色宣告；「甲方為員工提供制服」的「為」是「替」。
 const SWAPPED = /甲方為(?:受僱)?(?:勞工|員工|受僱人)(?=$|[,。;!?\r\n]|以下|乙方)|乙方為(?:雇主|僱主)(?=$|[,。;!?\r\n]|以下|甲方)|(?:受僱人|勞工|員工)[^,。;\n]{0,20}以下簡稱甲方/;
+// 整句比對，不在逗號切開：「試用期滿後，甲方應為乙方投保」只管試用期後。
 const INSURANCE_PROMISE = whole("(?:雙方同意)?甲方(?:仍)?應(?:自到職日起)?為乙方投保(?:勞保|勞工保險|勞健保)?");
 const EXTRA_WORK = "(?:加班|延長工時|延長工作(?:時間)?|超時工作|逾時工作|(?:每日)?(?:工作|工時)?(?:超過|超出|逾)(?:每日)?[八8]小時)";
 // 這些時間本來就不是加班
@@ -141,7 +142,7 @@ export function checkLaborText(text: string): RiskFinding[] {
   // 可能改用補休、已算在薪資裡，或別條寫了依勞基法計算，不一定沒給
   if (/補休|[內已包]含|勞(?:基|動基準)法[^,。;\n]{0,16}(?:加班|延長工時)|(?:加班|延長工時)[^,。;\n]{0,10}勞(?:基|動基準)法/.test(text)) found.delete("labor-overtime-waiver");
   if (/(?:[僱雇]用|員工|人數)[^,。;\n]{0,10}(?<![\d十百])[一二三四1-4]人/.test(text)) found.delete("labor-no-insurance"); // 四人以下的公司可以不投保勞保
-  if (text.split(/[,。;!?\r\n]/).some((c) => INSURANCE_PROMISE.test(c))) found.delete("labor-no-insurance");
+  if (text.split(/[。;!?\r\n]/).some((c) => INSURANCE_PROMISE.test(c))) found.delete("labor-no-insurance");
   if (/培訓|訓練|受訓|研習|課程|證照|出資|進修|補償|津貼|獎金|簽約金/.test(text)) found.delete("labor-resignation-penalty"); // 最低服務年限可能有效
   if (/全勤|獎金|津貼|比例|時薪|每一?分鐘|小時|實際/.test(text)) found.delete("labor-late-deduction"); // 可能只是照時間扣，或扣獎金
   return [...found].map((id) => ({ id, ...COPY[id] }));

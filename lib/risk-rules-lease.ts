@@ -180,6 +180,7 @@ const ACTS: [RiskFinding, string][] = [
 ];
 const BAN = "(?:均|皆|亦|也|並|且|絕對|一律)?(?:(?:同意|承諾|保證)(?:於(?:租賃|承租)期間)?不得?|不得|不可以?|不能|不准|不許|禁止|嚴禁)";
 const ANY_ACT = ACTS.map(([, act]) => act).join("|");
+// 整句比對，不在逗號切開：「租期屆滿後，乙方得申請租金補貼」帶條件，不算相反許可。
 const PERMISSIONS = ACTS.map(([finding, act]) => [finding, whole(`(?:雙方同意)?${TENANT}(?:得|可|可以)(?:${act})`)] as const);
 // 「不得」和被禁止的事中間只認得這些說法：「以本租約向政府」「將其」
 const USING = "(?:自行|擅自|逕行|再)?(?:(?:以|用|就|於|在|持|憑|利用|將)(?:本|此|該)?(?:租賃|承租|住宅|房屋|租)?(?:契約|合約|約|房屋|屋|標的|住宅|處所?|地址|址)(?:之|的)?(?:地址|住址|所在地)?)?(?:自行)?(?:向[^,]{0,4}(?:政府|機關|國稅局|內政部|事務所))?(?:將|把)?(?:其|本人|個人|家人|同住家屬)?(?:之|的)?(?:辦理|提出|作為)?";
@@ -235,7 +236,7 @@ export function checkLeaseText(text: string, find: FindNumbers): RiskFinding[] {
   if (!/租賃|租約|出租|承租|房東|房客/.test(text) || SWAPPED.test(text) || /買賣|勞動契約|聘僱|僱傭|僱用|受僱|員工|勞工/.test(text)) return [];
   const sentences = directSentences(text);
   const found = new Set<RiskFinding>();
-  const permissions = text.split(/[,。;!?\r\n]/).map((c) => c.replace(LEADING_NUMBER, ""));
+  const permissions = text.split(/[。;!?\r\n]/).map((c) => c.replace(LEADING_NUMBER, ""));
   const over = deposit(text, sentences, find);
   if (over) found.add(over);
   if (subjectOf(text) === "other") return [...found];
