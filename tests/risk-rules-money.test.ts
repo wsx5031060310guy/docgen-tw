@@ -295,6 +295,15 @@ describe("不確定的金額不換算", () => {
   });
 
   it.each([
+    ["本金 100,000 元，年利率 24%。若雙方日後另行約定，每月利息 5,000 元", ["loan-rate-over-16", 24], ["loan-rate-unclear", 60]],
+    ["報酬 50,000 元，逾期違約金每日 1%。附件報價單載有，每逾一日罰款 5,000 元", ["penalty-rate-high", 1], ["penalty-rate-unclear", 10]],
+  ])("%s → 明寫的比例照樣紅燈，不確定的金額另外請確認", (text, ...want) => {
+    const flags = moneyFlags(text);
+    expect(flags.map((f) => [f.id, f.params?.rate])).toEqual(want);
+    expect(flags[0].level).toBe("red");
+  });
+
+  it.each([
     ["逗號很多", "總價 50,000 元，" + "約，每逾一日罰款 5,000 元，".repeat(3_000)],
     ["同一段一直出現合計", "本金 100,000 元，每月利息 5,000 元，" + "合計".repeat(24_000)],
     ["一直出現不受限制的開頭", "報酬 50,000 元，每逾一日罰款 5,000 元。" + "違約金不受不以".repeat(6_000)],
