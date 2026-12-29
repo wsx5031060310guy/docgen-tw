@@ -67,10 +67,12 @@ const LEFT_JOB = /離職|退休|退保|停職|留職|(?:報到|到職)[^,後]{0,
 const EXTRA_WORK = "(?:加班|延長|超時|逾時|超過|超出)";
 // 這些時間本來就不是加班
 const NOT_WORK = /休息(?!日)|午休|用餐|通勤|交通|旅遊|聚餐|尾牙|進修|社團|自行/;
+// 只是晚一點給或換方式給
+const PAID_LATER = /當月|次月|隔月|匯款|轉帳|發放日/;
 const WAIVE = "(?:同意|自願|願意|承諾|應|須|需)?(?:自動|無條件)?(?:放棄|拋棄)";
 const REFUSE = "(?:不|不予|不再|不另|不會|概不|無須|毋須|無需|不須|不必|毋庸)(?:另外|另行|另|再|予|行)?(?:給付|支付|發給|發放|核發|核給|給予|計給|計算|計|給|付|發)";
 const OVERTIME = whole(
-  `${gap(24)}${WAIVE}${gap(10)}${OVERTIME_PAY}(?:之?請求權?|之?權利)?|(?:${gap(10)}${EMPLOYER}${gap(14)}|${gap(20)}${EXTRA_WORK}${gap(14)})?${REFUSE}${gap(8)}${OVERTIME_PAY}|${gap(20)}(?:加班|延長工時)${gap(6)}(?:不給|沒有|無)加班費|(?:乙方|員工|勞工|受僱人)(?:沒有|無)${OVERTIME_PAY}|${gap(12)}${OVERTIME_PAY}${gap(4)}${REFUSE}|${gap(24)}(?:無償|無薪)(?:配合)?(?:加班|延長工時)`,
+  `${gap(24)}${WAIVE}${gap(10)}${OVERTIME_PAY}(?:之?請求權?|之?權利)?|(?:${gap(10)}${EMPLOYER}${gap(14)}|${gap(20)}${EXTRA_WORK}${gap(14)})?${REFUSE}${gap(8, "現當")}${OVERTIME_PAY}|${gap(20)}(?:加班|延長工時)${gap(6)}(?:不給|沒有|無)加班費|(?:乙方|員工|勞工|受僱人)(?:沒有|無)${OVERTIME_PAY}|${gap(12)}${OVERTIME_PAY}${gap(4)}${REFUSE}|${gap(24)}(?:無償|無薪)(?:配合)?(?:加班|延長工時)`,
 );
 const INSURE = "(?:投保|加保|辦理|申報|參加)";
 const INSURANCE = "(?:勞保|勞工保險|勞健保)";
@@ -83,12 +85,12 @@ const EVENT = "(?:懷孕|結婚|分娩|生育)";
 const pair = (first: string, second: string) => ({ one: whole(`(?:${first})即?(?:${second})`), first: whole(first), second: whole(second) });
 const RESIGNATION = pair(
   `${gap(20)}(?:如|若)?${gap(8)}(?:未|不)滿${N}(?:學?年|個月)${gap(8)}${LEAVE}(?:者|時)?`,
-  `${gap(10, "時者甲公雇僱本")}(?:應|須|需)${gap(6, "時")}(?:賠償|給付|支付|繳納|賠)${gap(14, "遺設備毀物乙員勞受")}(?:${N}個月(?:的|之)?(?:薪資|工資|薪水|月薪)|${N}[元圓]整?)(?:的|之)?(?:違約金|賠償金)?(?:作為${gap(10)})?`,
+  `${gap(10, "時者甲公雇僱本")}(?:應|須|需)${gap(6, "時")}(?:無條件)?(?:賠償|給付|支付|繳納|賠)(?:給|予)?(?:${EMPLOYER}|雇主)?(?:之?損失|(?:懲罰性|離職|提前離職)?違約金|賠償金|罰款|行政[^,]{0,6}費)?(?:共|計|共計|合計|:)?(?:新[臺台]幣|NT\\$)?(?:${N}個月(?:的|之)?(?:薪資|工資|薪水|月薪)|${N}[元圓]整?)(?:的|之)?(?:違約金|賠償金)?(?:作為${gap(10)})?`,
 );
-const LATE_FINE = pair(`${gap(20)}(?:遲到|晚到)(?:超過(?:[1-5]?\\d|[二三四五]?十?[一二三四五六七八九]?)分鐘)?(?:一次|者|時){0,2}`, `${gap(8)}(?:扣|罰)${gap(10, "日天禮")}(?:[2-9]\\d\\d|\\d{4,}|[二兩三四五六七八九]百|[一二兩三四五六七八九]千)${gap(4)}[元圓](?:罰款)?`);
+const LATE_FINE = pair(`${gap(20)}(?:遲到|晚到)(?:超過(?:[1-5]?\\d|[二三四五]?十?[一二三四五六七八九]?)分鐘)?(?:一次|者|時){0,2}`, `${gap(8)}(?:扣|罰)(?:除|款|減|發)?(?:其|當月|該月)?(?:薪資?|工資|薪水|月薪)?(?:新[臺台]幣|NT\\$)?(?:[2-9]\\d\\d|\\d{4,}|[二兩三四五六七八九]百|[一二兩三四五六七八九]千)${gap(4)}[元圓](?:罰款)?`);
 const PREGNANCY = pair(
   `${gap(20, "甲公雇")}(?:如有?|若|凡)?${gap(6, "甲公雇")}${EVENT}(?:[、或及]${EVENT}){0,3}(?:情形)?(?:時|者|後)?`,
-  `${gap(6, "時者")}(?:應|須|需|即|視為|視同){1,2}${gap(10, "時者")}(?:自動|無條件|主動|自行|自請|自願|立即|辦理){0,3}${LEAVE}(?:手續)?|${gap(2, "乙員勞")}(?:${EMPLOYER}|本(?!人)[^,]{1,4})(?:得|可|有權|將|直接){1,2}(?:逕行|立即|隨時|直接)?(?:予以)?(?:終止${gap(4)}契約|解僱(?:乙方|員工|勞工)?|辭退)`,
+  `${gap(6, "時者")}(?:應|須|需|即|視為|視同){1,2}${gap(10, "時者")}(?:自動|無條件|主動|自行|自請|自願|立即|辦理){0,3}${LEAVE}(?:手續)?|${gap(2, "乙員勞")}(?:${EMPLOYER}|本(?!人)[^,]{1,4})(?:得|可|有權|將|直接){1,2}(?:逕行|立即|隨時|直接)?(?:予以)?(?:終止(?:本|乙方之?)?(?:勞動|聘僱|僱傭|僱用)?(?:契約|關係)|解僱(?:乙方|員工|勞工)?|辭退)`,
 );
 
 function isEmployment(text: string): boolean {
@@ -107,7 +109,7 @@ export function checkLaborText(text: string): RiskFinding[] {
       if (OVERTIME.test(c)) {
         // 「不給加班費」前面另有一段時，那一段要在講加班
         const bare = i > 0 && new RegExp(`^${REFUSE}`).test(c) && !new RegExp(EXTRA_WORK).test(clauses.slice(0, i).join());
-        return bare || NOT_WORK.test(clauses.join()) ? null : "labor-overtime-waiver";
+        return bare || NOT_WORK.test(clauses.join()) || PAID_LATER.test(clauses.join()) ? null : "labor-overtime-waiver";
       }
       if (NO_INSURANCE.test(c)) return LEFT_JOB.test(clauses.join()) ? null : "labor-no-insurance";
       const is = ({ one, first, second }: ReturnType<typeof pair>) =>
