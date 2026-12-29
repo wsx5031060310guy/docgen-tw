@@ -10,6 +10,8 @@ const CURRENCY = "(?:新[臺台]幣|NT\\$)?";
 const YUAN = "(?:元|圓)";
 const LOAN_BASE = new RegExp(`(?:借款本金|借款|借貸|貸與|本金)${CURRENCY}${NUMBER}${YUAN}(?:整)?`, "g");
 const PRICE_BASE = new RegExp(`(?:報酬總額|總報酬|報酬|總價|價金|承攬總額)${CURRENCY}${NUMBER}${YUAN}(?:整)?`, "g");
+// An instalment (「每月償還本金 5,000 元」「第一期報酬」) is not the whole amount, unless nothing else is stated.
+const INSTALMENT = /(?:[償返歸攤繳]?還|清償|第[^,]{1,4}期[^,]{0,4}|每[月期週周年][^,]{0,4})[之的]?(?:借款)?$/;
 const INTEREST = [
   { period: 12, pattern: new RegExp(`(?:每月利息|月付利息|月息|利息每個?月)${CURRENCY}${NUMBER}${YUAN}(?:整)?`, "g") },
   { period: 365 / 7, pattern: new RegExp(`(?:每週利息|每周利息|利息每週|利息每周)${CURRENCY}${NUMBER}${YUAN}(?:整)?`, "g") },
@@ -24,7 +26,7 @@ const PENALTY_BEFORE = /違約金(?:之?計算)?[為按以依]?每?$/;
 const PENALTY_AFTER = /^(?:計[付收算]?|支付|給付|作為|充作|視為|為)(?:逾期|遲延)?違約金/;
 const PERIOD_DAYS = new RegExp(`每${NUMBER}日為一期`, "g");
 const PERIOD_INTEREST = new RegExp(`每期利息${CURRENCY}${NUMBER}${YUAN}(?:整)?`, "g");
-const REPAYMENT = new RegExp(`${NUMBER}個月後應(?:償還|返還)${CURRENCY}${NUMBER}${YUAN}(?:整)?`, "g");
+const REPAYMENT = new RegExp(`(?:${NUMBER}年[又零]?)?${NUMBER}個月後應(?:償還|返還)${CURRENCY}${NUMBER}${YUAN}(?:整)?`, "g");
 const PENALTY = new RegExp(
   `(?:每逾一日罰款|逾期一日罰款|每日罰款|逾期每日加計違約金|逾期一日扣|每遲延一日應給付違約金)${CURRENCY}${NUMBER}${YUAN}(?:整)?`, "g",
 );
@@ -35,9 +37,10 @@ function amount(raw: string, findNumbers: FindNumbers): number | null {
     ? hits[0].value : null;
 }
 
-function lastAmount(sentence: string, pattern: RegExp, findNumbers: FindNumbers): number | null {
+function lastAmount(sentence: string, pattern: RegExp, findNumbers: FindNumbers, skip?: RegExp): number | null {
   let found: number | null = null;
   for (const match of sentence.matchAll(pattern)) {
+    if (skip?.test(sentence.slice(Math.max(0, match.index - 12), match.index))) continue;
     const value = amount(match[1], findNumbers);
     if (value !== null) found = value;
   }
@@ -45,7 +48,8 @@ function lastAmount(sentence: string, pattern: RegExp, findNumbers: FindNumbers)
 }
 
 function contexts(text: string[], pattern: RegExp, findNumbers: FindNumbers): (number | null)[] {
-  const own = text.map((sentence) => lastAmount(sentence, pattern, findNumbers));
+  let own = text.map((sentence) => lastAmount(sentence, pattern, findNumbers, INSTALMENT));
+  if (own.every((value) => value === null)) own = text.map((sentence) => lastAmount(sentence, pattern, findNumbers));
   const before: (number | null)[] = [];
   let seen: number | null = null;
   for (const value of own) {
@@ -85,7 +89,7 @@ export function findMoneyRates(text: string[], findNumbers: FindNumbers,
 
   for (let i = 0; i < text.length; i++) {
     const principal = principals[i];
-    const price = prices[i];
+    const price = prices[i] ?? principals[i]; // a loan counts its late penalty against the principal
     const periodDays = days[i];
     const sentence = text[i];
     if (principal !== null) {
@@ -107,9 +111,12 @@ export function findMoneyRates(text: string[], findNumbers: FindNumbers,
         }
       }
       for (const match of sentence.matchAll(REPAYMENT)) {
-        const months = amount(match[1], findNumbers);
-        const due = amount(match[2], findNumbers);
-        if (months !== null && due !== null) loan = higher(loan, due - principal, principal, 12 / months, match[0], stated.loan);
+        const years = match[1] ? amount(match[1], findNumbers) : 0;
+        const months = amount(match[2], findNumbers);
+        const due = amount(match[3], findNumbers);
+        if (years !== null && months !== null && due !== null) {
+          loan = higher(loan, due - principal, principal, 12 / (years * 12 + months), match[0], stated.loan);
+        }
       }
     }
     if (price !== null) {
