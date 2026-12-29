@@ -37,6 +37,8 @@ const SUPERSEDED = /舊約|舊合約|舊契約|原約|草案|曾(?:[約規][定�
 const STILL_APPLIES = /仍(?:然|舊|繼續)?(?:適用|有效|沿用)|繼續(?:適用|有效|沿用)|維持不變|沿用/;
 const ENDED = /不再|不予|不適用|不沿用|停止|終止|廢止|失效|無效|取代|作廢/;
 const NEW_DEAL = /新約|新契約|新合約|換約|改訂|改定|本次|本季/;
+// "除前述利息外之所有費用一律免收": what follows is about everything but the charge, so its name must not count.
+const EXCEPT_CHARGE = new RegExp(`(?:除(?:了|前[述開揭]|上[述開]|本|該|約定(?:之)?|每[月日]){0,2})?${CHARGE}(?:以)?外(?:[之的]|,?(?=其他|其它|其餘|所有|一切|各[項種類]|任何))`, "g");
 const HEARSAY = /主張|聲稱|舉例|例如/;
 // The part of a sentence that is the current deal. A replaced agreement also takes the clauses around
 // it with it, until the sentence turns to the new one ("舊約設有上限,惟本次換約已取消").
@@ -196,7 +198,7 @@ function higher(best: MoneyRate | null, yuan: number, base: number, periods: num
 
 // The rules above know common ways to say "waived", "capped" or "replaced"; contracts have endless others.
 // When the text near the amount hedges in any way, the caller asks the reader to confirm instead of asserting.
-const NOT_REAL = /試算|舉例|例示|假設|示範|誤載|誤植|筆誤|刪除|無效|無涉|牴觸|不生|失其效力|未成立|未來|尚未|未就|未定案|草稿|初擬|擬|參考|原載|載為|載有|譯本|他案|舊|曾|原約|沿革|歷史|背景|過去|(?<!不得)另行/;
+const NOT_REAL = /試算|舉例|例示|假設|示範|誤載|誤植|筆誤|刪除|無效|無涉|牴觸|不生|失其效力|未成立|未來|尚未|未就|未定案|草稿|初擬|擬|參考|原載|載為|載有|譯本|他案|舊|曾(?!經?(?:給付|支付|繳|付))|原約|沿革|歷史|背景|過去|(?<!不得)另行/;
 const notReal = (clause: string) => NOT_REAL.test(clause) && !STILL_APPLIES.test(clause);
 const NOT_THE_DEAL = new RegExp("未定案|草稿|初擬|無拘束力|不具(?:法律)?拘束力|(?:無|未|未達成|尚未|未予)(?:達成)?合意|婉拒|" +
   "未(?:予)?(?:採用|採納|援引|同意)|(?:早[於已]|業[已於]|已於)[^,]{0,10}清償(?=$|,|完|全[部數額]|了結|本[金息]|借款)|與(?:他人|第三人)[^,]{0,4}(?:簽訂|約定)|(?:全條|本條|該條|全文)[^,]{0,8}刪除");
@@ -224,7 +226,7 @@ const POINTS_BACK = /該|此[項筆]|本罰|前[開揭述]|上[開述]|以上|�
 const ENDS_IN_MONEY = /[元圓]整?$/;
 // "借款…,每月利息 5,000 元,若日後另行簽約,借款…": from the third clause on, it is about another agreement.
 const SUPPOSED_DEAL = /^(?:但|惟|且|又)?(?:(?:若|如|倘|嗣後|日後|將來)[^,]{0,12}(?:另行|另訂|另定|另立|續約|重新)|以下[^,]{0,6}(?:舉例|例示|範例))/;
-const OLD_DEAL = /^(?:但|惟|且|又)?(?:舊約|舊合約|舊契約|原約|草案)/;
+const OLD_DEAL = /^(?:但|惟|且|又)?(?:舊約|舊合約|舊契約|原約|草案|(?:雙方|[甲乙]方)?(?:過去|先前|之前)?曾)/;
 const splitOffOtherDeal = (sentence: string) => {
   const clauses = sentence.split(",");
   const at = clauses.findIndex((clause, i) => i > 0 && ENDS_IN_MONEY.test(clauses[i - 1]) &&
@@ -288,7 +290,7 @@ export function findMoneyRates(text: string[], findNumbers: FindNumbers, oneTime
   stated: { loan: number | null; penalty: number | null } = { loan: null, penalty: null }): {
   loan: Rates; penalty: Rates;
 } {
-  const all = text.flatMap(splitOffOtherDeal);
+  const all = text.map((sentence) => sentence.replace(EXCEPT_CHARGE, "")).flatMap(splitOffOtherDeal);
   const sentences = all.map((sentence) => currentPart(agreedPart(sentence))); // every scan below shares this list: amounts, rates, waivers and caps
   const loan: Rates = { sure: null, unclear: null };
   const penalty: Rates = { sure: null, unclear: null };
