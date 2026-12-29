@@ -83,11 +83,13 @@ function EnglishCheckResults({
 }) {
   const limited = mostlyEnglish(checkedText);
   const findings = limited ? result.findings.filter((finding) => !UNSUPPORTED_ABSENCE_RULES.has(finding.id)) : result.findings;
-  const reds = limited ? findings.filter((finding) => finding.level === "red").length : result.summary.reds;
-  const yellows = limited ? findings.filter((finding) => finding.level === "yellow").length : result.summary.yellows;
+  // Same basis as the API summary: rule findings plus AI findings.
+  const counted = limited ? [...findings, ...(result.llm?.findings ?? [])] : [];
+  const reds = limited ? counted.filter((finding) => finding.level === "red").length : result.summary.reds;
+  const yellows = limited ? counted.filter((finding) => finding.level === "yellow").length : result.summary.yellows;
   const level: RiskLevel = limited ? (reds ? "red" : yellows ? "yellow" : "green-info") : result.summary.level;
   const style = RISK_LEVEL_CLASS[level];
-  const showSummary = !limited || findings.length > 0;
+  const showSummary = !limited || counted.length > 0;
 
   return (
     <>

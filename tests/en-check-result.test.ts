@@ -105,6 +105,17 @@ describe("English quick-check result", () => {
     }
   });
 
+  it("counts AI findings in the summary when the text is mostly English", () => {
+    const ai = { id: "llm-0", level: "red", title: "Unlimited liability", detail: "d", suggestion: "s", legalBasis: [], referLawyer: true };
+    const english = "This services agreement is entered into by the client and the contractor for software work. ".repeat(6);
+    for (const [text, counts] of [[english + "Total NT$1,250,000.", "Red 1 · Yellow 1"], [english, "Red 1 · Yellow 0"]]) {
+      const html = renderResult(text, { ...resultFor(text), llm: { status: "ok", findings: [ai] } });
+      expect(html).toContain(counts);
+      expect(html).toContain("Red flag");
+      expect(html).toContain("Unlimited liability");
+    }
+  });
+
   it("shows an unknown AI finding with English labels and Chinese fallback text marked", () => {
     const text = "借款年利率 36%。";
     const result = { ...resultFor(text), llm: { status: "ok", findings: [{
