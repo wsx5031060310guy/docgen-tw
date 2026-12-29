@@ -15,8 +15,13 @@ const INTEREST = [
   { period: 365 / 7, pattern: new RegExp(`(?:每週利息|每周利息|利息每週|利息每周)${CURRENCY}${NUMBER}${YUAN}(?:整)?`, "g") },
   { period: 365, pattern: new RegExp(`(?:日息|每日利息|利息每日)${CURRENCY}${NUMBER}${YUAN}(?:整)?`, "g") },
   { period: 12, pattern: new RegExp(`甲方預扣第一個月利息${CURRENCY}${NUMBER}${YUAN}(?:整)?`, "g") },
-  { period: 12, pattern: new RegExp(`利息:每個?月${NUMBER}`, "g") },
+  { period: 12, pattern: new RegExp(`利息:每個?月${CURRENCY}${NUMBER}(?:${YUAN}|(?=$|[,(]))`, "g") }, // not 「利息：每月 20 日支付」
 ];
+// 「每萬元月息 50 元」 is per unit of principal; risk-rules-text already converts it.
+const PER_UNIT = new RegExp(`每${CURRENCY}${NUMBER}${YUAN}(?:之?(?:借款|本金))?[之的]?,?[每按]?$`);
+// 「按日息 1,000 元計付違約金」: the amount is named a penalty, so report it as one.
+const PENALTY_BEFORE = /違約金(?:之?計算)?[為按以依]?每?$/;
+const PENALTY_AFTER = /^(?:計[付收算]?|支付|給付|作為|充作|視為|為)(?:逾期|遲延)?違約金/;
 const PERIOD_DAYS = new RegExp(`每${NUMBER}日為一期`, "g");
 const PERIOD_INTEREST = new RegExp(`每期利息${CURRENCY}${NUMBER}${YUAN}(?:整)?`, "g");
 const REPAYMENT = new RegExp(`${NUMBER}個月後應(?:償還|返還)${CURRENCY}${NUMBER}${YUAN}(?:整)?`, "g");
@@ -82,31 +87,35 @@ export function findMoneyRates(text: string[], findNumbers: FindNumbers,
     const principal = principals[i];
     const price = prices[i];
     const periodDays = days[i];
-    for (const clause of text[i].split(",")) {
-      if (principal !== null) {
-        for (const { period, pattern } of INTEREST) {
-          for (const match of clause.matchAll(pattern)) {
-            const yuan = amount(match[1], findNumbers);
-            if (yuan !== null) loan = higher(loan, yuan, principal, period, match[0], stated.loan);
-          }
-        }
-        if (periodDays !== null && Number.isInteger(periodDays)) {
-          for (const match of clause.matchAll(PERIOD_INTEREST)) {
-            const yuan = amount(match[1], findNumbers);
-            if (yuan !== null) loan = higher(loan, yuan, principal, 365 / periodDays, `每${periodDays}日一期、${match[0]}`, stated.loan);
-          }
-        }
-        for (const match of clause.matchAll(REPAYMENT)) {
-          const months = amount(match[1], findNumbers);
-          const due = amount(match[2], findNumbers);
-          if (months !== null && due !== null) loan = higher(loan, due - principal, principal, 12 / months, match[0], stated.loan);
+    const sentence = text[i];
+    if (principal !== null) {
+      for (const { period, pattern } of INTEREST) {
+        for (const match of sentence.matchAll(pattern)) {
+          const yuan = amount(match[1], findNumbers);
+          const end = match.index + match[0].length;
+          const before = sentence.slice(Math.max(0, match.index - 40), match.index);
+          if (yuan === null || PER_UNIT.test(before)) continue;
+          if (PENALTY_BEFORE.test(before) || PENALTY_AFTER.test(sentence.slice(end, end + 20))) {
+            penalty = higher(penalty, yuan * period / 365, principal, 1, match[0], stated.penalty);
+          } else loan = higher(loan, yuan, principal, period, match[0], stated.loan);
         }
       }
-      if (price !== null) {
-        for (const match of clause.matchAll(PENALTY)) {
+      if (periodDays !== null && Number.isInteger(periodDays)) {
+        for (const match of sentence.matchAll(PERIOD_INTEREST)) {
           const yuan = amount(match[1], findNumbers);
-          if (yuan !== null) penalty = higher(penalty, yuan, price, 1, match[0], stated.penalty);
+          if (yuan !== null) loan = higher(loan, yuan, principal, 365 / periodDays, `每${periodDays}日一期、${match[0]}`, stated.loan);
         }
+      }
+      for (const match of sentence.matchAll(REPAYMENT)) {
+        const months = amount(match[1], findNumbers);
+        const due = amount(match[2], findNumbers);
+        if (months !== null && due !== null) loan = higher(loan, due - principal, principal, 12 / months, match[0], stated.loan);
+      }
+    }
+    if (price !== null) {
+      for (const match of sentence.matchAll(PENALTY)) {
+        const yuan = amount(match[1], findNumbers);
+        if (yuan !== null) penalty = higher(penalty, yuan, price, 1, match[0], stated.penalty);
       }
     }
   }
