@@ -40,7 +40,7 @@ function amount(raw: string, findNumbers: FindNumbers): number | null {
     ? hits[0].value : null;
 }
 
-function baseOf(before: string, whole: number, findNumbers: FindNumbers): number {
+function baseOf(before: string, whole: number | null, findNumbers: FindNumbers): number | null {
   const unit = before.match(PER_UNIT)?.[1];
   return unit ? amount(unit, findNumbers) ?? amount(`一${unit}`, findNumbers) ?? whole : whole;
 }
@@ -136,22 +136,22 @@ export function findMoneyRates(text: string[], findNumbers: FindNumbers,
     const clause = clauses[i].text;
     const previous = i > 0 && clauses[i - 1].sentence === clauses[i].sentence ? `${clauses[i - 1].text.slice(-40)},` : "";
     const before = (at: number) => (at > 40 ? "" : previous) + clause.slice(Math.max(0, at - 40), at); // 「每 10,000 元，月息 50 元」
+    const charge = (match: RegExpExecArray, times: number, from: string) => {
+      const yuan = yuanIn(clause, match, 1, findNumbers);
+      const base = baseOf(before(match.index), principal, findNumbers);
+      if (yuan === null || base === null) return;
+      const end = match.index + match[0].length;
+      if (PENALTY_BEFORE.test(before(match.index)) || PENALTY_AFTER.test(clause.slice(end, end + 20).replace(CHANGE, ""))) {
+        penalty = higher(penalty, yuan * times / 365, base, 1, from, stated.penalty);
+      } else loan = higher(loan, yuan, base, times, from, stated.loan);
+    };
+    for (const { period, pattern } of INTEREST) {
+      for (const match of clause.matchAll(pattern)) charge(match, period, match[0]);
+    }
+    if (perYear !== null) {
+      for (const match of clause.matchAll(PERIOD_INTEREST)) charge(match, perYear, `一年 ${Number(perYear.toFixed(1))} 期、${match[0]}`);
+    }
     if (principal !== null) {
-      const charge = (match: RegExpExecArray, times: number, from: string) => {
-        const yuan = yuanIn(clause, match, 1, findNumbers);
-        if (yuan === null) return;
-        const end = match.index + match[0].length;
-        const base = baseOf(before(match.index), principal, findNumbers);
-        if (PENALTY_BEFORE.test(before(match.index)) || PENALTY_AFTER.test(clause.slice(end, end + 20).replace(CHANGE, ""))) {
-          penalty = higher(penalty, yuan * times / 365, base, 1, from, stated.penalty);
-        } else loan = higher(loan, yuan, base, times, from, stated.loan);
-      };
-      for (const { period, pattern } of INTEREST) {
-        for (const match of clause.matchAll(pattern)) charge(match, period, match[0]);
-      }
-      if (perYear !== null) {
-        for (const match of clause.matchAll(PERIOD_INTEREST)) charge(match, perYear, `一年 ${Number(perYear.toFixed(1))} 期、${match[0]}`);
-      }
       for (const match of clause.matchAll(REPAYMENT)) {
         const years = count(match[1], findNumbers);
         const months = count(match[2], findNumbers);
@@ -161,11 +161,10 @@ export function findMoneyRates(text: string[], findNumbers: FindNumbers,
         }
       }
     }
-    if (price !== null) {
-      for (const match of clause.matchAll(PENALTY)) {
-        const yuan = yuanIn(clause, match, 1, findNumbers);
-        if (yuan !== null) penalty = higher(penalty, yuan, baseOf(before(match.index), price, findNumbers), 1, match[0], stated.penalty);
-      }
+    for (const match of clause.matchAll(PENALTY)) {
+      const yuan = yuanIn(clause, match, 1, findNumbers);
+      const base = baseOf(before(match.index), price, findNumbers);
+      if (yuan !== null && base !== null) penalty = higher(penalty, yuan, base, 1, match[0], stated.penalty);
     }
   }
   return { loan, penalty };
