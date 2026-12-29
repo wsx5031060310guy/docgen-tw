@@ -23,14 +23,17 @@ const PENALTY = new RegExp(
   `^(?:每逾一日罰款|逾期一日罰款|每日罰款|逾期每日加計違約金|逾期一日扣|每遲延一日應給付違約金)${CURRENCY}${NUMBER}${YUAN}(?:整)?$`,
 );
 const COUNT = "[\\d一二兩三四五六七八九十]{1,3}";
-const CHARGE = "(?:利息|違約金|罰款|罰金)";
+// One vocabulary for both sides: whatever name an amount is stated under, a waiver may use too.
+const INTEREST_NAME = "(?:利息|[月日]息)";
+const FINE_NAME = "(?:違約金|罰款|罰金|扣款)";
+const CHARGE = `(?:${INTEREST_NAME}|${FINE_NAME})`;
 const WAIVE = "(?:免收|免付|免計|免除|不收|不計|不予計收|不予收取|停止計收)";
 const AGREE = "(?:雙方同意|雙方約定|甲方同意)?";
 // Every quieting phrase is listed and tied to the charge itself, so that unrelated terms
 // ("手續費免收", "修改以三次為限", "著作權一次性移轉") never hide a stated rate.
-const INTEREST_WORD = /利息|計息|[無免零]息/;
-const FINE_WORD = /違約金|罰款|罰金|扣罰|計罰/;
-const SUPERSEDED = /舊約|舊合約|舊契約|原約|草案|曾[約規][定訂]/;
+const INTEREST_WORD = /利息|計息|[無免零月日]息/;
+const FINE_WORD = /違約金|罰款|罰金|扣罰|計罰|扣款|[一每]日扣/;
+const SUPERSEDED = /舊約|舊合約|舊契約|原約|草案|曾(?:[約規][定訂]|討論|考慮|提議)/;
 const STILL_APPLIES = /仍(?:然|舊|繼續)?(?:適用|有效|沿用)|繼續(?:適用|有效|沿用)|維持不變|沿用/;
 const ENDED = /不再|不予|不適用|不沿用|停止|終止|廢止|失效|無效|取代|作廢/;
 const NEW_DEAL = /新約|新契約|新合約|換約|改訂|改定|本次|本季/;
@@ -63,21 +66,21 @@ const FORBIDDEN = new RegExp(`(?:不得|並無)(?:另行|另|再|向乙方|按�
 const LIMITED = /最高|不超過|不得超過|不得逾|為限|上限|至多|僅|只/;
 const NO_LIMIT = /(?:不設|未設|並無|無|沒有|不訂|未訂)(?:任何|最高|金額|總額){0,2}(?:上限|限額|限制)|(?:不|不是|並非|非)以[^,]{1,12}為限|不受[^,]{0,12}(?:上限|限制)/g;
 // A limit without a subject of its own ("但以五日為限") continues the clause before it.
-const sameCharge = (clause: string) => INTEREST_WORD.test(clause) || FINE_WORD.test(clause) ||
-  /^(?:但|惟|且|並|合計|總計|累計|總額|最高|至多|以|僅|只|不超過|不得超過|不得逾|上限)/.test(clause);
+const sameCharge = (clause: string) => INTEREST_WORD.test(clause) || FINE_WORD.test(clause) || (!/費|保證金|保固|押金/.test(clause) &&
+  /^(?:但|惟|且|並|合計|總計|累計|總額|最高|至多|以|(?:僅|只)(?:以|[^,]{0,12}[收計罰])|不超過|不得超過|不得逾|上限)/.test(clause));
 const limited = (clause: string) => sameCharge(clause) && !/免收|免付|免除|減免/.test(clause) && LIMITED.test(clause) && LIMIT_SCOPE.test(clause) && !LOAN_TERM.test(clause);
 const LIMIT_SCOPE = new RegExp(`${CHARGE}|百分之|收取|計收|計罰|元|圓|%|${COUNT}(?:個月|期|次|日|天)`);
 const LOAN_TERM = /^(?:借款|還款|清償)?期[間限]/;
 // Only a full waiver counts: "前三個月利息免收" still leaves the stated rate for the other months.
 const INTEREST_WAIVED = new RegExp(
-  `^${AGREE}(?:(?:本借款|本件借款|借款|前項|上開)之?)?利息(?:部分)?(?:全部|全數|全額|一律|均)?${WAIVE}$|` +
-  `^${AGREE}${WAIVE}(?:全部|一切)?利息$|` +
+  `^${AGREE}(?:(?:本借款|本件借款|借款|前項|上開)之?)?${INTEREST_NAME}(?:部分)?(?:全部|全數|全額|一律|均)?${WAIVE}$|` +
+  `^${AGREE}${WAIVE}(?:全部|一切)?${INTEREST_NAME}$|` +
   `^${AGREE}(?:本借款|本件借款|借款)?(?:改為|變更為|為|係|屬)?(?:無息|免息|不計息)(?:借款|借貸)?$`,
 );
 const PENALTY_WAIVED = new RegExp(
-  `^${AGREE}(?:(?:前項|上開|逾期)之?)?(?:違約金|罰款|罰金)(?:部分)?(?:全部|全數|全額|一律|均)?${WAIVE}$|^${AGREE}${WAIVE}(?:全部|一切)?(?:違約金|罰款|罰金)$`,
+  `^${AGREE}(?:(?:前項|上開|逾期)之?)?${FINE_NAME}(?:部分)?(?:全部|全數|全額|一律|均)?${WAIVE}$|^${AGREE}${WAIVE}(?:全部|一切)?${FINE_NAME}$`,
 );
-const PENALTY_CAPPED = /(?:違約金|罰款|罰金)[^,]{0,24}(?:為限|上限|不超過|不得超過|不得逾|最高|至多|封頂|累計[至達][^,]{0,16}(?:[元圓%成]|百分之))/;
+const PENALTY_CAPPED = /(?:違約金|罰款|罰金|扣款)[^,]{0,24}(?:為限|上限|不超過|不得超過|不得逾|最高|至多|封頂|累計[至達][^,]{0,16}(?:[元圓%成]|百分之))/;
 const ONCE = /單次|一次性|一次給付|一次計|一次為限|[僅只][^,]{0,16}[一乙][次回]|不逐日|不按日/;
 const NOT_ONCE = /亦非|並非|不是|非屬|非為|非一次|非單次|不同意|是否/;
 const chargedOnce = (clause: string) => FINE_WORD.test(clause) && ONCE.test(clause) && !NOT_ONCE.test(clause);
@@ -173,7 +176,7 @@ function higher(best: MoneyRate | null, yuan: number, base: number, periods: num
 
 // The rules above know common ways to say "waived", "capped" or "replaced"; contracts have endless others.
 // When the text near the amount hedges in any way, the caller asks the reader to confirm instead of asserting.
-const NOT_REAL = /刪除|無效|無涉|牴觸|不生|失其效力|未成立|未來|尚未|未就|未定案|草稿|初擬|擬|參考|原載|載為|載有|譯本|他案|舊|曾|原約|沿革|另行/;
+const NOT_REAL = /試算|舉例|例示|假設|示範|誤載|誤植|筆誤|刪除|無效|無涉|牴觸|不生|失其效力|未成立|未來|尚未|未就|未定案|草稿|初擬|擬|參考|原載|載為|載有|譯本|他案|舊|曾|原約|沿革|歷史|背景|過去|另行/;
 const NOT_THE_DEAL = new RegExp("未定案|草稿|初擬|無拘束力|不具(?:法律)?拘束力|(?:無|未|未達成|尚未|未予)(?:達成)?合意|婉拒|" +
   "未(?:予)?(?:採用|採納|援引|同意)|(?:早[於已]|業[已於]|已於)[^,]{0,10}清償|與(?:他人|第三人)[^,]{0,4}(?:簽訂|約定)|(?:全條|本條|該條|全文)[^,]{0,8}刪除");
 const LESSENED = /免|減|並非|不再|不計|不課|概不|上限|為限|為準|一次|乙次|終結|其餘/;
