@@ -39,7 +39,7 @@ const ENDED = /不再|不予|不適用|不沿用|停止|終止|廢止|失效|無
 const NEW_DEAL = /新約|新契約|新合約|換約|改訂|改定|本次|本季/;
 // "除前述利息外之所有費用一律免收": what follows is about everything but the charge, so its name must not count.
 const EXCEPT_CHARGE = new RegExp(`(?:除(?:了|前[述開揭]|上[述開]|本|該|約定(?:之)?|每[月日]){0,2})?${CHARGE}(?:以)?外(?:[之的]|,?(?=其他|其它|其餘|所有|一切|各[項種類]|任何))`, "g");
-const HEARSAY = /主張|聲稱|舉例|例如/;
+const HEARSAY = /主張|聲稱|舉例|例如|例示|範例|示例/;
 // The part of a sentence that is the current deal. A replaced agreement also takes the clauses around
 // it with it, until the sentence turns to the new one ("舊約設有上限,惟本次換約已取消").
 function currentPart(sentence: string): string {
@@ -124,14 +124,31 @@ const LIMITS_WAIVER = /^(?:但|惟)?(?:前[開揭述項]|上[開述]|此項?|該
 // A cap or one-time wording on another penalty (early termination, confidentiality…) says nothing about the late fine.
 const OTHER_PENALTY = /解約|終止|解除|提前|保密|競業|轉包|轉讓|轉租|中途|瑕疵|侵權/;
 const OTHER_CHARGE = /[定訂]金|預付|手續費|管理費|運費|匯費|差旅費|保證金|押金|服務費|帳務費/;
-const aboutLateness = (clause: string, i: number, all: string[]) => !OTHER_PENALTY.test(clause) &&
-  !(i > 0 && /[者時]$/.test(all[i - 1]) && OTHER_PENALTY.test(all[i - 1]));
+const aboutLateness = (clause: string, i: number, all: string[]) => {
+  if (OTHER_PENALTY.test(clause) || (i > 0 && /[者時]$/.test(all[i - 1]) && OTHER_PENALTY.test(all[i - 1]))) return false;
+  if (FINE_WORD.test(clause)) return true;
+  const named = all.slice(Math.max(0, i - 4), i).filter((before) => FINE_WORD.test(before)).pop(); // "保密違約金,以 1,000 元為上限"
+  return named === undefined || !OTHER_PENALTY.test(named);
+};
 
 // "A,例如 B": A is agreed, B is not. "A,以上僅為舉例": neither is.
 const EXAMPLE_ABOVE = /^(?:以上|上述|上開|前述|前開|前揭|此|係|皆|均|僅|純)/;
 // "例如未按時交付圖說": the example is about something else, not the amounts that follow.
 const OTHER_EXAMPLE = /例如(?!以下|下列|下述|如下).{2}/;
 const otherExample = (clause: string) => OTHER_EXAMPLE.test(clause.split(/[\d元圓]/).pop() ?? ""); // after the last amount
+// "以下僅為舉例:" on its own line: the amounts listed under it are part of the example.
+const EXAMPLE_HEADING = /^(?:以下|下列|下述|茲)?[^,\d]{0,8}(?:舉例|例示|範例|示例|例如)[^,\d]{0,6}:?$/;
+const joinExamples = (text: string[]) => {
+  const joined: string[] = [];
+  let open = false;
+  for (const sentence of text) {
+    open &&= ENDS_IN_MONEY.test(sentence);
+    if (open) joined[joined.length - 1] += `,${sentence}`;
+    else joined.push(sentence);
+    open ||= EXAMPLE_HEADING.test(sentence);
+  }
+  return joined;
+};
 const agreedPart = (sentence: string) => {
   const clauses = sentence.split(",").filter((clause) => !otherExample(clause));
   const from = clauses.findIndex((clause) => HEARSAY.test(clause));
@@ -290,7 +307,7 @@ export function findMoneyRates(text: string[], findNumbers: FindNumbers, oneTime
   stated: { loan: number | null; penalty: number | null } = { loan: null, penalty: null }): {
   loan: Rates; penalty: Rates;
 } {
-  const all = text.map((sentence) => sentence.replace(EXCEPT_CHARGE, "")).flatMap(splitOffOtherDeal);
+  const all = joinExamples(text).map((sentence) => sentence.replace(EXCEPT_CHARGE, "")).flatMap(splitOffOtherDeal);
   const sentences = all.map((sentence) => currentPart(agreedPart(sentence))); // every scan below shares this list: amounts, rates, waivers and caps
   const loan: Rates = { sure: null, unclear: null };
   const penalty: Rates = { sure: null, unclear: null };
