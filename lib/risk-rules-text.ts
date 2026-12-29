@@ -663,7 +663,7 @@ function askToConfirm(finding: RiskFinding, copy: { id: string; what: string }):
   return {
     ...finding, id: copy.id, level: "yellow", referLawyer: false,
     title: `請確認：照金額換算${copy.what}`,
-    detail: `這是照字面金額換算的，沒有判斷免收、上限、附條件、舊約或舉例等但書；如果合約另有這類約定，請以該約定為準。若這筆金額確實照收：${finding.detail}`,
+    detail: `這是照字面金額換算的，沒有判斷免收、上限、附條件、舊約或舉例等但書；如果合約另有這類約定，請以該約定為準；合約裡有好幾筆金額時，也請確認對應的本金或總價沒有配錯。若這筆金額確實照收：${finding.detail}`,
   };
 }
 
