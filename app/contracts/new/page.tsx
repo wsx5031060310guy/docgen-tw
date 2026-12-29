@@ -17,7 +17,7 @@ import {
   type FormState,
 } from "@/lib/contract-form-draft";
 import { checkContractNumbers } from "@/lib/contract-number-check";
-import { submissionContent } from "@/lib/contract-submission";
+import { forgetSubmission, pendingSubmission, submissionContent } from "@/lib/contract-submission";
 import { byParty, creatorPartyOf, withCreatorParty } from "@/lib/contract-party";
 import { todayMinguo } from "@/lib/numberToChinese";
 import { TEMPLATES, getTemplate, type Values } from "@/lib/templates";
@@ -46,20 +46,6 @@ const subscribeNow = (check: () => void) => {
 };
 // 伺服器先畫的日期可能是別天，所以留空格，瀏覽器接手後才填。
 const BLANK_SIGN_DATE = "中華民國 　 年 　 月 　 日";
-const SUBMISSION_KEY = "docgen:contract-submission";
-
-function submissionIdFor(content: string): string {
-  const saved = window.sessionStorage.getItem(SUBMISSION_KEY);
-  if (saved) {
-    try {
-      const prior = JSON.parse(saved) as { content?: string; id?: string; createdAt?: number };
-      if (prior.content === content && typeof prior.id === "string" && typeof prior.createdAt === "number" && Date.now() - prior.createdAt < 600_000 && Date.now() >= prior.createdAt) return prior.id;
-    } catch { /* A damaged tab value gets a new id. */ }
-  }
-  const id = crypto.randomUUID();
-  window.sessionStorage.setItem(SUBMISSION_KEY, JSON.stringify({ content, id, createdAt: Date.now() }));
-  return id;
-}
 
 function NewInner({ locale, onRestart }: { locale: Locale; onRestart: () => void }) {
   const t = contractNewStrings[locale];
@@ -263,7 +249,7 @@ function NewInner({ locale, onRestart }: { locale: Locale; onRestart: () => void
   const clearForm = () => {
     if (!window.confirm(t.clearConfirm)) return;
     clearSavedForm();
-    window.sessionStorage.removeItem(SUBMISSION_KEY);
+    forgetSubmission();
     typedWhilePending.current = {};
     showForm(newForm(tpl.id));
     // 清掉後連結內容也不在了，重新整理同一個連結可以再帶入一次。
@@ -326,7 +312,9 @@ function NewInner({ locale, onRestart }: { locale: Locale; onRestart: () => void
     setSubmitErr(null);
     const sentValues = withCurrentSignDate(tpl, values, new Date());
     try {
-      const submissionId = submissionIdFor(submissionContent({ templateId: tpl.id, values: sentValues, recipientName }));
+      const { id: submissionId, draft } = pendingSubmission(
+        submissionContent({ templateId: tpl.id, values: sentValues, recipientName }), sourceDraft,
+      );
       // Establish the signed anonymous-owner cookie before the first create request.
       const owner = await fetch("/api/billing/status", { signal: AbortSignal.timeout(10_000) });
       if (!owner.ok) throw new Error(t.submitFailed);
@@ -340,7 +328,7 @@ function NewInner({ locale, onRestart }: { locale: Locale; onRestart: () => void
           partyASignature: creatorSignature,
           recipientName,
           submissionId,
-          ...(sourceDraft ? { draftId: sourceDraft.id, draftToken: sourceDraft.token } : {}),
+          ...(draft ? { draftId: draft.id, draftToken: draft.token } : {}),
         }),
       });
       const json = await res.json();
@@ -620,7 +608,7 @@ function NewInner({ locale, onRestart }: { locale: Locale; onRestart: () => void
           recipientUrl={recipientUrl}
           signingToken={signingToken}
           onHome={() => router.push(pathForLocale(locale, "/"))}
-          onCreateAnother={() => { window.sessionStorage.removeItem(SUBMISSION_KEY); onRestart(); }}
+          onCreateAnother={() => { forgetSubmission(); onRestart(); }}
         />
       )}
     </main>
