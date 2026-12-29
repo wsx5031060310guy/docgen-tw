@@ -1,0 +1,119 @@
+// 勞動契約裡五種常見的違規寫法。只看得出是勞動契約時才判斷，接案、委任、承攬不適用。
+// 只認最直接的寫法，範圍與原因見 direct-clauses.ts。
+
+import { directSentences, gap, harmless, whole } from "./direct-clauses";
+import type { RiskFinding } from "./risk-rules";
+import { suggestTemplate } from "./template-suggest";
+
+// ----- 說明 -----
+type Copy = Omit<RiskFinding, "id">;
+const COPY: Record<string, Copy> = {
+  "labor-overtime-waiver": {
+    level: "red",
+    title: "約定放棄加班費或加班不給錢",
+    detail: "加班就要給加班費，而且要比平常時薪高：平日前 2 小時至少加給 1/3，再 2 小時至少加給 2/3。先在契約裡叫勞工放棄，違反勞基法的最低標準，勞工仍可請求。",
+    legalBasis: ["勞基法 §24"],
+    suggestion: "刪掉這條，改成「加班費依勞動基準法第 24 條計算」；要用補休代替，須由勞工在加班後自己選擇並經雇主同意。",
+    referLawyer: true,
+  },
+  "labor-no-insurance": {
+    level: "red",
+    title: "約定不投保勞保",
+    detail: "受僱於五人以上的公司、行號，雇主一定要替員工投保勞保，試用期也一樣，勞工同意不保也不行。未滿五人的公司不強制投保勞保，但原則上仍要替員工投保就業保險。沒保會被罰，勞工因此受的損失也要由雇主賠償。",
+    legalBasis: ["勞工保險條例 §6", "勞工保險條例 §72", "就業保險法 §5"],
+    suggestion: "改成「甲方自乙方到職日起，依法為乙方投保勞工保險、就業保險及全民健康保險」。未滿五人的公司至少要寫明投保就業保險。",
+    referLawyer: true,
+  },
+  "labor-resignation-penalty": {
+    level: "red",
+    title: "做不滿一定期間離職就要賠錢",
+    detail: "雇主要約定最低服務年限，必須有出錢替勞工做專業技術培訓，或給合理補償。這條前後沒看到這兩項，兩項都沒有的話，這種約定無效；雇主也不能先扣薪水來抵違約金或賠償。",
+    legalBasis: ["勞基法 §15-1", "勞基法 §26"],
+    suggestion: "刪掉賠償約定，改成「乙方離職應依勞動基準法規定預告」。確實有培訓或補償時，寫明內容、金額與合理的服務期間。",
+    referLawyer: true,
+  },
+  "labor-late-deduction": {
+    level: "yellow",
+    title: "遲到扣固定金額",
+    detail: "遲到而沒工作的時間可以不給薪，但扣的錢比遲到那段時間的薪水還多，就有問題：工資應全額給付，雇主也不能先扣薪水當違約金或賠償。",
+    legalBasis: ["勞基法 §22", "勞基法 §26"],
+    suggestion: "改成「遲到時間不計薪，按實際遲到分鐘數計算」；想鼓勵準時，可以另外約定全勤獎金。",
+    referLawyer: false,
+  },
+  "labor-pregnancy-marriage": {
+    level: "red",
+    title: "約定懷孕或結婚就要離職",
+    detail: "契約不能事先約定勞工結婚、懷孕、分娩或育兒時要離職或留職停薪，也不能拿來當解僱的理由。這種約定無效，因此終止契約也不生效力。",
+    legalBasis: ["性別平等工作法 §11"],
+    suggestion: "刪掉這條，改成「乙方懷孕、分娩或育兒時，依法享有產假、育嬰留職停薪等權利」。",
+    referLawyer: true,
+  },
+};
+// 英文說明。
+export const laborFindingEnglish: Record<string, { title: string; detail: string; suggestion: string }> = {
+  "labor-overtime-waiver": { title: "Overtime pay is waived or not paid", detail: "Overtime must be paid at a higher rate: at least one-third extra for the first 2 hours on a workday and two-thirds extra for the next 2. A waiver in the contract falls below the legal minimum, so the employee can still claim the pay.", suggestion: "Delete the clause and state that overtime is paid under Labor Standards Act §24. Compensatory leave must be the employee's own choice after the overtime, with the employer's consent." },
+  "labor-no-insurance": { title: "No labor insurance enrollment", detail: "Companies with five or more employees must enroll them in labor insurance, including during probation, even if an employee agrees otherwise. Companies with fewer than five are not required to provide labor insurance, but in general must still enroll employees in employment insurance. Employers that fail to enroll them face fines and must cover the employee's resulting losses.", suggestion: "State that the employer enrolls the employee in labor, employment, and national health insurance as required by law from the first day of work. A company with fewer than five employees should at least state employment insurance." },
+  "labor-resignation-penalty": { title: "Penalty for leaving before a set period", detail: "A minimum service period is valid only if the employer paid for professional training or gives reasonable compensation; otherwise it is void. Even then, its length and amount must be reasonable. The employer may not withhold wages in advance as a penalty or damages.", suggestion: "Delete the penalty and require only the statutory notice. If there is real training or compensation, state its content, cost, and a reasonable service period." },
+  "labor-late-deduction": { title: "Fixed deduction for being late", detail: "Time not worked may go unpaid, but deducting more than the pay for the time missed is a problem: wages must be paid in full, and an employer may not withhold them in advance as a penalty or damages.", suggestion: "Deduct pay only for the actual minutes missed. To encourage punctuality, consider a separate attendance bonus." },
+  "labor-pregnancy-marriage": { title: "Must leave the job on pregnancy or marriage", detail: "A contract may not require an employee to resign or take unpaid leave because of marriage, pregnancy, childbirth, or childcare, or use these as grounds for dismissal. Such a term is void, and a termination based on it has no effect.", suggestion: "Delete the clause and state that maternity leave and parental leave are provided as required by law." },
+};
+
+// ----- 比對 -----
+const EMPLOYER = "(?:甲方|公司|本公司|雇主)";
+const N = "(?:\\d+|[一二兩三四五六七八九十百千萬半壹貳參肆伍陸柒捌玖拾佰仟]+)";
+const OVERTIME_PAY = "(?:加班(?:費用?|工資)|延長工時(?:之)?工資)";
+const LEFT_JOB = /離職|退休|退保|停職|留職/;
+const WAIVE = "(?:同意|自願|願意|承諾|應|須|需)?(?:自動|無條件)?(?:放棄|拋棄)";
+const REFUSE = "(?:不|不予|不再|不另|不會|概不|無須|毋須|無需|不須|不必|毋庸)(?:另外|另行|另|再|予|行)?(?:給付|支付|發給|發放|核發|核給|給予|計給|計算|計|給|付|發)";
+const OVERTIME = whole(
+  `${gap(24)}${WAIVE}${gap(10)}${OVERTIME_PAY}(?:之?請求權?|之?權利)?|${gap(24)}${REFUSE}${gap(8)}${OVERTIME_PAY}|${gap(20)}(?:加班|延長工時)${gap(6)}(?:不給|沒有|無)加班費|(?:乙方|員工|勞工|受僱人)(?:沒有|無)${OVERTIME_PAY}|${gap(12)}${OVERTIME_PAY}${gap(4)}${REFUSE}|${gap(24)}(?:無償|無薪)(?:配合)?(?:加班|延長工時)`,
+);
+const INSURE = "(?:投保|加保|辦理|申報|參加)";
+const INSURANCE = "(?:勞保|勞工保險|勞健保)";
+const NO_INSURANCE = whole(
+  `${gap(24, "離退")}(?:不|不予|不會|暫不|概不|不負責|不另|不代)(?:予)?(?:[為替幫]其?${gap(6)})?${INSURE}${gap(6, "退")}${INSURANCE}(?:加保|投保)?(?:手續)?(?:[及與和、](?:健保|就業保險|全民健康保險))?|${gap(20, "離退")}(?:同意|自願|願意)(?:不|放棄)${INSURE}${gap(4, "退")}${INSURANCE}`,
+);
+const LEAVE = "(?:離職|辭職)";
+const EVENT = "(?:懷孕|結婚|分娩|生育)";
+// 分成兩段寫也算同一件事：「未滿一年離職者，應賠償二萬元」。第一段要停在「者、時、後」，才接得上後面的結果。
+const pair = (first: string, second: string) => ({ one: whole(`(?:${first})即?(?:${second})`), first: whole(first), second: whole(second) });
+const RESIGNATION = pair(
+  `${gap(20)}(?:如|若)?${gap(8)}(?:未|不)滿${N}(?:學?年|個月)${gap(8)}${LEAVE}(?:者|時)?`,
+  `${gap(10, "時者")}(?:應|須|需)${gap(6, "時")}(?:賠償|給付|支付|繳納|賠)${gap(14)}(?:${N}個月(?:的|之)?(?:薪資|工資|薪水|月薪)|${N}[元圓]整?)(?:的|之)?(?:違約金|賠償金)?(?:作為${gap(10)})?`,
+);
+const LATE_FINE = pair(`${gap(20)}(?:遲到|晚到)(?:超過${N}分鐘)?(?:一次|者|時){0,2}`, `${gap(8)}(?:扣|罰)${gap(10, "日天")}(?:[2-9]\\d\\d|\\d{4,}|[二兩三四五六七八九]百|[一二兩三四五六七八九]千)${gap(4)}[元圓](?:罰款)?`);
+const PREGNANCY = pair(
+  `${gap(20)}(?:如有?|若|凡)?${gap(6)}${EVENT}(?:[、或及]${EVENT}){0,3}(?:情形)?(?:時|者|後)?`,
+  `${gap(6, "時者")}(?:應|須|需|即|視為|視同){1,2}${gap(10, "時者")}(?:自動|無條件|主動|自行|自請|自願|立即|辦理){0,3}${LEAVE}(?:手續)?|${gap(2, "乙員勞")}(?:${EMPLOYER}|本[^,]{1,4})(?:得|可|有權|將|直接){1,2}(?:逕行|立即|隨時|直接)?(?:予以)?(?:終止${gap(4)}契約|解僱(?:乙方|員工|勞工)?|辭退)`,
+);
+
+function isEmployment(text: string): boolean {
+  return suggestTemplate(text)?.templateId === "employ"
+    && !/承攬|委任|派遣|居間|合作契約|(?:非|不是|不屬)[^,。;\n]{0,8}(?:員工|勞工|受[僱雇])|(?:非|不|無)[^,。;\n]{0,10}(?:[僱雇]傭|勞[動僱雇資])[^,。;\n]{0,2}(?:關係|契約)/.test(text);
+}
+
+export function checkLaborText(text: string): RiskFinding[] {
+  if (!isEmployment(text)) return [];
+  const found = new Set<string>();
+  for (const clauses of directSentences(text)) {
+    // 兩段之間最多隔一段沒有 RISKY 字的說明
+    const after = (i: number) => clauses.slice(i + 1, harmless(clauses[i + 1] ?? "") ? i + 3 : i + 2);
+    const before = (i: number) => clauses.slice(harmless(clauses[i - 1] ?? "") ? Math.max(0, i - 2) : Math.max(0, i - 1), i);
+    const ids = clauses.map((c, i) => {
+      if (OVERTIME.test(c)) return "labor-overtime-waiver";
+      if (NO_INSURANCE.test(c)) return LEFT_JOB.test(clauses.join()) ? null : "labor-no-insurance";
+      const is = ({ one, first, second }: ReturnType<typeof pair>) =>
+        one.test(c) || (first.test(c) && after(i).some((s) => second.test(s))) || (second.test(c) && before(i).some((s) => first.test(s)));
+      if (is(RESIGNATION)) return "labor-resignation-penalty";
+      if (is(PREGNANCY)) return "labor-pregnancy-marriage";
+      if (is(LATE_FINE)) return "labor-late-deduction";
+      return null;
+    });
+    const last = ids.findLastIndex((id) => id);
+    if (last >= 0 && clauses.every((c, i) => ids[i] || harmless(c, i < last))) for (const id of ids) if (id) found.add(id);
+  }
+  if (/補休|[內已包]含/.test(text)) found.delete("labor-overtime-waiver"); // 可能改用補休或已算在薪資裡，不一定沒給
+  if (/培訓|訓練|受訓|進修|補償|津貼|獎金|簽約金/.test(text)) found.delete("labor-resignation-penalty"); // 最低服務年限可能有效
+  if (/全勤|獎金|津貼|比例|時薪|每一?分鐘|小時|實際/.test(text)) found.delete("labor-late-deduction"); // 可能只是照時間扣，或扣獎金
+  return [...found].map((id) => ({ id, ...COPY[id] }));
+}
