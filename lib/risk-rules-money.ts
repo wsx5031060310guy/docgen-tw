@@ -89,6 +89,8 @@ const BARE_ONCE = /^[且並但惟均係屬為以僅只採計收算扣罰之方�
 
 // Free wording for a full waiver: it must name the charge, waive it, and say it is all of it.
 const WAIVES = /免收|免付|免除|免予|免繳|免負|豁免|拋棄|放棄|無須|無需|毋庸|不另計|作廢|吸收|歸零/;
+// "甲方不放棄全部利息請求權", "並未免收全部利息": the opposite of a waiver.
+const NOT_WAIVED = /(?:不|未|非|沒有|並無)(?:同意|表示|願意|願|曾|予|得|會|因此|因而|可|意圖|主動|視為|視同|為|是|有){0,3}(?:免收|免付|免除|免予|免繳|免負|減免|豁免|拋棄|放棄)/g;
 const WHOLE = /全部|全數|全額|一切|任何|所有|悉數|一律|概[予不]|完全/;
 const NO_INTEREST = /(?:改採|改以|改為|採|以|為|屬|係|適用)[^,]{0,6}[無免零]息/;
 const NOT_FULL = new RegExp(`前${COUNT}個?[月期週周]|第${COUNT}|首[月期週日]|部分|[\\d一二兩三四五六七八九]成|減半|折|如|若|倘|期[內間]|寬限|` +
@@ -136,15 +138,15 @@ const capped = (sentence: string) => {
     (PENALTY_CAPPED.test(clause) || chargedOnce(clause) || (rest !== sentence && limited(clause))));
   return at >= 0 && !clauses.slice(at + 1).some((clause) => RESTRICTS.test(clause) && !limited(clause));
 };
-const waivesInterest = (clause: string) => INTEREST_WAIVED.test(clause) || (!NOT_FULL.test(clause) &&
+const waivesInterest = (raw: string, clause = raw.replace(NOT_WAIVED, "")) => INTEREST_WAIVED.test(clause) || (!NOT_FULL.test(clause) &&
   (NO_INTEREST.test(clause) || (INTEREST_WORD.test(clause) && WAIVES.test(clause) && WHOLE.test(clause))));
-const waivesFine = (clause: string) => PENALTY_WAIVED.test(clause) || (!NOT_FULL.test(clause) && !OTHER_PENALTY.test(clause) &&
+const waivesFine = (raw: string, clause = raw.replace(NOT_WAIVED, "")) => PENALTY_WAIVED.test(clause) || (!NOT_FULL.test(clause) && !OTHER_PENALTY.test(clause) &&
   FINE_WORD.test(clause) && WAIVES.test(clause) && WHOLE.test(clause));
 // "若如期清償,並完成結算,利息免收" is a conditional discount: the stated rate still applies otherwise.
 const waived = (sentences: string[], waives: (clause: string) => boolean) => sentences.some((sentence, i) => {
   const clauses = sentence.split(",");
   if (clauses.some((clause) => TAKEN_BACK.test(clause)) || LIMITS_WAIVER.test(sentences[i + 1] ?? "")) return false;
-  const at = unconditional(clauses).findIndex(waives);
+  const at = unconditional(clauses).findIndex((clause) => waives(clause));
   return at >= 0 && !clauses.slice(at + 1).some((clause) => RESTRICTS.test(clause));
 });
 const round = (value: number) => Number(value.toFixed(4));
@@ -222,6 +224,7 @@ const splitOffOtherDeal = (sentence: string) => {
 // Returns a check for one amount: does its own sentence, the next one, or any sentence about the same charge
 // cast doubt on it? A sentence that states its own amount only speaks for that amount.
 function doubts(sentences: string[], terms: string[], originals: string[], charge: RegExp, base: RegExp, findNumbers: FindNumbers) {
+  const others = charge === INTEREST_WORD ? FINE_WORD : INTEREST_WORD;
   const rows = sentences.map((sentence) => {
     const clauses = sentence.split(",");
     const index = new Map<string, number>();
@@ -229,12 +232,16 @@ function doubts(sentences: string[], terms: string[], originals: string[], charg
     let about = false; // stays on for the rest of the sentence: "本罰款不問日數,僅計收一次"
     let aboutNear = false;
     let hedge = false;
-    let hedgeNear = NOT_THE_DEAL.test(sentence);
+    let hedgeNear = false;
+    let onOther = false; // "前述違約金,全部免收" says nothing about the interest
     let pointsBack = false;
     clauses.forEach((raw, i) => {
       if (!index.has(raw)) index.set(raw, i);
-      const clause = raw.replace(NO_LIMIT, "");
-      const back = POINTS_BACK.test(clause);
+      const clause = raw.replace(NO_LIMIT, "").replace(NOT_WAIVED, "");
+      const namesOther = others.test(clause) && !charge.test(clause) && !ENDS_IN_MONEY.test(clause);
+      const back = POINTS_BACK.test(clause) && !namesOther;
+      onOther = namesOther || (onOther && !back && !charge.test(clause) && !base.test(clause));
+      hedgeNear ||= NOT_THE_DEAL.test(clause) && !onOther;
       pointsBack ||= back;
       about ||= charge.test(clause) && !ENDS_IN_MONEY.test(clause) && !OTHER_PENALTY.test(clause);
       aboutNear ||= about || back;
