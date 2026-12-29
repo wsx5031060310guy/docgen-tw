@@ -33,16 +33,24 @@ const FINE_WORD = /違約金|罰款|罰金|扣罰|計罰/;
 const SUPERSEDED = /舊約|舊合約|舊契約|原約|草案|曾[約規][定訂]/;
 const STILL_APPLIES = /仍(?:然|舊|繼續)?(?:適用|有效|沿用)|繼續(?:適用|有效|沿用)|維持不變|沿用/;
 const ENDED = /不再|不予|不適用|不沿用|停止|終止|廢止|失效|無效|取代|作廢/;
+const NEW_DEAL = /新約|新契約|新合約|換約|改訂|改定|本次|本季/;
 const HEARSAY = /主張|聲稱|舉例|例如/;
-// The part of a sentence that is the current deal: "" when it describes a replaced agreement.
+// The part of a sentence that is the current deal. A replaced agreement also takes the clauses around
+// it with it, until the sentence turns to the new one ("舊約設有上限,惟本次換約已取消").
 function currentPart(sentence: string): string {
-  const kept: string[] = [];
+  let kept: string[] = [];
+  let old = false;
   for (const clause of sentence.split(",")) {
-    if (!SUPERSEDED.test(clause)) kept.push(clause);
-    else if (/是否|^(?:如|若|倘)/.test(clause)) return "";
+    if (!SUPERSEDED.test(clause)) {
+      old &&= !NEW_DEAL.test(clause);
+      if (!old) kept.push(clause);
+    } else if (/是否|^(?:如|若|倘)/.test(clause)) return "";
     else if (ENDED.test(clause)) continue; // "舊約不再適用": what remains is the new deal
     else if (STILL_APPLIES.test(clause)) kept.push(clause);
-    else return "";
+    else {
+      kept = [];
+      old = true;
+    }
   }
   return kept.join(",");
 }
@@ -53,12 +61,12 @@ const summed = (clause: string) => {
 };
 const FORBIDDEN = new RegExp(`(?:不得|並無)(?:另行|另|再|向乙方|按月|按日){0,2}(?:收取|計收|加計|請求)?(?:任何|前項|上開)?(?:每月|每日)?${CHARGE}|不得(?:向乙方)?(?:收取|計收|計罰|計息|加計)$`);
 const LIMITED = /最高|不超過|不得超過|不得逾|為限|上限|至多|僅|只/;
-const NO_LIMIT = /(?:不設|未設|並無|無|沒有|不訂|未訂)(?:任何|最高|金額|總額){0,2}(?:上限|限額|限制)|不以[^,]{1,12}為限|不受[^,]{0,12}(?:上限|限制)/g;
+const NO_LIMIT = /(?:不設|未設|並無|無|沒有|不訂|未訂)(?:任何|最高|金額|總額){0,2}(?:上限|限額|限制)|(?:不|不是|並非|非)以[^,]{1,12}為限|不受[^,]{0,12}(?:上限|限制)/g;
 // A limit without a subject of its own ("但以五日為限") continues the clause before it.
 const sameCharge = (clause: string) => INTEREST_WORD.test(clause) || FINE_WORD.test(clause) ||
   /^(?:但|惟|且|並|合計|總計|累計|總額|最高|至多|以|僅|只|不超過|不得超過|不得逾|上限)/.test(clause);
 const limited = (clause: string) => sameCharge(clause) && LIMITED.test(clause) && LIMIT_SCOPE.test(clause) && !LOAN_TERM.test(clause);
-const LIMIT_SCOPE = new RegExp(`${CHARGE}|收取|計收|計罰|元|圓|%|${COUNT}(?:個月|期|次|日|天)`);
+const LIMIT_SCOPE = new RegExp(`${CHARGE}|百分之|收取|計收|計罰|元|圓|%|${COUNT}(?:個月|期|次|日|天)`);
 const LOAN_TERM = /^(?:借款|還款|清償)?期[間限]/;
 // Only a full waiver counts: "前三個月利息免收" still leaves the stated rate for the other months.
 const INTEREST_WAIVED = new RegExp(
@@ -70,18 +78,18 @@ const PENALTY_WAIVED = new RegExp(
   `^${AGREE}(?:(?:前項|上開|逾期)之?)?(?:違約金|罰款|罰金)(?:部分)?(?:全部|全數|全額|一律|均)?${WAIVE}$|^${AGREE}${WAIVE}(?:全部|一切)?(?:違約金|罰款|罰金)$`,
 );
 const PENALTY_CAPPED = /(?:違約金|罰款|罰金)[^,]{0,24}(?:為限|上限|不超過|不得超過|不得逾|最高|至多|封頂|累計[至達][^,]{0,16}(?:[元圓%成]|百分之))/;
-const ONCE = /單次|一次性|一次給付|一次計|一次為限|[僅只][^,]{0,16}一[次回]|不逐日|不按日/;
-const NOT_ONCE = /亦非|並非|非一次|非單次|不同意|是否/;
+const ONCE = /單次|一次性|一次給付|一次計|一次為限|[僅只][^,]{0,16}[一乙][次回]|不逐日|不按日/;
+const NOT_ONCE = /亦非|並非|不是|非屬|非為|非一次|非單次|不同意|是否/;
 const chargedOnce = (clause: string) => FINE_WORD.test(clause) && ONCE.test(clause) && !NOT_ONCE.test(clause);
 // "一次性", "僅計一次", "不按日累計": nothing but the one-time wording itself, so it qualifies the fine before it.
 const BARE_ONCE = /^[且並但惟均係屬為以僅只採計收算扣罰之方式給付取累加處理全案整不另按逐日一次性限重複連續]{1,20}$/;
 
 // Free wording for a full waiver: it must name the charge, waive it, and say it is all of it.
 const WAIVES = /免收|免付|免除|免予|免繳|免負|豁免|拋棄|放棄|無須|無需|毋庸|不另計|作廢|吸收|歸零/;
-const WHOLE = /全部|全數|全額|一切|任何|所有|悉數/;
+const WHOLE = /全部|全數|全額|一切|任何|所有|悉數|一律|概[予不]|完全/;
 const NO_INTEREST = /(?:改採|改以|改為|採|以|為|屬|係|適用)[^,]{0,6}[無免零]息/;
 const NOT_FULL = new RegExp(`前${COUNT}個?[月期週周]|第${COUNT}|首[月期週日]|部分|[\\d一二兩三四五六七八九]成|減半|折|如|若|倘|期[內間]|寬限|` +
-  "僅於|始免|當日|不同意|未同意|不得|不適用|不再[適沿援]用|不予[減免]|並非|非屬|過往|另一|另案|他案|其他|員工|股東|是否|[遲逾][延期]利?息|不可抗力|歸責|天災");
+  "僅於|始免|當日|不同意|未同意|不得|不適用|不再[適沿援]用|不予[減免]|並非|非屬|過往|常[有見採]|之例|慣例|無涉|另一|另案|他案|其他|員工|股東|是否|[遲逾][延期]利?息|不可抗力|歸責|天災");
 const CONDITION = /^(?:乙方|但|惟)?(?:如|若|倘|遇)|[者時]$|期[內間]$|不可抗力|歸責|天災/;
 const TAKEN_BACK = /^(?:但|惟)[^,]{0,20}(?:不在此限|恢復|仍應計|仍須計|仍按|照計)|為條件|為前提/;
 
@@ -172,7 +180,7 @@ export function findMoneyRates(all: string[], findNumbers: FindNumbers, oneTime:
     const onceFrom: boolean[] = [];
     for (let i = price === null ? -1 : clauses.length - 1; i >= 0; i--) {
       onceFrom[i] = Boolean(onceFrom[i + 1]) || (aboutLateness(clauses[i], i, clauses) &&
-        oneTime.test(clauses[i]) && (FINE_WORD.test(clauses[i]) || BARE_ONCE.test(clauses[i])));
+        oneTime.test(clauses[i]) && !NOT_ONCE.test(clauses[i]) && (FINE_WORD.test(clauses[i]) || BARE_ONCE.test(clauses[i])));
     }
     for (const [i, clause] of clauses.entries()) {
       if (principal !== null) {
