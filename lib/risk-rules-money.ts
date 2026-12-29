@@ -67,7 +67,7 @@ const FORBIDDEN = new RegExp(`(?:不得|並無)(?:另行|另|再|向乙方|按�
 const ON_TOP = /^除.{1,16}外|以外|另|再|額外|其他|其它/;
 const forbidden = (clause: string, i: number, all: string[]) => FORBIDDEN.test(clause) && !ON_TOP.test(clause) && !/^除.+外$/.test(all[i - 1] ?? "");
 const LIMITED = /最高|不超過|不得超過|不得逾|為限|上限|至多|僅|只/;
-const NO_LIMIT = /(?:不設|未設|並無|無|沒有|不訂|未訂)(?:任何|最高|金額|總額){0,2}(?:上限|限額|限制)|(?:不|不是|並非|非)以[^,]{1,12}為限|不受[^,]{0,12}(?:上限|限制)|不(?:作為|構成|視為|等於)[^,]{0,12}(?:上限|限額)/g;
+const NO_LIMIT = /(?:不設|未設|並無|無|沒有(?:約定)?|不訂|未訂|未約定|未同意|不同意|不以)(?:任何|最高|金額|總額|違約金|罰款|罰金|扣款|報酬|總價|價金|百分之|以|為|新[臺台]幣|[\d.零〇○一壹二貳兩三參叁四肆五伍六陸七柒八捌九玖十拾百佰千仟萬億兆元圓%成]){0,24}(?:上限|限額|限制|為限)|(?:違約金|罰款|罰金|扣款)(?:總額)?(?:上限|限額|限制)(?:尚未|未|沒有)約定|(?:並非|不是|非)以[^,]{1,12}為限|不受[^,]{0,12}(?:上限|限制)|不(?:作為|構成|視為|等於)[^,]{0,12}(?:上限|限額)/g;
 // A limit without a subject of its own ("但以五日為限") continues the clause before it.
 const sameCharge = (clause: string) => INTEREST_WORD.test(clause) || FINE_WORD.test(clause) || (!/費|保證金|保固|押金/.test(clause) &&
   /^(?:但|惟|且|並|合計|總計|累計|總額|最高|至多|以|(?:僅|只)(?:以|[^,]{0,12}[收計罰])|不超過|不得超過|不得逾|上限)/.test(clause));
@@ -95,7 +95,7 @@ const BARE_ONCE = /^[且並但惟均係屬為以僅只採計收算扣罰之方�
 // Free wording for a full waiver: it must name the charge, waive it, and say it is all of it.
 const WAIVES = /免收|免付|免除|免予|免繳|免負|豁免|拋棄|放棄|無須|無需|毋庸|不另計|作廢|吸收|歸零/;
 // "甲方不放棄全部利息請求權", "並未免收全部利息": the opposite of a waiver.
-const NOT_WAIVED = /(?:不|未|非|沒有|無)(?:同意|表示|願意|願|曾|予|得|會|因此|因而|據此|可|意圖|主動|視為|視同|代表|構成|等於|意味著?|為|是|有|權|請求|要求|主張){0,4}(?:免收|免付|免除|免予|免繳|免負|減免|豁免|拋棄|放棄)/g;
+const NOT_WAIVED = /(?:並未|沒有|不|未|非|無)(?:同意|表示|願(?:意)?|曾|予|得|會|因此|因而|據此|可|意圖|主動|視為|視同|代表|構成|等於|意味著?|為|是|有|權|請求|要求|主張){0,4}(?:全部|全數|全額|任何|一切|因[^,]{0,6}而)?(?:免收|免付|免除|免予|免繳|免負|減免|豁免|拋棄|放棄)/g;
 const WHOLE = /全部|全數|全額|一切|任何|所有|悉數|一律|概[予不]|完全/;
 const NO_INTEREST = /(?:改採|改以|改為|採|以|為|屬|係|適用)[^,]{0,6}[無免零]息/;
 const NOT_FULL = new RegExp(`前${COUNT}個?[月期週周]|第${COUNT}|首[月期週日]|部分|[\\d一二兩三四五六七八九]成|減半|折|如|若|倘|期[內間]|寬限|` +
@@ -118,6 +118,7 @@ const LIMITS_WAIVER = /^(?:但|惟)?(?:前[開揭述項]|上[開述]|此項?|該
 
 // A cap or one-time wording on another penalty (early termination, confidentiality…) says nothing about the late fine.
 const OTHER_PENALTY = /解約|終止|解除|提前|保密|競業|轉包|轉讓|轉租|中途|瑕疵|侵權/;
+const OTHER_CHARGE = /手續費|管理費|運費|匯費|差旅費|保證金|押金|服務費|帳務費/;
 const aboutLateness = (clause: string, i: number, all: string[]) => !OTHER_PENALTY.test(clause) &&
   !(i > 0 && /[者時]$/.test(all[i - 1]) && OTHER_PENALTY.test(all[i - 1]));
 
@@ -192,6 +193,7 @@ function higher(best: MoneyRate | null, yuan: number, base: number, periods: num
 // The rules above know common ways to say "waived", "capped" or "replaced"; contracts have endless others.
 // When the text near the amount hedges in any way, the caller asks the reader to confirm instead of asserting.
 const NOT_REAL = /試算|舉例|例示|假設|示範|誤載|誤植|筆誤|刪除|無效|無涉|牴觸|不生|失其效力|未成立|未來|尚未|未就|未定案|草稿|初擬|擬|參考|原載|載為|載有|譯本|他案|舊|曾|原約|沿革|歷史|背景|過去|(?<!不得)另行/;
+const notReal = (clause: string) => NOT_REAL.test(clause) && !STILL_APPLIES.test(clause);
 const NOT_THE_DEAL = new RegExp("未定案|草稿|初擬|無拘束力|不具(?:法律)?拘束力|(?:無|未|未達成|尚未|未予)(?:達成)?合意|婉拒|" +
   "未(?:予)?(?:採用|採納|援引|同意)|(?:早[於已]|業[已於]|已於)[^,]{0,10}清償|與(?:他人|第三人)[^,]{0,4}(?:簽訂|約定)|(?:全條|本條|該條|全文)[^,]{0,8}刪除");
 const LESSENED = /免|減|並非|不再|不予[計收]|不計|不課|概不|上限|為限|為準|一次|乙次|終結|其餘/;
@@ -243,14 +245,15 @@ function doubts(sentences: string[], terms: string[], originals: string[], charg
     clauses.forEach((raw, i) => {
       if (!index.has(raw)) index.set(raw, i);
       const clause = raw.replace(NO_LIMIT, "").replace(NOT_WAIVED, "");
-      const namesOther = others.test(clause) && !charge.test(clause) && !ENDS_IN_MONEY.test(clause);
+      const namesOther = (others.test(clause) || OTHER_CHARGE.test(clause)) && !charge.test(clause) && !ENDS_IN_MONEY.test(clause);
       const back = POINTS_BACK.test(clause) && !namesOther;
       onOther = namesOther || (onOther && !back && !charge.test(clause) && !base.test(clause));
       hedgeNear ||= NOT_THE_DEAL.test(clause) && !onOther;
       pointsBack ||= back;
+      if (namesOther) about = aboutNear = false;
       about ||= charge.test(clause) && !ENDS_IN_MONEY.test(clause) && !OTHER_PENALTY.test(clause);
       aboutNear ||= about || back;
-      const unreal = NOT_REAL.test(clause) || (SUPPOSING.test(clause) && !LATE.test(clause));
+      const unreal = notReal(clause) || (SUPPOSING.test(clause) && !LATE.test(clause));
       if (unreal) firstDoubt = Math.min(firstDoubt, i);
       const doubtful = unreal || LESSENED.test(clause) || (back && OTHER_DEBT.test(clause));
       hedge ||= about && doubtful;
