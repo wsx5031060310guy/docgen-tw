@@ -19,9 +19,11 @@ export function ContractComplete({
   values,
   sigA,
   contractId,
+  alreadyCreated = false,
   recipientUrl,
   signingToken,
   onHome,
+  onCreateAnother,
   locale = DEFAULT_LOCALE,
 }: {
   template: Template;
@@ -29,9 +31,11 @@ export function ContractComplete({
   /** 建立者的簽名；顯示在哪一方由 values 決定。 */
   sigA: string;
   contractId: string | null;
+  alreadyCreated?: boolean;
   recipientUrl: string | null;
   signingToken: string | null;
   onHome: () => void;
+  onCreateAnother?: () => void;
   locale?: Locale;
 }) {
   const t = contractNewStrings[locale];
@@ -73,6 +77,7 @@ export function ContractComplete({
               : copy.noRecipient}
           </p>
         </header>
+        {alreadyCreated && <p className="dg-notice dg-notice--info" role="status">{t.alreadyCreated}</p>}
 
         {!template.singleParty && (recipientUrl ? (
           <section className="card dg-card-compact dg-complete-share" aria-labelledby="complete-share-title">
@@ -126,6 +131,7 @@ export function ContractComplete({
           <button className="btn btn-soft" type="button" onClick={onHome}>
             <Icon name="home" size={14} />{t.home}
           </button>
+          {onCreateAnother && <button className="btn btn-soft" type="button" onClick={onCreateAnother}>{t.createAnother}</button>}
         </div>
         <LegalDisclaimer compact locale={locale} />
       </aside>

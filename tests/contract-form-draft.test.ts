@@ -336,6 +336,7 @@ describe("頁面流程", () => {
     postResult = async () => Response.json({ id: "c1" }, { status: 201 });
     vi.stubGlobal("fetch", (input: string, init?: RequestInit) => {
       if (input === "/api/contracts") { posts.push(JSON.parse(String(init?.body))); return postResult(); }
+      if (input === "/api/billing/status") return Promise.resolve(Response.json({ plan: "FREE", quotaExceeded: false }));
       return new Promise<Response>((resolve, reject) => {
         answerDraft = async (result) => { await act(async () => { if (result instanceof Error) reject(result); else resolve(result); }); };
       });
@@ -362,6 +363,50 @@ describe("頁面流程", () => {
     await click(zh.submit);
   };
   const draftOk = () => Response.json({ templateId: "nda", values: {} });
+
+  it("失敗重試與重整沿用編號，改內容或超過十分鐘換編號", async () => {
+    postResult = async () => Response.json({ error: "offline" }, { status: 500 });
+    await open(linked(), 2, DRAFT);
+    await signAndSubmit();
+    const first = posts[0].submissionId;
+    expect(first).toMatch(/^[0-9a-f-]{36}$/);
+    await click(zh.submit);
+    expect(posts[1].submissionId).toBe(first);
+
+    const saved = parseForm(storage.getItem("docgen:contract-form"))!;
+    await act(async () => root.unmount());
+    await open(saved.state, 2, DRAFT);
+    await signAndSubmit();
+    expect(posts[2].submissionId).toBe(first);
+
+    await click(zh.previous);
+    await act(async () => (page.props.ContractFormFields.onChange as (id: string, value: string) => void)("purpose", "測試合作！"));
+    await click(zh.nextSign);
+    await click(zh.submit);
+    expect(posts[3].submissionId).not.toBe(first);
+
+    const later = Date.now() + 600_001;
+    const clock = vi.spyOn(Date, "now").mockReturnValue(later);
+    try {
+      await click(zh.submit);
+      expect(posts[4].submissionId).not.toBe(posts[3].submissionId);
+    } finally { clock.mockRestore(); }
+  });
+
+  it("完成後按再建立一份清掉本分頁編號", async () => {
+    await open(linked(), 2, DRAFT);
+    await signAndSubmit();
+    expect(storage.getItem("docgen:contract-submission")).not.toBeNull();
+    await act(async () => (page.props.ContractComplete.onCreateAnother as () => void)());
+    expect(storage.getItem("docgen:contract-submission")).toBeNull();
+  });
+
+  it("取回舊合約時完成頁使用原本存下的簽名", async () => {
+    postResult = async () => Response.json({ id: "old", alreadyCreated: true, senderSignatureUrl: "/original-signature.png" });
+    await open(linked(), 2, DRAFT);
+    await signAndSubmit();
+    expect(page.props.ContractComplete).toMatchObject({ contractId: "old", alreadyCreated: true, sigA: "/original-signature.png" });
+  });
 
   it("還原草稿後確認還沒回來就送出，仍附上草稿識別碼", async () => {
     await open(linked(), 2, DRAFT);

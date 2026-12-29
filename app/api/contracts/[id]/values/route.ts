@@ -48,6 +48,9 @@ export async function PATCH(req: Request, { params }: { params: Promise<{ id: st
     body.values,
     creatorPartyOf(existing.values as Record<string, unknown> | null),
   );
+  delete values.__submission;
+  const oldSubmission = (existing.values as Record<string, unknown> | null)?.__submission;
+  const storedValues = oldSubmission ? { ...values, __submission: oldSubmission } : values;
 
   // Rebuild content from new values
   let rebuilt;
@@ -75,7 +78,7 @@ export async function PATCH(req: Request, { params }: { params: Promise<{ id: st
     prisma.contract.update({
       where: { id },
       data: {
-        values: values as object,
+        values: storedValues as object,
         content,
         // Reset recipient signature since contract changed
         recipientSignatureUrl: null,

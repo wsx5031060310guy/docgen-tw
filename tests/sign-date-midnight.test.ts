@@ -166,6 +166,7 @@ describe("建立合約頁", () => {
     vi.stubGlobal("requestAnimationFrame", () => 0);
     vi.stubGlobal("IS_REACT_ACT_ENVIRONMENT", true);
     vi.stubGlobal("fetch", async (input: string, init?: RequestInit) => {
+      if (input === "/api/billing/status") return Response.json({ plan: "FREE", quotaExceeded: false });
       if (input !== "/api/contracts") return Response.json(linkReply);
       posts.push(JSON.parse(String(init?.body)));
       return postReply();

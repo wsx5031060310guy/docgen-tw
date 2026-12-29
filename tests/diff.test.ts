@@ -14,6 +14,12 @@ describe("diff", () => {
     expect(changes.find((c) => c.key === "c")).toEqual({ key: "c", before: "", after: "4" });
   });
 
+  it("版本比較不列出系統記的送出編號", () => {
+    const saved = () => JSON.parse('{"a":"1","__submission":{"id":"x","hash":"y"}}') as Record<string, string>;
+    expect(diffValues(saved(), saved())).toEqual([]);
+    expect(diffValues({ a: "1" }, saved())).toEqual([]);
+  });
+
   it("inlineDiff isolates the changed middle", () => {
     const d = inlineDiff("年利率 5%", "年利率 12%");
     expect(d.head).toBe("年利率 ");

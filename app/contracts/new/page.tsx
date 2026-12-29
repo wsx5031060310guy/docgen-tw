@@ -17,6 +17,7 @@ import {
   type FormState,
 } from "@/lib/contract-form-draft";
 import { checkContractNumbers } from "@/lib/contract-number-check";
+import { forgetSubmission, pendingSubmission, submissionContent } from "@/lib/contract-submission";
 import { byParty, creatorPartyOf, withCreatorParty } from "@/lib/contract-party";
 import { todayMinguo } from "@/lib/numberToChinese";
 import { TEMPLATES, getTemplate, type Values } from "@/lib/templates";
@@ -71,8 +72,10 @@ function NewInner({ locale, onRestart }: { locale: Locale; onRestart: () => void
   const [submitting, setSubmitting] = useState(false);
   const [submitErr, setSubmitErr] = useState<string | null>(null);
   const [contractId, setContractId] = useState<string | null>(null);
+  const [alreadyCreated, setAlreadyCreated] = useState(false);
   // 建立完成頁要顯示送出的那一份，之後跨日也不變。
   const [submittedValues, setSubmittedValues] = useState<Values | null>(null);
+  const [submittedSignature, setSubmittedSignature] = useState<string | null>(null);
   const [recipientUrl, setRecipientUrl] = useState<string | null>(null);
   const [signingToken, setSigningToken] = useState<string | null>(null);
   const [sourceDraft, setSourceDraft] = useState<{ id: string; token: string } | null>(null);
@@ -246,6 +249,7 @@ function NewInner({ locale, onRestart }: { locale: Locale; onRestart: () => void
   const clearForm = () => {
     if (!window.confirm(t.clearConfirm)) return;
     clearSavedForm();
+    forgetSubmission();
     typedWhilePending.current = {};
     showForm(newForm(tpl.id));
     // 清掉後連結內容也不在了，重新整理同一個連結可以再帶入一次。
@@ -308,15 +312,23 @@ function NewInner({ locale, onRestart }: { locale: Locale; onRestart: () => void
     setSubmitErr(null);
     const sentValues = withCurrentSignDate(tpl, values, new Date());
     try {
+      const { id: submissionId, draft } = pendingSubmission(
+        submissionContent({ templateId: tpl.id, values: sentValues, recipientName }), sourceDraft,
+      );
+      // Establish the signed anonymous-owner cookie before the first create request.
+      const owner = await fetch("/api/billing/status", { signal: AbortSignal.timeout(10_000) });
+      if (!owner.ok) throw new Error(t.submitFailed);
       const res = await fetch("/api/contracts", {
         method: "POST",
         headers: { "content-type": "application/json" },
+        signal: AbortSignal.timeout(30_000),
         body: JSON.stringify({
           templateId: tpl.id,
           values: sentValues,
           partyASignature: creatorSignature,
           recipientName,
-          ...(sourceDraft ? { draftId: sourceDraft.id, draftToken: sourceDraft.token } : {}),
+          submissionId,
+          ...(draft ? { draftId: draft.id, draftToken: draft.token } : {}),
         }),
       });
       const json = await res.json();
@@ -326,8 +338,10 @@ function NewInner({ locale, onRestart }: { locale: Locale; onRestart: () => void
       if (!res.ok) throw new Error(locale === "en" ? englishSubmitError(json.error, res.status) : json.error || t.submitFailed);
       created.current = true;
       clearSavedForm();
-      setSubmittedValues(sentValues);
+      setSubmittedValues(json.alreadyCreated && json.values ? json.values : sentValues);
+      setSubmittedSignature(json.senderSignatureUrl || creatorSignature);
       setContractId(json.id);
+      setAlreadyCreated(json.alreadyCreated === true);
       setRecipientUrl(json.recipientSignUrl || null);
       setSigningToken(json.signingToken || null);
     } catch (e) {
@@ -588,11 +602,13 @@ function NewInner({ locale, onRestart }: { locale: Locale; onRestart: () => void
           locale={locale}
           template={tpl}
           values={submittedValues ?? shownValues}
-          sigA={creatorSignature}
+          sigA={submittedSignature ?? creatorSignature}
           contractId={contractId}
+          alreadyCreated={alreadyCreated}
           recipientUrl={recipientUrl}
           signingToken={signingToken}
           onHome={() => router.push(pathForLocale(locale, "/"))}
+          onCreateAnother={() => { forgetSubmission(); onRestart(); }}
         />
       )}
     </main>

@@ -3,6 +3,7 @@
 // data lost on restart). Same exported API in both modes.
 
 import crypto from "node:crypto";
+import type { Prisma } from "@prisma/client";
 import { prisma } from "@/lib/prisma";
 
 export type SigningStatus =
@@ -86,15 +87,16 @@ export async function createContract(input: {
   recipientName?: string | null;
   recipientEmail?: string | null;
   uid?: string | null;
-}): Promise<StoredContract> {
+  submission?: { id: string; hash: string };
+}, db: Prisma.TransactionClient = prisma): Promise<StoredContract> {
   const now = new Date();
   const token = makeToken();
 
   if (hasDatabase()) {
-    const row = await prisma.contract.create({
+    const row = await db.contract.create({
       data: {
         templateId: input.templateId,
-        values: input.values as object,
+        values: { ...input.values, ...(input.submission ? { __submission: input.submission } : {}) },
         client: input.client,
         content: input.content,
         signatureUrl: input.senderSignatureUrl,
@@ -114,7 +116,7 @@ export async function createContract(input: {
   const c: StoredContract = {
     id: makeId(),
     templateId: input.templateId,
-    values: input.values,
+    values: { ...input.values, ...(input.submission ? { __submission: input.submission } : {}) } as Record<string, string>,
     client: input.client,
     content: input.content,
     senderSignatureUrl: input.senderSignatureUrl,
@@ -136,6 +138,38 @@ export async function createContract(input: {
   };
   memStore.unshift(c);
   return c;
+}
+
+export async function findContractBySubmission(uid: string, id: string, db: Prisma.TransactionClient = prisma): Promise<StoredContract | undefined> {
+  if (hasDatabase()) {
+    const row = await db.contract.findFirst({ where: { uid, values: { path: ["__submission", "id"], equals: id } } });
+    return row ? fromRow(row) : undefined;
+  }
+  return memStore.find((c) => c.uid === uid && (c.values.__submission as unknown as { id?: string } | undefined)?.id === id);
+}
+
+/** The transaction lock serialises two requests for the same owner and submission id. */
+export async function createContractOnce(input: Parameters<typeof createContract>[0]) {
+  const submission = input.submission;
+  if (!submission || !input.uid) return { contract: await createContract(input), alreadyCreated: false };
+  const run = async (db: Prisma.TransactionClient) => {
+    const existing = await findContractBySubmission(input.uid!, submission.id, db);
+    if (existing) return { contract: existing, alreadyCreated: true };
+    return { contract: await createContract(input, db), alreadyCreated: false };
+  };
+  if (!hasDatabase()) {
+    const existing = memStore.find((c) => c.uid === input.uid && (c.values.__submission as unknown as { id?: string } | undefined)?.id === submission.id);
+    return existing
+      ? { contract: existing, alreadyCreated: true }
+      : { contract: await createContract(input), alreadyCreated: false };
+  }
+  const digest = crypto.createHash("sha256").update(`${input.uid}\0${submission.id}`).digest();
+  const first = digest.readInt32BE(0);
+  const second = digest.readInt32BE(4);
+  return prisma.$transaction(async (tx) => {
+    await tx.$queryRaw`SELECT pg_advisory_xact_lock(${first}, ${second})::text AS locked`;
+    return run(tx);
+  });
 }
 
 export async function findContractById(id: string): Promise<StoredContract | undefined> {

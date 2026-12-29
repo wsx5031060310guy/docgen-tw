@@ -171,6 +171,16 @@ describe.each<Locale>(["zh-Hant", "en"])("completion page in %s", (locale) => {
   }));
   const copyLabel = locale === "en" ? "Copy Party B signing link" : "複製乙方待簽連結";
 
+  it("重送成功時顯示已建立提示與再建立一份操作", () => {
+    const page = renderToStaticMarkup(createElement(ContractComplete, {
+      locale, template: getTemplate("freelance")!, values: NAMES, sigA: SIG_A,
+      contractId: "demo", recipientUrl: link, signingToken: "fake", onHome: () => {},
+      alreadyCreated: true, onCreateAnother: () => {},
+    }));
+    expect(page).toContain(locale === "en" ? "This contract was already created just now." : "這份剛剛已經建立好了");
+    expect(page).toContain(locale === "en" ? "Create another copy" : "再建立一份");
+  });
+
   it.each([
     ["dunning", "文件已完成，請下載 PDF 寄給對方", "Download the PDF and send it to the other party"],
     ["cert-mail", "請下載 PDF，照第五條的步驟到郵局寄出", "follow the steps in Article 5 to mail it at the post office"],
