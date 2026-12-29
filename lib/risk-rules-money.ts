@@ -46,15 +46,16 @@ const NO_LIMIT = /(?:不設|未設|並無|無|沒有|不訂|未訂)(?:任何|最
 const limited = (clause: string) => LIMITED.test(clause) && LIMIT_SCOPE.test(clause) && !LOAN_TERM.test(clause);
 const LIMIT_SCOPE = new RegExp(`${CHARGE}|收取|計收|計罰|元|圓|%|${COUNT}(?:個月|期|次|日|天)`);
 const LOAN_TERM = /^(?:借款|還款|清償)?期[間限]/;
+// Only a full waiver counts: "前三個月利息免收" still leaves the stated rate for the other months.
 const INTEREST_WAIVED = new RegExp(
-  `^${AGREE}(?:(?:本借款|本件借款|借款|前項|上開|前${COUNT}個?[月期])之?)?利息(?:部分)?(?:全部|全數|全額|一律|均)?${WAIVE}$|` +
-  `^${AGREE}(?:自第${COUNT}(?:個月|月|期)起)?${WAIVE}(?:全部|一切|前${COUNT}個?[月期]之?)?利息$|` +
+  `^${AGREE}(?:(?:本借款|本件借款|借款|前項|上開)之?)?利息(?:部分)?(?:全部|全數|全額|一律|均)?${WAIVE}$|` +
+  `^${AGREE}${WAIVE}(?:全部|一切)?利息$|` +
   `^${AGREE}(?:本借款|本件借款|借款)?(?:改為|變更為|為|係|屬)?(?:無息|免息|不計息)(?:借款|借貸)?$`,
 );
 const PENALTY_WAIVED = new RegExp(
   `^${AGREE}(?:(?:前項|上開|逾期)之?)?(?:違約金|罰款|罰金)(?:部分)?(?:全部|全數|全額|一律|均)?${WAIVE}$|^${AGREE}${WAIVE}(?:全部|一切)?(?:違約金|罰款|罰金)$`,
 );
-const PENALTY_CAPPED = /(?:違約金|罰款|罰金)[^,]{0,24}(?:為限|上限|不超過|不得超過|不得逾|最高|至多|封頂)/;
+const PENALTY_CAPPED = /(?:違約金|罰款|罰金)[^,]{0,24}(?:為限|上限|不超過|不得超過|不得逾|最高|至多|封頂|累計至|為止)/;
 const PENALTY_ONCE = /(?:違約金|罰款|罰金)[^,]{0,8}(?:一次性|以一次計|以一次為限|僅收一次|不按日)/;
 const CONDITION = /^(?:乙方)?(?:如|若|倘)|[者時]$/;
 
@@ -62,6 +63,13 @@ const CONDITION = /^(?:乙方)?(?:如|若|倘)|[者時]$/;
 const OTHER_PENALTY = /解約|終止|解除|提前|保密|競業|轉包|轉讓|轉租|中途|瑕疵|侵權/;
 const aboutLateness = (clause: string, i: number, all: string[]) => !OTHER_PENALTY.test(clause) &&
   !(i > 0 && /[者時]$/.test(all[i - 1]) && OTHER_PENALTY.test(all[i - 1]));
+
+// In "以下僅為舉例,違約金以 1,000 元為上限" the cap is not agreed; in "以 1,000 元為上限,例如…" it is.
+const agreedPart = (sentence: string) => {
+  const clauses = sentence.split(",");
+  const from = clauses.findIndex((clause) => HEARSAY.test(clause));
+  return from < 0 ? sentence : clauses.slice(0, from).join(",");
+};
 
 const uncertain = (clause: string) => NOT_AGREED.test(clause) || summed(clause) || FORBIDDEN.test(clause) ||
   limited(clause.replace(NO_LIMIT, ""));
@@ -97,12 +105,15 @@ function uniqueBase(sentences: string[], pattern: RegExp, findNumbers: FindNumbe
   return found;
 }
 
-// stated: the percentage the contract itself gives. An amount within one dollar of it is that
-// percentage rounded (16% of 50,000 is 666.67 or 667 a month), not a second, higher rate.
+// stated: the percentage the contract itself gives. 16% of 50,000 is 666.666… a month, so 666.67 and
+// 667 are that same rate rounded to the digits shown; anything further off is a separate, higher charge.
 function higher(best: MoneyRate | null, yuan: number, base: number, periods: number, from: string, stated: number | null): MoneyRate | null {
   const rate = yuan / base * 100 * periods;
   if (!Number.isFinite(rate) || rate <= 0) return best;
-  if (stated !== null && (yuan - 1) / base * 100 * periods < stated) return best;
+  if (stated !== null) {
+    const step = 10 ** -(String(round(yuan)).split(".")[1] ?? "").length;
+    if (yuan - base * stated / 100 / periods <= step / 2 + 1e-9) return best;
+  }
   const next = { rate: round(rate), from };
   return !best || next.rate > best.rate ? next : best;
 }
@@ -112,8 +123,9 @@ export function findMoneyRates(all: string[], findNumbers: FindNumbers, oneTime:
   loan: MoneyRate | null; penalty: MoneyRate | null;
 } {
   const sentences = all.filter(inForce); // every scan below shares this list: amounts, rates, waivers and caps
-  const principal = waives(sentences, INTEREST_WAIVED) ? null : uniqueBase(sentences, LOAN_BASE, findNumbers);
-  const price = waives(sentences, PENALTY_WAIVED) || sentences.some(capped) ? null : uniqueBase(sentences, PRICE_BASE, findNumbers);
+  const terms = sentences.map(agreedPart);
+  const principal = waives(terms, INTEREST_WAIVED) ? null : uniqueBase(sentences, LOAN_BASE, findNumbers);
+  const price = waives(terms, PENALTY_WAIVED) || terms.some(capped) ? null : uniqueBase(sentences, PRICE_BASE, findNumbers);
   let loan: MoneyRate | null = null;
   let penalty: MoneyRate | null = null;
 
