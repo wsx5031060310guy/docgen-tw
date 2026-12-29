@@ -76,14 +76,16 @@ const LIMIT_SCOPE = new RegExp(`${CHARGE}|百分之|收取|計收|計罰|元|圓
 const LOAN_TERM = /^(?:借款|還款|清償)?期[間限]/;
 // Only a full waiver counts: "前三個月利息免收" still leaves the stated rate for the other months.
 const INTEREST_WAIVED = new RegExp(
-  `^${AGREE}(?:(?:本借款|本件借款|借款|前項|上開)之?)?${INTEREST_NAME}(?:部分)?(?:全部|全數|全額|一律|均)?${WAIVE}$|` +
+  `^${AGREE}(?:(?:本借款|本件借款|借款|前項|上開)之?)?${INTEREST_NAME}(?:部分(?=全|一律|均))?(?:全部|全數|全額|一律|均)?${WAIVE}$|` +
   `^${AGREE}${WAIVE}(?:全部|一切)?${INTEREST_NAME}$|` +
   `^${AGREE}(?:本借款|本件借款|借款)?(?:改為|變更為|為|係|屬)?(?:無息|免息|不計息)(?:借款|借貸)?$`,
 );
 const PENALTY_WAIVED = new RegExp(
-  `^${AGREE}(?:(?:前項|上開|逾期)之?)?${FINE_NAME}(?:部分)?(?:全部|全數|全額|一律|均)?${WAIVE}$|^${AGREE}${WAIVE}(?:全部|一切)?${FINE_NAME}$`,
+  `^${AGREE}(?:(?:前項|上開|逾期)之?)?${FINE_NAME}(?:部分(?=全|一律|均))?(?:全部|全數|全額|一律|均)?${WAIVE}$|^${AGREE}${WAIVE}(?:全部|一切)?${FINE_NAME}$`,
 );
 const PENALTY_CAPPED = /(?:違約金|罰款|罰金|扣款)[^,]{0,24}(?:為限|上限|不超過|不得超過|不得逾|最高|至多|封頂|累計[至達][^,]{0,16}(?:[元圓%成]|百分之))/;
+// "違約金每日以 5,000 元為上限" limits one day's fine, not what the days add up to.
+const CAPPED_PER_PERIOD = /(?:每[逾滿遲延]{0,2}一?個?[日天週周月期]|[單當][日天])[^,\d總累合共]{0,8}(?:以|為限|上限|不超過|不得超過|不得逾|最高|至多|封頂)/;
 const ONCE = /單次|一次性|一次給付|一次計|一次為限|[僅只][^,]{0,16}[一乙][次回]|不逐日|不按日/;
 const NOT_ONCE = /亦非|並非|不是|非屬|非為|非一次|非單次|不同意|是否/;
 const chargedOnce = (clause: string) => FINE_WORD.test(clause) && ONCE.test(clause) && !NOT_ONCE.test(clause);
@@ -138,7 +140,7 @@ const capped = (sentence: string) => {
   const rest = sentence.replace(NO_LIMIT, "");
   const clauses = rest.split(",");
   const at = unconditional(clauses).findIndex((clause, i, all) => aboutLateness(clause, i, all) &&
-    (PENALTY_CAPPED.test(clause) || chargedOnce(clause) || (rest !== sentence && limited(clause))));
+    ((PENALTY_CAPPED.test(clause) && !CAPPED_PER_PERIOD.test(clause)) || chargedOnce(clause) || (rest !== sentence && limited(clause))));
   return at >= 0 && !clauses.slice(at + 1).some((clause) => RESTRICTS.test(clause) && !limited(clause));
 };
 const waivesInterest = (raw: string, clause = raw.replace(NOT_WAIVED, "")) => INTEREST_WAIVED.test(clause) || (!NOT_FULL.test(clause) &&
@@ -192,7 +194,7 @@ function higher(best: MoneyRate | null, yuan: number, base: number, periods: num
 const NOT_REAL = /試算|舉例|例示|假設|示範|誤載|誤植|筆誤|刪除|無效|無涉|牴觸|不生|失其效力|未成立|未來|尚未|未就|未定案|草稿|初擬|擬|參考|原載|載為|載有|譯本|他案|舊|曾|原約|沿革|歷史|背景|過去|(?<!不得)另行/;
 const NOT_THE_DEAL = new RegExp("未定案|草稿|初擬|無拘束力|不具(?:法律)?拘束力|(?:無|未|未達成|尚未|未予)(?:達成)?合意|婉拒|" +
   "未(?:予)?(?:採用|採納|援引|同意)|(?:早[於已]|業[已於]|已於)[^,]{0,10}清償|與(?:他人|第三人)[^,]{0,4}(?:簽訂|約定)|(?:全條|本條|該條|全文)[^,]{0,8}刪除");
-const LESSENED = /免|減|並非|不再|不計|不課|概不|上限|為限|為準|一次|乙次|終結|其餘/;
+const LESSENED = /免|減|並非|不再|不予[計收]|不計|不課|概不|上限|為限|為準|一次|乙次|終結|其餘/;
 const SUPPOSING = /日後|倘|若|如(?!期|下|數|實|上)|待|除外|除非|不在此限/;
 // Handling and service fees are left out on purpose: added to a loan they are a usual way to disguise interest (民法 §206).
 const OTHER_DEBT = /代墊|墊付|貨款|租金|租賃費|維修費|押金|保證金|報酬|價金|工資|醫療費|學費|積欠|尚欠|前欠|賠償|稅/;
