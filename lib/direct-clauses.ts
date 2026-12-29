@@ -1,9 +1,9 @@
 // 貼上合約快檢用：把文字切成「可以單獨看懂」的句子，給 risk-rules-lease.ts、risk-rules-labor.ts 比對。
 //
-// 範圍刻意很小：只認直接的寫法。一句話用逗號切開後，要比對的那一段必須整段符合樣式；樣式之間可以夾一小段
-// 別的字（gap），但不能有 RISKY 裡的字：否定、條件、例外、從前的約定、替別人做的事，都可能讓意思反過來。
+// 範圍刻意很小：只認直接的寫法。一句話用逗號切開後，每一段都要整段符合樣式，樣式裡只有列得出來的說法，
+// 沒有「中間可以夾別的字」：主詞換人、條件、例外、代辦、代墊都藏在那些字裡，用排除的方式補不完。
 // 看不懂就不出聲，換個說法查不到是預期的：頁面已寫明「沒有提醒不代表沒有問題」。
-// 發現會誤報的寫法時，把那個字加進 RISKY（只會更保守），不要另外寫排除條件。
+// 要多認一種說法時，把那個詞加進清單，並先確認 tests/fixtures/direct-wording.json 的 Quiet 句仍全部不提醒。
 //
 // 傳入的文字已由 risk-rules-text.ts 的 normalize() 轉成半形、去掉空白。
 
@@ -23,7 +23,7 @@ export function directSentences(text: string): string[][] {
   if (ABOUT_CLAUSES.test(text)) return [];
   const lines = text.split(/\r?\n/);
   const found: string[][] = [];
-  let underHeading = false; // 「下列行為禁止:」底下的項目要連標題一起看，所以不看
+  let underHeading = false; // 「下列行為禁止」底下的項目要連標題一起看，所以不看
   let cutOff = false; // 上一行沒寫完
   lines.forEach((line, i) => {
     if (/^第[\d一二三四五六七八九十百]{1,4}條/.test(line)) underHeading = false;
@@ -33,7 +33,7 @@ export function directSentences(text: string): string[][] {
       const s = raw.replace(LEADING_NUMBER, "");
       const skip = underHeading || (n === 0 && cutOff) || (n === sentences.length - 1 && lastIsOpen)
         || QUOTED.test(s) || REPORTED.test(s) || POINTS_BACK.test(sentences[n + 1] ?? "") || POINTS_BACK.test((sentences[n + 1] === "" || n === sentences.length - 1 ? lines[i + 1] ?? "" : "").replace(LEADING_NUMBER, ""));
-      if (/:$/.test(s)) underHeading = true;
+      if (/:$|下列|以下(?!簡稱)/.test(s)) underHeading = true;
       if (s && !skip) found.push(s.split(","));
     });
     cutOff = lastIsOpen;
@@ -41,24 +41,21 @@ export function directSentences(text: string): string[][] {
   return found;
 }
 
-const RISKY = "不無毋未沒非裁免勿禁除但惟若如倘因拒刪效止否假偽冒虛詐幫別鄰隔他她其重複溢舊原曾已另代協轉變廢銷撤停限僅只洩漏妨阻害擾違得可應須需准許允意願欲擬想";
-
-/** 樣式中間可以夾的字，最多 n 個；more 是這個位置另外不能出現的字。 */
-export const gap = (n: number, more = "") => `(?:(?![${RISKY}${more}])[^,]){0,${n}}?`;
-
 /** 樣式要整段符合。 */
 export const whole = (pattern: string) => new RegExp(`^(?:${pattern})$`);
 
-const NEUTRAL = whole(gap(60));
+/** 期間：「租賃期間內」「於試用期間」「在職期間」 */
+export const TERM = "(?:(?:在|於)?(?:本|此)?(?:租賃|承租|租約|契約|合約|居住|聘僱|僱用|受僱|任職|在職|服務|試用|租)(?:契約|合約)?(?:關係)?(?:存續|有效)?(?:期間|期)(?:之?內|中)?)";
 const PENALTY = /^(?:違者|違反者|否則|如有違反|若有違反|如違反|若違反)[^,不無免未]{0,40}$/;
 const REGARDLESS = /^(?:無論|不論|不管)[^,]{0,14}$/;
-const NO_OBJECTION = /^[^,不]{0,6}(?:不得|無)(?:以任何理由)?(?:提出)?(?:異議|拒絕|反對)[^,]{0,8}$/;
+const NO_OBJECTION = /^[^,不]{0,6}(?:不得|無)(?:以任何理由)?(?:提出)?(?:異議|拒絕|反對)(?:或更換門鎖)?$/;
+const OWN_RISK = /^(?:概?由)?(?:乙方|員工|勞工)(?:應)?自(?:行)?(?:負擔?|承擔)(?:一切|所有)?(?:責任|風險|責)?$/;
 // 寫在前面的那一段常常是理由或條件（「乙方失聯，甲方得隨時進屋」），所以只認得幾種：期間、雙方約定、目的、房東留鑰匙、租金的說明。
 const SETTING = whole(
-  "(?:在|於)?(?:新進[^,不無未]{0,8})?(?:[在於])?(?:前[\\d一二三四五六]{1,2}個月)?(?:本|此)?(?:租賃|承租|租約|契約|合約|租期|居住|聘僱|僱用|受僱|任職|在職|服務|試用)(?:契約|合約)?(?:存續|有效)?(?:期間|期限|期)?(?:之?內|中)?" +
-  "|(?:經)?(?:甲乙)?雙方(?:約定|同意|議定|協議|合意)(?:如下)?|為了?(?:維護|確保|顧及|避免|考量|配合|節省|便於|管理)" + gap(20) +
-  "|(?:出租人|房東|屋主|甲方)(?:保有|保留|持有)[^,不無未]{0,6}鑰匙|本(?:契約|租約|房屋)[^,不無未]{0,8}租金[^,不無]{0,6}(?:價格|未稅|優惠價)",
+  `(?:新進(?:人員|員工))?(?:[在於])?(?:前[\\d一二三四五六]{1,2}個月)?${TERM}` +
+  "|(?:經)?(?:甲乙)?雙方(?:約定|同意|議定|協議|合意)(?:如下)?|(?:出租人|房東|屋主|甲方)?為了?(?:維護|確保|顧及|考量|配合|節省|便於|管理)[本租賃住宅房屋安全環境整潔衛生管理況品質使用公司營運成本及與和、]{0,16}" +
+  "|(?:出租人|房東|屋主|甲方)(?:保有|保留|持有)(?:本屋|房屋)?(?:備份|備用)?鑰匙|本(?:契約|租約|房屋)(?:約定)?之?租金(?:為|係)?(?:優惠|未稅)(?:價格?)?",
 );
 /** 同一句裡的其他段看不看得懂。before：寫在要比對的那一段前面。 */
 export const harmless = (clause: string, before = false) =>
-  (before ? [SETTING, REGARDLESS] : [NEUTRAL, PENALTY, REGARDLESS, NO_OBJECTION]).some((ok) => ok.test(clause));
+  (before ? [SETTING, REGARDLESS] : [PENALTY, REGARDLESS, NO_OBJECTION, OWN_RISK]).some((ok) => ok.test(clause));
