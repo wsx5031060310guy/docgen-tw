@@ -29,8 +29,12 @@ const AGREE = "(?:雙方同意|雙方約定|甲方同意)?";
 // Every quieting phrase is listed and tied to the charge itself, so that unrelated terms
 // ("手續費免收", "乙方不得轉讓本契約") never hide a stated rate.
 const SUPERSEDED = /舊約|原約|草案/;
-const STILL_APPLIES = /仍|繼續|維持|沿用|不變/;
-const NOT_THIS_DEAL = new RegExp(`${SUPERSEDED.source}|主張|聲稱|舉例|例如`);
+const STILL_APPLIES = /仍(?:然|舊|繼續)?(?:適用|有效|沿用)|繼續(?:適用|有效|沿用)|維持不變|沿用/;
+const ENDED = /不再|不予|不適用|不沿用|停止|終止|廢止|失效|無效|取代|是否|^(?:如|若|倘)/;
+const HEARSAY = /主張|聲稱|舉例|例如/;
+// Wording about a replaced agreement counts only when the same clause says it still applies.
+const inForce = (sentence: string) => sentence.split(",").every((clause) =>
+  !SUPERSEDED.test(clause) || (STILL_APPLIES.test(clause) && !ENDED.test(clause)));
 const NOT_AGREED = new RegExp(`其後|^前${COUNT}個?[月期]|^自第${COUNT}(?:個月|月|期)起|${COUNT}(?:個月|期|次)為止`);
 const summed = (clause: string) => {
   const at = clause.search(/總計|合計|累計/);
@@ -73,7 +77,7 @@ function amount(raw: string, findNumbers: FindNumbers): number | null {
 function uniqueBase(sentences: string[], pattern: RegExp, findNumbers: FindNumbers): number | null {
   let found: number | null = null;
   for (const sentence of sentences) {
-    if (NOT_THIS_DEAL.test(sentence)) continue;
+    if (HEARSAY.test(sentence)) continue;
     for (const clause of sentence.split(",")) {
       const match = clause.match(pattern);
       if (!match) continue;
@@ -91,13 +95,12 @@ function higher(best: MoneyRate | null, rate: number, from: string): MoneyRate |
   return !best || next.rate > best.rate ? next : best;
 }
 
-export function findMoneyRates(sentences: string[], findNumbers: FindNumbers, oneTime: RegExp): {
+export function findMoneyRates(all: string[], findNumbers: FindNumbers, oneTime: RegExp): {
   loan: MoneyRate | null; penalty: MoneyRate | null;
 } {
-  // Waivers and caps of a replaced agreement no longer protect anyone, so they must not quiet the current terms.
-  const terms = sentences.filter((s) => !SUPERSEDED.test(s) || STILL_APPLIES.test(s));
-  const principal = waives(terms, INTEREST_WAIVED) ? null : uniqueBase(sentences, LOAN_BASE, findNumbers);
-  const price = waives(terms, PENALTY_WAIVED) || terms.some((s) =>
+  const sentences = all.filter(inForce); // every scan below shares this list: amounts, rates, waivers and caps
+  const principal = waives(sentences, INTEREST_WAIVED) ? null : uniqueBase(sentences, LOAN_BASE, findNumbers);
+  const price = waives(sentences, PENALTY_WAIVED) || sentences.some((s) =>
     s.split(",").filter(aboutLateness).some((c) => PENALTY_CAPPED.test(c) || PENALTY_ONCE.test(c)))
     ? null : uniqueBase(sentences, PRICE_BASE, findNumbers);
   let loan: MoneyRate | null = null;
@@ -105,7 +108,7 @@ export function findMoneyRates(sentences: string[], findNumbers: FindNumbers, on
 
   for (const sentence of sentences) {
     const clauses = sentence.split(",");
-    if (NOT_THIS_DEAL.test(sentence) || clauses.filter(aboutLateness).some(uncertain)) continue;
+    if (HEARSAY.test(sentence) || clauses.filter(aboutLateness).some(uncertain)) continue;
     const daysRaw = clauses.map((clause) => clause.match(PERIOD_DAYS)?.[1]).filter((v): v is string => Boolean(v));
     const days = daysRaw.length === 1 ? amount(daysRaw[0], findNumbers) : null;
     // onceFrom[i]: some clause from i onwards calls the fine one-time. Built backwards to stay linear.
