@@ -7,6 +7,7 @@
 import { findDates, minWageForStart, runRiskCheck, type RiskFinding, summarizeRisk } from "./risk-rules";
 import { checkLaborText } from "./risk-rules-labor";
 import { checkLeaseText } from "./risk-rules-lease";
+import { findMoneyRates } from "./risk-rules-money";
 
 const DIGITS: Record<string, number> = {
   零: 0, 〇: 0, "○": 0, 一: 1, 壹: 1, 二: 2, 貳: 2, 兩: 2, 三: 3, 參: 3, 叁: 3, 四: 4, 肆: 4,
@@ -658,23 +659,36 @@ function hasForeignCourt(fullText: string): boolean {
 
 // Feed numbers found in the text to the existing structured rules. fullText stays empty
 // so the keyword rules don't run again.
+function askToConfirm(finding: RiskFinding, copy: { id: string; what: string }): RiskFinding {
+  return {
+    ...finding, id: copy.id, level: "yellow", referLawyer: false,
+    title: `請確認：照金額換算${copy.what}`,
+    detail: `這是照字面金額換算的，沒有判斷免收、上限、附條件、舊約或舉例等但書；如果合約另有這類約定，請以該約定為準；合約裡有好幾筆金額時，也請確認對應的本金或總價沒有配錯。若這筆金額確實照收：${finding.detail}`,
+  };
+}
+
 function runExtractedRules(sentences: string[]): RiskFinding[] {
   const check = (templateId: string, values: Record<string, string>) =>
     runRiskCheck({ templateId, values, fullText: "" });
   const findings: RiskFinding[] = [];
 
-  const loan = findLoanRate(sentences);
-  if (loan) {
-    const note = loan.from ? `（由${loan.from} 換算）` : "";
-    findings.push(
-      ...check("loan", { rate: String(loan.rate) }).map((f) => ({
-        ...f,
-        detail: f.detail + note,
-      })),
-    );
-  }
-  const penalty = findDailyPenalty(sentences);
-  if (penalty !== null) findings.push(...check("freelance", { penalty_rate: String(penalty) }));
+  const statedLoan = findLoanRate(sentences);
+  const statedPenalty = findDailyPenalty(sentences);
+  const money = findMoneyRates(sentences, findNumbers, { loan: statedLoan?.rate ?? null, penalty: statedPenalty });
+  if (statedLoan) findings.push(...check("loan", { rate: String(statedLoan.rate) }).map((finding) => ({
+    ...finding, detail: finding.detail + (statedLoan.from ? `（由${statedLoan.from} 換算）` : ""),
+  })));
+  if (statedPenalty !== null) findings.push(...check("freelance", { penalty_rate: String(statedPenalty) }));
+  const reportMoney = (found: { rate: number; from: string } | null, template: string, field: string,
+    copy: { id: string; what: string }) => {
+    if (!found) return;
+    findings.push(...check(template, { [field]: String(found.rate) }).map((finding) => {
+      const flag = askToConfirm(finding, copy);
+      return { ...flag, detail: `${flag.detail}（由${found.from} 換算）` };
+    }));
+  };
+  reportMoney(money.loan, "loan", "rate", { id: "loan-rate-unclear", what: `年利率約 ${money.loan?.rate}%` });
+  reportMoney(money.penalty, "freelance", "penalty_rate", { id: "penalty-rate-unclear", what: `每日違約金約 ${money.penalty?.rate}%` });
   const hours = findDailyHours(sentences);
   if (hours !== null) findings.push(...check("employ", { work_hours: String(hours) }));
   return findings;

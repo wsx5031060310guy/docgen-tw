@@ -267,7 +267,7 @@ describe("正常合約與範例", () => {
     const text = doc.clauses.map((c) => `第 ${c.n} 條 ${c.title}\n${c.body}`).join("\n");
     const found = runTextOnlyRiskCheck(text).map((f) => f.id);
     for (const bad of [
-      "loan-rate-over-16", "loan-rate-high", "penalty-rate-high", "employ-over-8h",
+      "loan-rate-over-16", "loan-rate-high", "loan-rate-unclear", "penalty-rate-high", "penalty-rate-unclear", "employ-over-8h",
       "foreign-jurisdiction", "high-value-text",
     ]) {
       expect(found).not.toContain(bad);
