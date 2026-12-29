@@ -9,6 +9,8 @@
 // - Explanations are *risk prompts*, NOT legal advice. UI must add disclaimer.
 // - Rules deliberately err on the cautious side: when in doubt, raise yellow.
 
+import { ruleLeaseDeposit } from "./risk-rules-lease";
+
 export type RiskLevel = "red" | "yellow" | "green-info";
 
 export interface RiskFinding {
@@ -299,6 +301,7 @@ const ALL_RULES: Rule[] = [
   ruleHighValueContract,
   ruleEmploySalaryFloor,
   ruleEmployWorkHours,
+  ruleLeaseDeposit,
 ];
 
 export function runRiskCheck(input: RiskCheckInput): RiskFinding[] {

@@ -1,4 +1,5 @@
 import type { Locale } from "@/lib/i18n/dict";
+import { laborFindingEnglish } from "@/lib/risk-rules-labor";
 import { numberRuleOf, type NumberErrorCode } from "@/lib/contract-number-check";
 import { TEMPLATES, getTemplate, type Template } from "@/lib/templates";
 import { getEnglishTemplateField } from "@/lib/i18n/template-fields-en";
@@ -145,11 +146,21 @@ function fillRiskTemplate(template: string, params: Record<string, number | stri
   return missing ? null : text;
 }
 
+// Lease rules (lib/risk-rules-lease.ts), looked up together with riskFindingEnglish.
+export const leaseRiskFindingEnglish: typeof riskFindingEnglish = {
+  "lease-deposit-over-2-months": { title: "Deposit of {months} months' rent is above the two-month limit", detail: "For a home you rent to live in, the deposit may not exceed two months' rent (Rental Housing Market Development and Regulation Act §7; leases under 30 days, holiday stays and the other cases in §4 are outside that Act). Land Act §99 sets the same limit for house leases and lets the tenant use any excess already paid to offset rent.", suggestion: "Lower the deposit to two months' rent or less. If you have already paid more, ask for the excess back or use it to offset rent." },
+  "lease-deposit-over-2-months-if-home": { title: "Deposit of {months} months' rent is above the limit if this is a home", detail: "The text does not show whether this is a home. If you rent it to live in, the deposit may not exceed two months' rent (Rental Housing Market Development and Regulation Act §7, Land Act §99). This residential rule cannot simply be applied to shops, offices, factories, land, parking spaces or equipment.", suggestion: "Confirm what the property is for. If it is a home, lower the deposit to two months' rent or less; any excess already paid can be refunded or offset against rent." },
+  "lease-no-rent-subsidy": { title: "Tenant may not apply for a rent subsidy", detail: "This clause stops the tenant from applying for a rent subsidy. This applies if the home is rented to live in and the clause is part of a standard form the landlord prepared in advance. In that case item 10 of the prohibited terms in the Ministry of the Interior notice on residential lease forms does not allow it, and the clause is void under Consumer Protection Act §17; the rest of the contract generally stays valid. Individual landlords are covered too (Rental Housing Market Development and Regulation Act §5). Shops, offices and other non-residential leases are not covered.", suggestion: "Delete this clause, or state that the tenant may apply for rent subsidies under the applicable rules." },
+  "lease-no-tax-deduction": { title: "Tenant may not claim rent for tax", detail: "This clause stops the tenant from reporting rent as an expense for tax. This applies if the home is rented to live in and the clause is part of a standard form the landlord prepared in advance. In that case item 3 of the prohibited terms in the Ministry of the Interior notice on residential lease forms does not allow it, and the clause is void under Consumer Protection Act §17; the rest of the contract generally stays valid. Individual landlords are covered too (Rental Housing Market Development and Regulation Act §5). Shops, offices and other non-residential leases are not covered.", suggestion: "Delete this clause, or state that the tenant may report rent expenses as the law allows." },
+  "lease-no-household-registration": { title: "Tenant may not register a household at the address", detail: "This clause stops the tenant from moving their household registration to the home. This applies if the home is rented to live in and the clause is part of a standard form the landlord prepared in advance. In that case item 4 of the prohibited terms in the Ministry of the Interior notice on residential lease forms does not allow it, and the clause is void under Consumer Protection Act §17; the rest of the contract generally stays valid. Individual landlords are covered too (Rental Housing Market Development and Regulation Act §5). Shops, offices and other non-residential leases are not covered.", suggestion: "Delete this clause, or state that the tenant may register the household there and must move it out when the lease ends." },
+  "lease-landlord-enters-anytime": { title: "Landlord may enter at any time or without notice", detail: "This clause lets the landlord enter without arranging a time. During the lease the landlord must keep the property fit for the agreed use (Civil Code §423), and item 9 of the required terms for residential lease forms calls for advance notice of necessary repair work. The notice does not spell out other kinds of entry, so this is a warning about likely disputes, not a statement that the clause is void.", suggestion: "Agree on a time in advance, for example three days' notice for repairs or inspections, with an exception for emergencies such as fire or water leaks." },
+};
+
 type RiskFindingCopy = { id: string; title: string; detail: string; suggestion: string; params?: Record<string, number | string> };
 
 // English display copy for a finding; each field falls back to the original Traditional Chinese text.
 export function englishRiskFinding(f: RiskFindingCopy): { title: string; detail: string; suggestion: string } {
-  const copy = riskFindingEnglish[f.id];
+  const copy = riskFindingEnglish[f.id] ?? leaseRiskFindingEnglish[f.id] ?? laborFindingEnglish[f.id];
   if (!copy) return { title: f.title, detail: f.detail, suggestion: f.suggestion };
   return {
     title: fillRiskTemplate(copy.title, f.params) ?? f.title,
