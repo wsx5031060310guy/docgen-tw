@@ -259,13 +259,21 @@ export function findMoneyRates(all: string[], findNumbers: FindNumbers, oneTime:
   const noFine = waived(sentences, waivesFine) || sentences.some(capped);
   const loan: Rates = { sure: null, unclear: null };
   const penalty: Rates = { sure: null, unclear: null };
-  const loanDoubts = doubts(all, INTEREST_WORD, LOAN_BASE);
-  const fineDoubts = doubts(all, FINE_WORD, PRICE_BASE);
+  // An example or a replaced term casts no doubt either, unless it looks back: "以上係舊約內容", "前述利息僅為舉例".
+  const remarks = all.map((sentence, i) => POINTS_BACK.test(sentence) || NOT_THE_DEAL.test(sentence) ? sentence : sentences[i]);
+  const loanDoubts = doubts(remarks, INTEREST_WORD, LOAN_BASE);
+  const fineDoubts = doubts(remarks, FINE_WORD, PRICE_BASE);
   const principals = basePerSentence(sentences, loanDoubts.bases, LOAN_BASE, findNumbers);
   const prices = basePerSentence(sentences, fineDoubts.bases, PRICE_BASE, findNumbers);
   const daysIn = (text: string[]) => new Set(text.flatMap((sentence) => sentence.split(","))
     .map((clause) => clause.match(PERIOD_DAYS)?.[1]).filter((v): v is string => Boolean(v)).map((v) => amount(v, findNumbers)));
-  const everyDays = daysIn(sentences.filter((sentence) => !SUPPOSING.test(sentence) && !NOT_REAL.test(sentence)));
+  // A period set in its own sentence belongs to the loan being described there, not to the whole text.
+  const periodText = new Map<object, string[]>();
+  sentences.forEach((sentence, i) => {
+    if (!periodText.has(principals[i])) periodText.set(principals[i], []);
+    if (sentence.includes("為一期") && !SUPPOSING.test(sentence) && !NOT_REAL.test(sentence)) periodText.get(principals[i])!.push(sentence);
+  });
+  const periods = new Map([...periodText].map(([base, text]) => [base, daysIn(text)]));
 
   for (const [at, sentence] of sentences.entries()) {
     const principal = noInterest ? null : principals[at].value;
@@ -279,7 +287,8 @@ export function findMoneyRates(all: string[], findNumbers: FindNumbers, oneTime:
     const always = unconditional(clauses, clauses.findIndex((clause) => FINE_WORD.test(clause) || INTEREST_WORD.test(clause)) + 1);
     if (always.filter(aboutLateness).some(uncertain)) continue;
     const ownDays = daysIn([sentence]);
-    const [days = null] = (ownDays.size > 0 ? ownDays : everyDays).size === 1 ? (ownDays.size > 0 ? ownDays : everyDays) : [];
+    const anyDays = ownDays.size > 0 ? ownDays : periods.get(principals[at])!;
+    const [days = null] = anyDays.size === 1 ? anyDays : [];
     // onceFrom[i]: some clause from i onwards calls the fine one-time. Built backwards to stay linear.
     const onceFrom: boolean[] = [];
     for (let i = price === null ? -1 : always.length - 1; i >= 0; i--) {
