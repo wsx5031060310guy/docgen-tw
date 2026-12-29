@@ -676,20 +676,21 @@ function runExtractedRules(sentences: string[]): RiskFinding[] {
   const statedLoan = findLoanRate(sentences);
   const statedPenalty = findDailyPenalty(sentences);
   const money = findMoneyRates(sentences, findNumbers, ONE_TIME, { loan: statedLoan?.rate ?? null, penalty: statedPenalty });
-  // An amount that may not be the current deal is added to a stated percentage, never put in its place.
-  type Rate = { rate: number; from?: string; hedged?: boolean };
-  const report = (stated: Rate | null, money: Rate | null, rule: (rate: string) => RiskFinding[], unclear: { id: string; what: (rate: number) => string }) => {
-    for (const found of money && !money.hedged ? [money] : [stated, money]) {
+  // An amount that may not be the current deal is added to a firm rate, never put in its place.
+  type Rate = { rate: number; from?: string };
+  const report = (firm: Rate | null, unclear: Rate | null, rule: (rate: string) => RiskFinding[], copy: { id: string; what: (rate: number) => string }) => {
+    for (const found of [firm, unclear]) {
       if (!found) continue;
       const note = found.from ? `（由${found.from} 換算）` : "";
       findings.push(...rule(String(found.rate))
-        .map((f) => found.hedged ? askToConfirm(f, { id: unclear.id, what: unclear.what(found.rate) }) : f)
+        .map((f) => found === unclear ? askToConfirm(f, { id: copy.id, what: copy.what(found.rate) }) : f)
         .map((f) => ({ ...f, detail: f.detail + note })));
     }
   };
-  report(statedLoan, money.loan, (rate) => check("loan", { rate }),
+  report(money.loan.sure ?? statedLoan, money.loan.unclear, (rate) => check("loan", { rate }),
     { id: "loan-rate-unclear", what: (rate) => `年利率 ${rate}%` });
-  report(statedPenalty === null ? null : { rate: statedPenalty }, money.penalty, (rate) => check("freelance", { penalty_rate: rate }),
+  report(money.penalty.sure ?? (statedPenalty === null ? null : { rate: statedPenalty }), money.penalty.unclear,
+    (rate) => check("freelance", { penalty_rate: rate }),
     { id: "penalty-rate-unclear", what: (rate) => `違約金 ${rate}%/日` });
   const hours = findDailyHours(sentences);
   if (hours !== null) findings.push(...check("employ", { work_hours: String(hours) }));

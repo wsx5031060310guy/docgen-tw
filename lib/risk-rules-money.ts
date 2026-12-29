@@ -110,7 +110,7 @@ const aboutLateness = (clause: string, i: number, all: string[]) => !OTHER_PENAL
 // "A,例如 B": A is agreed, B is not. "A,以上僅為舉例": neither is.
 const EXAMPLE_ABOVE = /^(?:以上|上述|上開|前述|前開|前揭|此|係|皆|均|僅|純)/;
 // "例如未按時交付圖說": the example is about something else, not the amounts that follow.
-const OTHER_EXAMPLE = /例如(?!以下|下列|下述|如下)[^,\d]{2,}$/;
+const OTHER_EXAMPLE = /例如(?!以下|下列|下述|如下)[^,\d元圓]{2,}$/;
 const agreedPart = (sentence: string) => {
   const clauses = sentence.split(",").filter((clause) => !OTHER_EXAMPLE.test(clause));
   const from = clauses.findIndex((clause) => HEARSAY.test(clause));
@@ -182,36 +182,65 @@ const SUPPOSING = /日後|倘|若|如(?!期|下|數|實|上)|待|除外|除非|�
 const OTHER_DEBT = /代墊|墊付|貨款|租金|租賃費|維修費|押金|保證金|報酬|價金|工資|醫療費|學費|積欠|尚欠|前欠|賠償|稅/;
 const POINTS_BACK = /該|此[項筆]|本罰|前[開揭述]|上[開述]|以上|其中|差額|多出|逾額|罰則/;
 const ENDS_IN_MONEY = /[元圓]整?$/;
-function hedged(sentences: string[], charge: RegExp): boolean {
-  let afterMoney = false;
-  return sentences.some((sentence) => {
-    const clauses = sentence.replace(NO_LIMIT, "").split(",");
-    const at = clauses.findIndex((clause) => ENDS_IN_MONEY.test(clause));
-    const near = afterMoney || at >= 0;
-    afterMoney = at >= 0;
-    if (near && NOT_THE_DEAL.test(sentence)) return true;
-    let aboutCharge = false; // stays on for the rest of the sentence: "本罰款不問日數,僅計收一次"
-    return clauses.some((clause, i) => {
-      aboutCharge ||= (charge.test(clause) && !ENDS_IN_MONEY.test(clause)) || (near && POINTS_BACK.test(clause));
-      const supposing = SUPPOSING.test(clause) && !LATE.test(clause);
-      if (i < at && (supposing || NOT_REAL.test(clause))) return true;
-      return aboutCharge && (supposing || NOT_REAL.test(clause) || LESSENED.test(clause) ||
-        (POINTS_BACK.test(clause) && OTHER_DEBT.test(clause)));
+// Returns a check for one amount: does its own sentence, the next one, or any sentence about the same charge
+// cast doubt on it? A sentence that states its own amount only speaks for that amount.
+function doubts(sentences: string[], charge: RegExp, base: RegExp) {
+  const rows = sentences.map((sentence) => {
+    const clauses = sentence.split(",");
+    const index = new Map<string, number>();
+    let firstDoubt = Infinity;
+    let about = false; // stays on for the rest of the sentence: "本罰款不問日數,僅計收一次"
+    let aboutNear = false;
+    let hedge = false;
+    let hedgeNear = NOT_THE_DEAL.test(sentence);
+    let pointsBack = false;
+    clauses.forEach((raw, i) => {
+      if (!index.has(raw)) index.set(raw, i);
+      const clause = raw.replace(NO_LIMIT, "");
+      const back = POINTS_BACK.test(clause);
+      pointsBack ||= back;
+      about ||= charge.test(clause) && !ENDS_IN_MONEY.test(clause);
+      aboutNear ||= about || back;
+      const unreal = NOT_REAL.test(clause) || (SUPPOSING.test(clause) && !LATE.test(clause));
+      if (unreal) firstDoubt = Math.min(firstDoubt, i);
+      const doubtful = unreal || LESSENED.test(clause) || (back && OTHER_DEBT.test(clause));
+      hedge ||= about && doubtful;
+      hedgeNear ||= aboutNear && doubtful;
     });
+    const at = clauses.findIndex((clause) => base.test(clause));
+    const statesOwn = !pointsBack && clauses.some((clause) => ENDS_IN_MONEY.test(clause) && (charge.test(clause) || REPAYMENT.test(clause)));
+    return { index, firstDoubt, hedge, hedgeNear, statesOwn, hasBase: at >= 0, baseDoubted: firstDoubt < at };
   });
+  const casts = rows.map((row, i) => row.baseDoubted ||
+    (!row.statesOwn && (row.hasBase || rows[i - 1]?.hasBase ? row.hedgeNear : row.hedge)));
+  const total = casts.filter(Boolean).length;
+  return (at: number, clause: string) => {
+    const row = rows[at];
+    const next = rows[at + 1];
+    return row.hedgeNear || row.firstDoubt < (row.index.get(clause) ?? 0) ||
+      (next !== undefined && !next.statesOwn && next.hedgeNear) || total > Number(casts[at]);
+  };
 }
+
+type Rates = { sure: MoneyRate | null; unclear: MoneyRate | null };
 
 export function findMoneyRates(all: string[], findNumbers: FindNumbers, oneTime: RegExp,
   stated: { loan: number | null; penalty: number | null } = { loan: null, penalty: null }): {
-  loan: (MoneyRate & { hedged: boolean }) | null; penalty: (MoneyRate & { hedged: boolean }) | null;
+  loan: Rates; penalty: Rates;
 } {
   const sentences = all.map((sentence) => currentPart(agreedPart(sentence))); // every scan below shares this list: amounts, rates, waivers and caps
   const principal = waived(sentences, waivesInterest) ? null : uniqueBase(sentences, LOAN_BASE, findNumbers);
   const price = waived(sentences, waivesFine) || sentences.some(capped) ? null : uniqueBase(sentences, PRICE_BASE, findNumbers);
-  let loan: MoneyRate | null = null;
-  let penalty: MoneyRate | null = null;
+  const loan: Rates = { sure: null, unclear: null };
+  const penalty: Rates = { sure: null, unclear: null };
+  const loanDoubted = doubts(all, INTEREST_WORD, LOAN_BASE);
+  const penaltyDoubted = doubts(all, FINE_WORD, PRICE_BASE);
 
-  for (const sentence of sentences) {
+  for (const [at, sentence] of sentences.entries()) {
+    const addLoan = (yuan: number, periods: number, clause: string, from = clause) => {
+      const kind = loanDoubted(at, clause) ? "unclear" : "sure";
+      if (principal !== null) loan[kind] = higher(loan[kind], yuan, principal, periods, from, stated.loan);
+    };
     const clauses = sentence.split(",");
     // A discount after "若…" does not change the rate stated before it.
     const always = unconditional(clauses, clauses.findIndex((clause) => FINE_WORD.test(clause) || INTEREST_WORD.test(clause)) + 1);
@@ -230,29 +259,32 @@ export function findMoneyRates(all: string[], findNumbers: FindNumbers, oneTime:
           const match = clause.match(pattern);
           if (!match) continue;
           const value = amount(match[1], findNumbers);
-          if (value !== null) loan = higher(loan, value, principal, period, clause, stated.loan);
+          if (value !== null) addLoan(value, period, clause);
         }
         const periodInterest = clause.match(PERIOD_INTEREST);
         if (days !== null && Number.isInteger(days) && days > 0 && periodInterest) {
           const value = amount(periodInterest[1], findNumbers);
-          if (value !== null) loan = higher(loan, value, principal, 365 / days, `每${days}日一期、${clause}`, stated.loan);
+          if (value !== null) addLoan(value, 365 / days, clause, `每${days}日一期、${clause}`);
         }
         const repayment = clause.match(REPAYMENT);
         if (repayment) {
           const months = amount(repayment[1], findNumbers);
           const value = amount(repayment[2], findNumbers);
-          if (months !== null && value !== null) loan = higher(loan, value - principal, principal, 12 / months, clause, stated.loan);
+          if (months !== null && value !== null) addLoan(value - principal, 12 / months, clause);
         }
       }
       if (price !== null) {
         const match = clause.match(PENALTY);
         const value = match ? amount(match[1], findNumbers) : null;
-        if (value !== null && !onceFrom[i]) penalty = higher(penalty, value, price, 1, clause, stated.penalty);
+        if (value !== null && !onceFrom[i]) {
+          const kind = penaltyDoubted(at, clause) ? "unclear" : "sure";
+          penalty[kind] = higher(penalty[kind], value, price, 1, clause, stated.penalty);
+        }
       }
     }
   }
-  return {
-    loan: loan && { ...loan, hedged: hedged(all, INTEREST_WORD) },
-    penalty: penalty && { ...penalty, hedged: hedged(all, FINE_WORD) },
-  };
+  for (const rates of [loan, penalty]) {
+    if (rates.sure && rates.unclear && rates.unclear.rate <= rates.sure.rate) rates.unclear = null;
+  }
+  return { loan, penalty };
 }
