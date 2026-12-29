@@ -137,22 +137,20 @@ export function findMoneyRates(text: string[], findNumbers: FindNumbers,
     const previous = i > 0 && clauses[i - 1].sentence === clauses[i].sentence ? `${clauses[i - 1].text.slice(-40)},` : "";
     const before = (at: number) => (at > 40 ? "" : previous) + clause.slice(Math.max(0, at - 40), at); // 「每 10,000 元，月息 50 元」
     if (principal !== null) {
+      const charge = (match: RegExpExecArray, times: number, from: string) => {
+        const yuan = yuanIn(clause, match, 1, findNumbers);
+        if (yuan === null) return;
+        const end = match.index + match[0].length;
+        const base = baseOf(before(match.index), principal, findNumbers);
+        if (PENALTY_BEFORE.test(before(match.index)) || PENALTY_AFTER.test(clause.slice(end, end + 20).replace(CHANGE, ""))) {
+          penalty = higher(penalty, yuan * times / 365, base, 1, from, stated.penalty);
+        } else loan = higher(loan, yuan, base, times, from, stated.loan);
+      };
       for (const { period, pattern } of INTEREST) {
-        for (const match of clause.matchAll(pattern)) {
-          const yuan = yuanIn(clause, match, 1, findNumbers);
-          const end = match.index + match[0].length;
-          if (yuan === null) continue;
-          const base = baseOf(before(match.index), principal, findNumbers);
-          if (PENALTY_BEFORE.test(before(match.index)) || PENALTY_AFTER.test(clause.slice(end, end + 20).replace(CHANGE, ""))) {
-            penalty = higher(penalty, yuan * period / 365, base, 1, match[0], stated.penalty);
-          } else loan = higher(loan, yuan, base, period, match[0], stated.loan);
-        }
+        for (const match of clause.matchAll(pattern)) charge(match, period, match[0]);
       }
       if (perYear !== null) {
-        for (const match of clause.matchAll(PERIOD_INTEREST)) {
-          const yuan = yuanIn(clause, match, 1, findNumbers);
-          if (yuan !== null) loan = higher(loan, yuan, baseOf(before(match.index), principal, findNumbers), perYear, `一年 ${Number(perYear.toFixed(1))} 期、${match[0]}`, stated.loan);
-        }
+        for (const match of clause.matchAll(PERIOD_INTEREST)) charge(match, perYear, `一年 ${Number(perYear.toFixed(1))} 期、${match[0]}`);
       }
       for (const match of clause.matchAll(REPAYMENT)) {
         const years = count(match[1], findNumbers);
