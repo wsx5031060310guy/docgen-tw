@@ -38,8 +38,8 @@ function amount(raw: string, findNumbers: FindNumbers): number | null {
     ? hits[0].value : null;
 }
 
-function baseOf(sentence: string, at: number, whole: number, findNumbers: FindNumbers): number {
-  const unit = sentence.slice(Math.max(0, at - 40), at).match(PER_UNIT)?.[1];
+function baseOf(before: string, whole: number, findNumbers: FindNumbers): number {
+  const unit = before.match(PER_UNIT)?.[1];
   return unit ? amount(unit, findNumbers) ?? amount(`一${unit}`, findNumbers) ?? whole : whole;
 }
 
@@ -53,22 +53,30 @@ function lastAmount(sentence: string, pattern: RegExp, findNumbers: FindNumbers,
   return found;
 }
 
-function contexts(text: string[], pattern: RegExp, findNumbers: FindNumbers): (number | null)[] {
-  let own = text.map((sentence) => lastAmount(sentence, pattern, findNumbers, INSTALMENT));
-  if (own.every((value) => value === null)) own = text.map((sentence) => lastAmount(sentence, pattern, findNumbers));
-  const before: (number | null)[] = [];
-  let seen: number | null = null;
-  for (const value of own) {
-    before.push(seen);
-    if (value !== null) seen = value;
-  }
-  const after: (number | null)[] = [];
-  seen = null;
-  for (let i = text.length - 1; i >= 0; i--) {
-    after[i] = seen;
-    if (own[i] !== null) seen = own[i];
-  }
-  return own.map((value, i) => value ?? before[i] ?? after[i]);
+type Clause = { text: string; sentence: number };
+
+// What each clause refers to: itself, else the nearest earlier then later mention in its sentence, else in the document.
+function contexts(clauses: Clause[], pattern: RegExp, findNumbers: FindNumbers): (number | null)[] {
+  let own = clauses.map((clause) => lastAmount(clause.text, pattern, findNumbers, INSTALMENT));
+  if (own.every((value) => value === null)) own = clauses.map((clause) => lastAmount(clause.text, pattern, findNumbers));
+  type Seen = { value: number; sentence: number } | null;
+  const scan = (order: number[]) => {
+    const near: Seen[] = [];
+    let seen: Seen = null;
+    for (const i of order) {
+      const value = own[i];
+      if (value !== null) seen = { value, sentence: clauses[i].sentence };
+      near[i] = seen;
+    }
+    return near;
+  };
+  const order = clauses.map((_, i) => i);
+  const earlier = scan(order);
+  const later = scan([...order].reverse());
+  return clauses.map(({ sentence }, i) => {
+    const local = [earlier[i], later[i]].find((seen) => seen?.sentence === sentence);
+    return (local ?? earlier[i] ?? later[i])?.value ?? null;
+  });
 }
 
 function higher(best: MoneyRate | null, yuan: number, base: number, periods: number, from: string,
@@ -87,37 +95,39 @@ export function findMoneyRates(text: string[], findNumbers: FindNumbers,
   stated: { loan: number | null; penalty: number | null } = { loan: null, penalty: null }): {
   loan: MoneyRate | null; penalty: MoneyRate | null;
 } {
-  const principals = contexts(text, LOAN_BASE, findNumbers);
-  const prices = contexts(text, PRICE_BASE, findNumbers);
-  const days = contexts(text, PERIOD_DAYS, findNumbers);
+  const clauses = text.flatMap((whole, sentence) => whole.split(",").map((part) => ({ text: part, sentence })));
+  const principals = contexts(clauses, LOAN_BASE, findNumbers);
+  const prices = contexts(clauses, PRICE_BASE, findNumbers);
+  const days = contexts(clauses, PERIOD_DAYS, findNumbers);
   let loan: MoneyRate | null = null;
   let penalty: MoneyRate | null = null;
 
-  for (let i = 0; i < text.length; i++) {
+  for (let i = 0; i < clauses.length; i++) {
     const principal = principals[i];
     const price = prices[i];
     const periodDays = days[i];
-    const sentence = text[i];
+    const clause = clauses[i].text;
+    const previous = i > 0 && clauses[i - 1].sentence === clauses[i].sentence ? `${clauses[i - 1].text.slice(-40)},` : "";
+    const before = (at: number) => (at > 40 ? "" : previous) + clause.slice(Math.max(0, at - 40), at); // 「每 10,000 元，月息 50 元」
     if (principal !== null) {
       for (const { period, pattern } of INTEREST) {
-        for (const match of sentence.matchAll(pattern)) {
+        for (const match of clause.matchAll(pattern)) {
           const yuan = amount(match[1], findNumbers);
           const end = match.index + match[0].length;
-          const before = sentence.slice(Math.max(0, match.index - 40), match.index);
           if (yuan === null) continue;
-          const base = baseOf(sentence, match.index, principal, findNumbers);
-          if (PENALTY_BEFORE.test(before) || PENALTY_AFTER.test(sentence.slice(end, end + 20))) {
+          const base = baseOf(before(match.index), principal, findNumbers);
+          if (PENALTY_BEFORE.test(before(match.index)) || PENALTY_AFTER.test(clause.slice(end, end + 20))) {
             penalty = higher(penalty, yuan * period / 365, base, 1, match[0], stated.penalty);
           } else loan = higher(loan, yuan, base, period, match[0], stated.loan);
         }
       }
       if (periodDays !== null && Number.isInteger(periodDays)) {
-        for (const match of sentence.matchAll(PERIOD_INTEREST)) {
+        for (const match of clause.matchAll(PERIOD_INTEREST)) {
           const yuan = amount(match[1], findNumbers);
-          if (yuan !== null) loan = higher(loan, yuan, baseOf(sentence, match.index, principal, findNumbers), 365 / periodDays, `每${periodDays}日一期、${match[0]}`, stated.loan);
+          if (yuan !== null) loan = higher(loan, yuan, baseOf(before(match.index), principal, findNumbers), 365 / periodDays, `每${periodDays}日一期、${match[0]}`, stated.loan);
         }
       }
-      for (const match of sentence.matchAll(REPAYMENT)) {
+      for (const match of clause.matchAll(REPAYMENT)) {
         const years = match[1] ? amount(match[1], findNumbers) : 0;
         const months = amount(match[2], findNumbers);
         const due = amount(match[3], findNumbers);
@@ -127,9 +137,9 @@ export function findMoneyRates(text: string[], findNumbers: FindNumbers,
       }
     }
     if (price !== null) {
-      for (const match of sentence.matchAll(PENALTY)) {
+      for (const match of clause.matchAll(PENALTY)) {
         const yuan = amount(match[1], findNumbers);
-        if (yuan !== null) penalty = higher(penalty, yuan, baseOf(sentence, match.index, price, findNumbers), 1, match[0], stated.penalty);
+        if (yuan !== null) penalty = higher(penalty, yuan, baseOf(before(match.index), price, findNumbers), 1, match[0], stated.penalty);
       }
     }
   }
