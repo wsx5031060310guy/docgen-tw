@@ -55,7 +55,7 @@ const INTEREST_WAIVED = new RegExp(
 const PENALTY_WAIVED = new RegExp(
   `^${AGREE}(?:(?:前項|上開|逾期)之?)?(?:違約金|罰款|罰金)(?:部分)?(?:全部|全數|全額|一律|均)?${WAIVE}$|^${AGREE}${WAIVE}(?:全部|一切)?(?:違約金|罰款|罰金)$`,
 );
-const PENALTY_CAPPED = /(?:違約金|罰款|罰金)[^,]{0,24}(?:為限|上限|不超過|不得超過|不得逾|最高|至多|封頂|累計至|為止)/;
+const PENALTY_CAPPED = /(?:違約金|罰款|罰金)[^,]{0,24}(?:為限|上限|不超過|不得超過|不得逾|最高|至多|封頂|累計至[^,]{0,16}[元圓%])/;
 const PENALTY_ONCE = /(?:違約金|罰款|罰金)[^,]{0,8}(?:一次性|以一次計|以一次為限|僅收一次|不按日)/;
 const CONDITION = /^(?:乙方)?(?:如|若|倘)|[者時]$/;
 
@@ -64,10 +64,12 @@ const OTHER_PENALTY = /解約|終止|解除|提前|保密|競業|轉包|轉讓|�
 const aboutLateness = (clause: string, i: number, all: string[]) => !OTHER_PENALTY.test(clause) &&
   !(i > 0 && /[者時]$/.test(all[i - 1]) && OTHER_PENALTY.test(all[i - 1]));
 
-// In "以下僅為舉例,違約金以 1,000 元為上限" the cap is not agreed; in "以 1,000 元為上限,例如…" it is.
+// "A,例如 B": A is agreed, B is not. "A,以上僅為舉例": neither is.
+const EXAMPLE_ABOVE = /^(?:以上|上述|上開|前述|前開|前揭|此|係|皆|均|僅|純)/;
 const agreedPart = (sentence: string) => {
   const clauses = sentence.split(",");
   const from = clauses.findIndex((clause) => HEARSAY.test(clause));
+  if (from >= 0 && EXAMPLE_ABOVE.test(clauses[from])) return "";
   return from < 0 ? sentence : clauses.slice(0, from).join(",");
 };
 
@@ -93,7 +95,6 @@ function amount(raw: string, findNumbers: FindNumbers): number | null {
 function uniqueBase(sentences: string[], pattern: RegExp, findNumbers: FindNumbers): number | null {
   let found: number | null = null;
   for (const sentence of sentences) {
-    if (HEARSAY.test(sentence)) continue;
     for (const clause of sentence.split(",")) {
       const match = clause.match(pattern);
       if (!match) continue;
@@ -122,16 +123,15 @@ export function findMoneyRates(all: string[], findNumbers: FindNumbers, oneTime:
   stated: { loan: number | null; penalty: number | null } = { loan: null, penalty: null }): {
   loan: MoneyRate | null; penalty: MoneyRate | null;
 } {
-  const sentences = all.filter(inForce); // every scan below shares this list: amounts, rates, waivers and caps
-  const terms = sentences.map(agreedPart);
-  const principal = waives(terms, INTEREST_WAIVED) ? null : uniqueBase(sentences, LOAN_BASE, findNumbers);
-  const price = waives(terms, PENALTY_WAIVED) || terms.some(capped) ? null : uniqueBase(sentences, PRICE_BASE, findNumbers);
+  const sentences = all.map(agreedPart).filter(inForce); // every scan below shares this list: amounts, rates, waivers and caps
+  const principal = waives(sentences, INTEREST_WAIVED) ? null : uniqueBase(sentences, LOAN_BASE, findNumbers);
+  const price = waives(sentences, PENALTY_WAIVED) || sentences.some(capped) ? null : uniqueBase(sentences, PRICE_BASE, findNumbers);
   let loan: MoneyRate | null = null;
   let penalty: MoneyRate | null = null;
 
   for (const sentence of sentences) {
     const clauses = sentence.split(",");
-    if (HEARSAY.test(sentence) || clauses.filter(aboutLateness).some(uncertain)) continue;
+    if (clauses.filter(aboutLateness).some(uncertain)) continue;
     const daysRaw = clauses.map((clause) => clause.match(PERIOD_DAYS)?.[1]).filter((v): v is string => Boolean(v));
     const days = daysRaw.length === 1 ? amount(daysRaw[0], findNumbers) : null;
     // onceFrom[i]: some clause from i onwards calls the fine one-time. Built backwards to stay linear.
