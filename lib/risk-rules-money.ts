@@ -57,7 +57,7 @@ function currentPart(sentence: string): string {
   }
   return kept.join(",");
 }
-const NOT_AGREED = new RegExp(`其後|^前${COUNT}個?[月期]|^自第${COUNT}(?:個月|月|期)起(?!仍)|${COUNT}(?:個月|期|次)為止`);
+const NOT_AGREED = new RegExp(`其後(?=[^,]*[免不停])|^前${COUNT}個?[月期]|^自第${COUNT}(?:個月|月|期)起(?!仍)|${COUNT}(?:個月|期|次)為止`);
 const summed = (clause: string) => {
   const at = clause.search(/總計|合計|累計/);
   return at >= 0 && sameCharge(clause) && /[元圓%]/.test(clause.slice(at));
@@ -199,8 +199,8 @@ function higher(best: MoneyRate | null, yuan: number, base: number, periods: num
 const NOT_REAL = /試算|舉例|例示|假設|示範|誤載|誤植|筆誤|刪除|無效|無涉|牴觸|不生|失其效力|未成立|未來|尚未|未就|未定案|草稿|初擬|擬|參考|原載|載為|載有|譯本|他案|舊|曾|原約|沿革|歷史|背景|過去|(?<!不得)另行/;
 const notReal = (clause: string) => NOT_REAL.test(clause) && !STILL_APPLIES.test(clause);
 const NOT_THE_DEAL = new RegExp("未定案|草稿|初擬|無拘束力|不具(?:法律)?拘束力|(?:無|未|未達成|尚未|未予)(?:達成)?合意|婉拒|" +
-  "未(?:予)?(?:採用|採納|援引|同意)|(?:早[於已]|業[已於]|已於)[^,]{0,10}清償|與(?:他人|第三人)[^,]{0,4}(?:簽訂|約定)|(?:全條|本條|該條|全文)[^,]{0,8}刪除");
-const LESSENED = /免|減|並非|不再|不予[計收]|不計|不課|概不|上限|最多|為限|為準|一次|乙次|終結|其餘/;
+  "未(?:予)?(?:採用|採納|援引|同意)|(?:早[於已]|業[已於]|已於)[^,]{0,10}清償(?=$|,|完|全[部數額]|了結|本[金息]|借款)|與(?:他人|第三人)[^,]{0,4}(?:簽訂|約定)|(?:全條|本條|該條|全文)[^,]{0,8}刪除");
+const LESSENED = /免|減|並非|不再|不予[計收]|不計|不課|概不|上限|最多|為限|為準|一次|乙次|終結|其餘(?!利息應)/;
 const SUPPOSING = /日後|倘|若|如(?!期|下|數|實|上)|待|除外|除非|不在此限/;
 // Handling and service fees are left out on purpose: added to a loan they are a usual way to disguise interest (民法 §206).
 const OTHER_DEBT = /代墊|墊付|貨款|租金|租賃費|維修費|押金|保證金|報酬|價金|工資|醫療費|學費|積欠|尚欠|前欠|賠償|稅/;
@@ -322,7 +322,7 @@ export function findMoneyRates(text: string[], findNumbers: FindNumbers, oneTime
     always.filter(aboutLateness).forEach((clause, i, own) => {
       const [interest, fine] = [INTEREST_WORD.test(clause), FINE_WORD.test(clause)];
       if (interest || fine) named = interest && fine ? "" : interest ? "loan" : "fine";
-      const into = NOT_AGREED.test(clause) || forbidden(clause, i, own) ? dropped : restricted(clause) ? asked : null;
+      const into = forbidden(clause, i, own) ? dropped : NOT_AGREED.test(clause) || restricted(clause) ? asked : null;
       for (const on of named ? [named] : ["loan", "fine"]) into?.add(on);
     });
     const principal = noInterest || dropped.has("loan") ? null : principals[at].value;
