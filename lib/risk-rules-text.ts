@@ -664,9 +664,10 @@ function runExtractedRules(sentences: string[]): RiskFinding[] {
     runRiskCheck({ templateId, values, fullText: "" });
   const findings: RiskFinding[] = [];
 
-  const money = findMoneyRates(sentences, findNumbers, ONE_TIME);
   const statedLoan = findLoanRate(sentences);
-  const loan = money.loan && (!statedLoan || money.loan.rate > statedLoan.rate) ? money.loan : statedLoan;
+  const statedPenalty = findDailyPenalty(sentences);
+  const money = findMoneyRates(sentences, findNumbers, ONE_TIME, { loan: statedLoan?.rate ?? null, penalty: statedPenalty });
+  const loan = money.loan ?? statedLoan;
   if (loan) {
     const note = loan.from ? `（由${loan.from} 換算）` : "";
     findings.push(
@@ -676,8 +677,7 @@ function runExtractedRules(sentences: string[]): RiskFinding[] {
       })),
     );
   }
-  const statedPenalty = findDailyPenalty(sentences);
-  const moneyPenalty = money.penalty && (statedPenalty === null || money.penalty.rate > statedPenalty) ? money.penalty : null;
+  const moneyPenalty = money.penalty;
   const penalty = moneyPenalty?.rate ?? statedPenalty;
   if (penalty !== null) findings.push(...check("freelance", { penalty_rate: String(penalty) }).map((f) => ({
     ...f, detail: f.detail + (moneyPenalty ? `（由${moneyPenalty.from} 換算）` : ""),

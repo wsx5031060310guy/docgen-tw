@@ -11,7 +11,7 @@ const LOAN_BASE = new RegExp(`^(?:另|再)?(?:借款本金|借款|借貸|貸與|
 const PRICE_BASE = new RegExp(`^(?:另|再)?(?:報酬總額|總報酬|報酬|總價|價金|承攬總額)${CURRENCY}${NUMBER}${YUAN}(?:整)?$`);
 const INTEREST = [
   { period: 12, pattern: new RegExp(`^(?:每月利息|月付利息|月息|利息每個?月)${CURRENCY}${NUMBER}${YUAN}(?:整)?$`) },
-  { period: 52, pattern: new RegExp(`^(?:每週利息|每周利息|利息每週|利息每周)${CURRENCY}${NUMBER}${YUAN}(?:整)?$`) },
+  { period: 365 / 7, pattern: new RegExp(`^(?:每週利息|每周利息|利息每週|利息每周)${CURRENCY}${NUMBER}${YUAN}(?:整)?$`) },
   { period: 365, pattern: new RegExp(`^(?:日息|每日利息|利息每日)${CURRENCY}${NUMBER}${YUAN}(?:整)?$`) },
   { period: 12, pattern: new RegExp(`^甲方預扣第一個月利息${CURRENCY}${NUMBER}${YUAN}(?:整)?$`) },
   { period: 12, pattern: new RegExp(`^利息:每個?月${NUMBER}$`) },
@@ -42,6 +42,8 @@ const summed = (clause: string) => {
 };
 const FORBIDDEN = new RegExp(`(?:不得|並無)(?:另行|另|再|向乙方|按月|按日){0,2}(?:收取|計收|加計|請求)?(?:任何|前項|上開)?(?:每月|每日)?${CHARGE}|不得(?:向乙方)?(?:收取|計收|計罰|計息|加計)$`);
 const LIMITED = /最高|不超過|不得超過|不得逾|為限|上限|至多|僅|只/;
+const NO_LIMIT = /(?:不設|未設|並無|無|沒有|不訂|未訂)(?:任何|最高|金額){0,2}(?:上限|限額|限制)|不以[^,]{1,12}為限|不受[^,]{0,12}(?:上限|限制)/g;
+const limited = (clause: string) => LIMITED.test(clause) && LIMIT_SCOPE.test(clause) && !LOAN_TERM.test(clause);
 const LIMIT_SCOPE = new RegExp(`${CHARGE}|收取|計收|計罰|元|圓|%|${COUNT}(?:個月|期|次|日|天)`);
 const LOAN_TERM = /^(?:借款|還款|清償)?期[間限]/;
 const INTEREST_WAIVED = new RegExp(
@@ -62,7 +64,13 @@ const aboutLateness = (clause: string, i: number, all: string[]) => !OTHER_PENAL
   !(i > 0 && /[者時]$/.test(all[i - 1]) && OTHER_PENALTY.test(all[i - 1]));
 
 const uncertain = (clause: string) => NOT_AGREED.test(clause) || summed(clause) || FORBIDDEN.test(clause) ||
-  (LIMITED.test(clause) && LIMIT_SCOPE.test(clause) && !LOAN_TERM.test(clause));
+  limited(clause.replace(NO_LIMIT, ""));
+// "違約金不設上限" is the opposite of a cap; "不設上限,但最高以總價 20% 為限" still has one.
+const capped = (sentence: string) => {
+  const rest = sentence.replace(NO_LIMIT, "");
+  return rest.split(",").filter(aboutLateness).some((clause) =>
+    PENALTY_CAPPED.test(clause) || PENALTY_ONCE.test(clause) || (rest !== sentence && limited(clause)));
+};
 // "如期清償者，利息免收" is a conditional discount: the stated rate still applies otherwise.
 const waives = (sentences: string[], pattern: RegExp) => sentences.some((s) =>
   s.split(",").some((clause, i, all) => pattern.test(clause) && !(i > 0 && CONDITION.test(all[i - 1]))));
@@ -89,20 +97,23 @@ function uniqueBase(sentences: string[], pattern: RegExp, findNumbers: FindNumbe
   return found;
 }
 
-function higher(best: MoneyRate | null, rate: number, from: string): MoneyRate | null {
+// stated: the percentage the contract itself gives. An amount within one dollar of it is that
+// percentage rounded (16% of 50,000 is 666.67 or 667 a month), not a second, higher rate.
+function higher(best: MoneyRate | null, yuan: number, base: number, periods: number, from: string, stated: number | null): MoneyRate | null {
+  const rate = yuan / base * 100 * periods;
   if (!Number.isFinite(rate) || rate <= 0) return best;
+  if (stated !== null && (yuan - 1) / base * 100 * periods < stated) return best;
   const next = { rate: round(rate), from };
   return !best || next.rate > best.rate ? next : best;
 }
 
-export function findMoneyRates(all: string[], findNumbers: FindNumbers, oneTime: RegExp): {
+export function findMoneyRates(all: string[], findNumbers: FindNumbers, oneTime: RegExp,
+  stated: { loan: number | null; penalty: number | null } = { loan: null, penalty: null }): {
   loan: MoneyRate | null; penalty: MoneyRate | null;
 } {
   const sentences = all.filter(inForce); // every scan below shares this list: amounts, rates, waivers and caps
   const principal = waives(sentences, INTEREST_WAIVED) ? null : uniqueBase(sentences, LOAN_BASE, findNumbers);
-  const price = waives(sentences, PENALTY_WAIVED) || sentences.some((s) =>
-    s.split(",").filter(aboutLateness).some((c) => PENALTY_CAPPED.test(c) || PENALTY_ONCE.test(c)))
-    ? null : uniqueBase(sentences, PRICE_BASE, findNumbers);
+  const price = waives(sentences, PENALTY_WAIVED) || sentences.some(capped) ? null : uniqueBase(sentences, PRICE_BASE, findNumbers);
   let loan: MoneyRate | null = null;
   let penalty: MoneyRate | null = null;
 
@@ -122,24 +133,24 @@ export function findMoneyRates(all: string[], findNumbers: FindNumbers, oneTime:
           const match = clause.match(pattern);
           if (!match) continue;
           const value = amount(match[1], findNumbers);
-          if (value !== null) loan = higher(loan, value / principal * 100 * period, clause);
+          if (value !== null) loan = higher(loan, value, principal, period, clause, stated.loan);
         }
         const periodInterest = clause.match(PERIOD_INTEREST);
         if (days !== null && Number.isInteger(days) && days > 0 && periodInterest) {
           const value = amount(periodInterest[1], findNumbers);
-          if (value !== null) loan = higher(loan, value / principal * 100 * 365 / days, `每${days}日一期、${clause}`);
+          if (value !== null) loan = higher(loan, value, principal, 365 / days, `每${days}日一期、${clause}`, stated.loan);
         }
         const repayment = clause.match(REPAYMENT);
         if (repayment) {
           const months = amount(repayment[1], findNumbers);
           const value = amount(repayment[2], findNumbers);
-          if (months !== null && value !== null) loan = higher(loan, (value - principal) / principal * 100 * 12 / months, clause);
+          if (months !== null && value !== null) loan = higher(loan, value - principal, principal, 12 / months, clause, stated.loan);
         }
       }
       if (price !== null) {
         const match = clause.match(PENALTY);
         const value = match ? amount(match[1], findNumbers) : null;
-        if (value !== null && !onceFrom[i]) penalty = higher(penalty, value / price * 100, clause);
+        if (value !== null && !onceFrom[i]) penalty = higher(penalty, value, price, 1, clause, stated.penalty);
       }
     }
   }
