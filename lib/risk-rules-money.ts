@@ -109,21 +109,10 @@ const aboutLateness = (clause: string, i: number, all: string[]) => !OTHER_PENAL
 
 // "A,例如 B": A is agreed, B is not. "A,以上僅為舉例": neither is.
 const EXAMPLE_ABOVE = /^(?:以上|上述|上開|前述|前開|前揭|此|係|皆|均|僅|純)/;
-// "若雙方日後另行簽約,借款…": what follows depends on an agreement nobody has made yet.
-const NOT_YET_AGREED = /^(?:雙方|兩造|甲乙雙方)?(?:如|若|倘|待|俟|日後|將來|未來)[^,]{0,10}(?:簽約|簽訂|簽署|訂約|訂立|立約|合意|議定|續約|續借|另行約定|另行協議|成立)/;
-// The sentence itself says it is not the deal: a draft, a refused offer, history, someone else's terms, a deleted clause.
-const NOT_THE_DEAL = new RegExp("未定案|(?<!取代[^,]{0,8})草稿|初擬|不具(?:法律)?拘束力|無拘束力|僅供[^,]{0,8}參考|" +
-  "(?:無|未|未達成|尚未|未予)(?:達成)?合意|婉拒|未(?:予)?(?:採用|採納|援引|同意)|舊案|沿革|(?:早[於已]|業[已於]|已於)[^,]{0,10}清償|" +
-  "與(?:他人|第三人)[^,]{0,4}(?:簽訂|約定)|(?:全條|本條|該條|全文|該約定|前開約定|上開約定)[^,]{0,8}刪除|失其效力");
-// "以上條件僅供參考" as a sentence of its own takes back what stands before it.
-const TAKES_BACK_ABOVE = /^(?:以上|上述|上開|前述|前開|前揭)[^,]{0,10}(?:舉例|參考|草稿|草案|未定案|不具(?:法律)?拘束力)/;
 // "例如未按時交付圖說": the example is about something else, not the amounts that follow.
 const OTHER_EXAMPLE = /例如(?!以下|下列|下述|如下)[^,\d]{2,}$/;
-const agreedPart = (whole: string) => {
-  if (NOT_THE_DEAL.test(whole)) return "";
-  const all = whole.split(",").filter((clause) => !OTHER_EXAMPLE.test(clause));
-  const later = all.findIndex((clause) => NOT_YET_AGREED.test(clause));
-  const clauses = later < 0 ? all : all.slice(0, later);
+const agreedPart = (sentence: string) => {
+  const clauses = sentence.split(",").filter((clause) => !OTHER_EXAMPLE.test(clause));
   const from = clauses.findIndex((clause) => HEARSAY.test(clause));
   if (from >= 0 && EXAMPLE_ABOVE.test(clauses[from])) return "";
   return (from < 0 ? clauses : clauses.slice(0, from)).join(",");
@@ -182,20 +171,43 @@ function higher(best: MoneyRate | null, yuan: number, base: number, periods: num
   return !best || next.rate > best.rate ? next : best;
 }
 
-// A repayment that also settles another debt is not principal plus interest. Handling and service fees are
-// left out of the list on purpose: added to a loan they are a usual way to disguise interest (民法 §206).
-// ponytail: the whole conversion is dropped; subtract the named amount if real contracts need it.
-const OTHER_DEBT = /(?:其中|包含|包括|內含|含|併同|連同|加計)[^,]{0,16}(?:代墊|墊付|貨款|租金|押金|保證金|報酬|價金|工資|醫療費|學費|欠款|賠償|稅)|[元圓](?:整)?(?:為|係|屬)[^,]{0,16}(?:代墊|墊付|貨款|租金|押金|保證金|報酬|價金|工資|醫療費|學費|欠款|賠償|稅)/;
+// The rules above know common ways to say "waived", "capped" or "replaced"; contracts have endless others.
+// When the text near the amount hedges in any way, the caller asks the reader to confirm instead of asserting.
+const NOT_REAL = /刪除|無效|無涉|牴觸|不生|失其效力|未成立|未來|尚未|未就|未定案|草稿|初擬|擬|參考|原載|載為|載有|譯本|他案|舊|曾|原約|沿革|另行/;
+const NOT_THE_DEAL = new RegExp("未定案|草稿|初擬|無拘束力|不具(?:法律)?拘束力|(?:無|未|未達成|尚未|未予)(?:達成)?合意|婉拒|" +
+  "未(?:予)?(?:採用|採納|援引|同意)|(?:早[於已]|業[已於]|已於)[^,]{0,10}清償|與(?:他人|第三人)[^,]{0,4}(?:簽訂|約定)|(?:全條|本條|該條|全文)[^,]{0,8}刪除");
+const LESSENED = /免|減|並非|不再|不計|不課|概不|上限|為限|為準|一次|乙次|終結|其餘/;
+const SUPPOSING = /日後|倘|若|如(?!期|下|數|實|上)|待|除外|除非|不在此限/;
+// Handling and service fees are left out on purpose: added to a loan they are a usual way to disguise interest (民法 §206).
+const OTHER_DEBT = /代墊|墊付|貨款|租金|租賃費|維修費|押金|保證金|報酬|價金|工資|醫療費|學費|積欠|尚欠|前欠|賠償|稅/;
+const POINTS_BACK = /該|此[項筆]|本罰|前[開揭述]|上[開述]|以上|其中|差額|多出|逾額|罰則/;
+const ENDS_IN_MONEY = /[元圓]整?$/;
+function hedged(sentences: string[], charge: RegExp): boolean {
+  let afterMoney = false;
+  return sentences.some((sentence) => {
+    const clauses = sentence.replace(NO_LIMIT, "").split(",");
+    const at = clauses.findIndex((clause) => ENDS_IN_MONEY.test(clause));
+    const near = afterMoney || at >= 0;
+    afterMoney = at >= 0;
+    if (near && NOT_THE_DEAL.test(sentence)) return true;
+    let aboutCharge = false; // stays on for the rest of the sentence: "本罰款不問日數,僅計收一次"
+    return clauses.some((clause, i) => {
+      aboutCharge ||= (charge.test(clause) && !ENDS_IN_MONEY.test(clause)) || (near && POINTS_BACK.test(clause));
+      const supposing = SUPPOSING.test(clause) && !LATE.test(clause);
+      if (i < at && (supposing || NOT_REAL.test(clause))) return true;
+      return aboutCharge && (supposing || NOT_REAL.test(clause) || LESSENED.test(clause) ||
+        (POINTS_BACK.test(clause) && OTHER_DEBT.test(clause)));
+    });
+  });
+}
 
 export function findMoneyRates(all: string[], findNumbers: FindNumbers, oneTime: RegExp,
   stated: { loan: number | null; penalty: number | null } = { loan: null, penalty: null }): {
-  loan: MoneyRate | null; penalty: MoneyRate | null;
+  loan: (MoneyRate & { hedged: boolean }) | null; penalty: (MoneyRate & { hedged: boolean }) | null;
 } {
-  const takenBack = all.findLastIndex((sentence) => TAKES_BACK_ABOVE.test(sentence));
-  const sentences = all.slice(takenBack + 1).map((sentence) => currentPart(agreedPart(sentence))); // every scan below shares this list: amounts, rates, waivers and caps
+  const sentences = all.map((sentence) => currentPart(agreedPart(sentence))); // every scan below shares this list: amounts, rates, waivers and caps
   const principal = waived(sentences, waivesInterest) ? null : uniqueBase(sentences, LOAN_BASE, findNumbers);
   const price = waived(sentences, waivesFine) || sentences.some(capped) ? null : uniqueBase(sentences, PRICE_BASE, findNumbers);
-  const mixedRepayment = sentences.some((sentence) => OTHER_DEBT.test(sentence));
   let loan: MoneyRate | null = null;
   let penalty: MoneyRate | null = null;
 
@@ -225,7 +237,7 @@ export function findMoneyRates(all: string[], findNumbers: FindNumbers, oneTime:
           const value = amount(periodInterest[1], findNumbers);
           if (value !== null) loan = higher(loan, value, principal, 365 / days, `每${days}日一期、${clause}`, stated.loan);
         }
-        const repayment = mixedRepayment ? null : clause.match(REPAYMENT);
+        const repayment = clause.match(REPAYMENT);
         if (repayment) {
           const months = amount(repayment[1], findNumbers);
           const value = amount(repayment[2], findNumbers);
@@ -239,5 +251,8 @@ export function findMoneyRates(all: string[], findNumbers: FindNumbers, oneTime:
       }
     }
   }
-  return { loan, penalty };
+  return {
+    loan: loan && { ...loan, hedged: hedged(all, INTEREST_WORD) },
+    penalty: penalty && { ...penalty, hedged: hedged(all, FINE_WORD) },
+  };
 }

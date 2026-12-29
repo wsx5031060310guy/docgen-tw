@@ -659,6 +659,15 @@ function hasForeignCourt(fullText: string): boolean {
 
 // Feed numbers found in the text to the existing structured rules. fullText stays empty
 // so the keyword rules don't run again.
+// The amount converts to a high rate, but the text around it may waive, cap or withdraw it.
+function askToConfirm(finding: RiskFinding, copy: { id: string; what: string }): RiskFinding {
+  return {
+    ...finding, id: copy.id, level: "yellow", referLawyer: false,
+    title: `請確認：金額換算${copy.what}`,
+    detail: `契約裡有刪除、免收、上限、附條件或另行約定之類的文字，這筆金額不一定是現行約定。若確實適用：${finding.detail}`,
+  };
+}
+
 function runExtractedRules(sentences: string[]): RiskFinding[] {
   const check = (templateId: string, values: Record<string, string>) =>
     runRiskCheck({ templateId, values, fullText: "" });
@@ -671,17 +680,16 @@ function runExtractedRules(sentences: string[]): RiskFinding[] {
   if (loan) {
     const note = loan.from ? `（由${loan.from} 換算）` : "";
     findings.push(
-      ...check("loan", { rate: String(loan.rate) }).map((f) => ({
-        ...f,
-        detail: f.detail + note,
-      })),
+      ...check("loan", { rate: String(loan.rate) })
+        .map((f) => money.loan?.hedged ? askToConfirm(f, { id: "loan-rate-unclear", what: `年利率 ${loan.rate}%` }) : f)
+        .map((f) => ({ ...f, detail: f.detail + note })),
     );
   }
   const moneyPenalty = money.penalty;
   const penalty = moneyPenalty?.rate ?? statedPenalty;
-  if (penalty !== null) findings.push(...check("freelance", { penalty_rate: String(penalty) }).map((f) => ({
-    ...f, detail: f.detail + (moneyPenalty ? `（由${moneyPenalty.from} 換算）` : ""),
-  })));
+  if (penalty !== null) findings.push(...check("freelance", { penalty_rate: String(penalty) })
+    .map((f) => moneyPenalty?.hedged ? askToConfirm(f, { id: "penalty-rate-unclear", what: `違約金 ${penalty}%/日` }) : f)
+    .map((f) => ({ ...f, detail: f.detail + (moneyPenalty ? `（由${moneyPenalty.from} 換算）` : "") })));
   const hours = findDailyHours(sentences);
   if (hours !== null) findings.push(...check("employ", { work_hours: String(hours) }));
   return findings;
