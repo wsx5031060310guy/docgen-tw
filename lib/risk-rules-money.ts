@@ -66,7 +66,7 @@ const FORBIDDEN = new RegExp(`(?:不得|並無)(?:另行|另|再|向乙方|按�
 // "除上述利息外不得另收任何利息" forbids anything on top of the agreed charge, not the charge itself.
 const ON_TOP = /^除.{1,16}外|以外|另|再|額外|其他|其它/;
 const forbidden = (clause: string, i: number, all: string[]) => FORBIDDEN.test(clause) && !ON_TOP.test(clause) && !/^除.+外$/.test(all[i - 1] ?? "");
-const LIMITED = /最高|不超過|不得超過|不得逾|為限|上限|至多|僅|只/;
+const LIMITED = /最高|最多|不超過|不得超過|不得逾|為限|上限|至多|僅|只/;
 const NO_LIMIT = /(?:不設|未設|並無|無|沒有(?:約定)?|不訂|未訂|未約定|未同意|不同意|不以)(?:任何|最高|金額|總額|違約金|罰款|罰金|扣款|報酬|總價|價金|百分之|以|為|新[臺台]幣|[\d.零〇○一壹二貳兩三參叁四肆五伍六陸七柒八捌九玖十拾百佰千仟萬億兆元圓%成]){0,24}(?:上限|限額|限制|為限)|(?:違約金|罰款|罰金|扣款)(?:總額)?(?:上限|限額|限制)(?:尚未|未|沒有)約定|(?:並非|不是|非)以[^,]{1,12}為限|不受[^,]{0,12}(?:上限|限制)|不(?:作為|構成|視為|等於)[^,]{0,12}(?:上限|限額)/g;
 // A limit without a subject of its own ("但以五日為限") continues the clause before it.
 const sameCharge = (clause: string) => INTEREST_WORD.test(clause) || FINE_WORD.test(clause) || (!/費|保證金|保固|押金/.test(clause) &&
@@ -83,9 +83,12 @@ const INTEREST_WAIVED = new RegExp(
 const PENALTY_WAIVED = new RegExp(
   `^${AGREE}(?:(?:前項|上開|逾期)之?)?${FINE_NAME}(?:部分(?=全|一律|均))?(?:全部|全數|全額|一律|均)?${WAIVE}$|^${AGREE}${WAIVE}(?:全部|一切)?${FINE_NAME}$`,
 );
-const PENALTY_CAPPED = /(?:違約金|罰款|罰金|扣款)[^,]{0,24}(?:為限|上限|不超過|不得超過|不得逾|最高|至多|封頂|累計[至達][^,]{0,16}(?:[元圓%成]|百分之))/;
+const PENALTY_CAPPED = /(?:違約金|罰款|罰金|扣款)[^,]{0,24}(?:為限|上限|不超過|不得超過|不得逾|最高|最多|至多|封頂|累計[至達][^,]{0,16}(?:[元圓%成]|百分之))/;
 // "違約金每日以 5,000 元為上限" limits one day's fine, not what the days add up to.
-const CAPPED_PER_PERIOD = /(?:每[逾滿遲延]{0,2}一?個?[日天週周月期]|[單當][日天])[^,\d總累合共]{0,8}(?:以|為限|上限|不超過|不得超過|不得逾|最高|至多|封頂)/;
+const CAPPED_PER_PERIOD = /(?:每[逾滿遲延]{0,2}一?個?[日天週周月期]|[單當][日天])[^,\d總累合共]{0,8}(?:以|為限|上限|不超過|不得超過|不得逾|最高|最多|至多|封頂)/;
+// A cap needs a figure: "罰款繳納以匯款為限" limits how it is paid, not how much.
+const FIGURE = new RegExp(`[元圓%成倍]|百分之|總價|價金|報酬|${COUNT}(?:次|日|天|期|個月)`);
+const totalCap = (clause: string) => FIGURE.test(clause) && !CAPPED_PER_PERIOD.test(clause) && !/[絕並亦]非|不是|非屬/.test(clause);
 const ONCE = /單次|一次性|一次給付|一次計|一次為限|[僅只][^,]{0,16}[一乙][次回]|不逐日|不按日/;
 const NOT_ONCE = /亦非|並非|不是|非屬|非為|非一次|非單次|不同意|是否/;
 const chargedOnce = (clause: string) => FINE_WORD.test(clause) && ONCE.test(clause) && !NOT_ONCE.test(clause);
@@ -118,7 +121,7 @@ const LIMITS_WAIVER = /^(?:但|惟)?(?:前[開揭述項]|上[開述]|此項?|該
 
 // A cap or one-time wording on another penalty (early termination, confidentiality…) says nothing about the late fine.
 const OTHER_PENALTY = /解約|終止|解除|提前|保密|競業|轉包|轉讓|轉租|中途|瑕疵|侵權/;
-const OTHER_CHARGE = /手續費|管理費|運費|匯費|差旅費|保證金|押金|服務費|帳務費/;
+const OTHER_CHARGE = /[定訂]金|預付|手續費|管理費|運費|匯費|差旅費|保證金|押金|服務費|帳務費/;
 const aboutLateness = (clause: string, i: number, all: string[]) => !OTHER_PENALTY.test(clause) &&
   !(i > 0 && /[者時]$/.test(all[i - 1]) && OTHER_PENALTY.test(all[i - 1]));
 
@@ -134,18 +137,19 @@ const agreedPart = (sentence: string) => {
   return (from < 0 ? clauses : clauses.slice(0, from)).join(",");
 };
 
-const uncertain = (clause: string) => NOT_AGREED.test(clause) || summed(clause) ||
-  limited(clause.replace(NO_LIMIT, ""));
+// A limit or a running total next to the amount ("以轉帳為限", "已繳利息合計…") may or may not change it: ask, don't drop it.
+const restricted = (clause: string) => summed(clause) || limited(clause.replace(NO_LIMIT, ""));
 // "違約金不設上限" is the opposite of a cap; "不設上限,但最高以總價 20% 為限" still has one.
 const capped = (sentence: string) => {
   const rest = sentence.replace(NO_LIMIT, "");
   const clauses = rest.split(",");
-  const at = unconditional(clauses).findIndex((clause, i, all) => aboutLateness(clause, i, all) &&
-    ((PENALTY_CAPPED.test(clause) && !CAPPED_PER_PERIOD.test(clause)) || chargedOnce(clause) || (rest !== sentence && limited(clause))));
+  const fine = clauses.findIndex((clause) => FINE_WORD.test(clause)); // "每逾一日罰款 5,000 元,最高以總價 20% 為限"
+  const at = unconditional(clauses).findIndex((clause, i, all) => aboutLateness(clause, i, all) && (chargedOnce(clause) ||
+    (totalCap(clause) && (PENALTY_CAPPED.test(clause) || ((rest !== sentence || (fine >= 0 && fine < i && !INTEREST_WORD.test(clause))) && limited(clause))))));
   return at >= 0 && !clauses.slice(at + 1).some((clause) => RESTRICTS.test(clause) && !limited(clause));
 };
 const waivesInterest = (raw: string, clause = raw.replace(NOT_WAIVED, "")) => INTEREST_WAIVED.test(clause) || (!NOT_FULL.test(clause) &&
-  (NO_INTEREST.test(clause) || (INTEREST_WORD.test(clause) && WAIVES.test(clause) && WHOLE.test(clause))));
+  ((NO_INTEREST.test(clause) && !OTHER_DEBT.test(clause) && !OTHER_CHARGE.test(clause)) || (INTEREST_WORD.test(clause) && WAIVES.test(clause) && WHOLE.test(clause))));
 const waivesFine = (raw: string, clause = raw.replace(NOT_WAIVED, "")) => PENALTY_WAIVED.test(clause) || (!NOT_FULL.test(clause) && !OTHER_PENALTY.test(clause) &&
   FINE_WORD.test(clause) && WAIVES.test(clause) && WHOLE.test(clause));
 // "若如期清償,並完成結算,利息免收" is a conditional discount: the stated rate still applies otherwise.
@@ -196,7 +200,7 @@ const NOT_REAL = /試算|舉例|例示|假設|示範|誤載|誤植|筆誤|刪除
 const notReal = (clause: string) => NOT_REAL.test(clause) && !STILL_APPLIES.test(clause);
 const NOT_THE_DEAL = new RegExp("未定案|草稿|初擬|無拘束力|不具(?:法律)?拘束力|(?:無|未|未達成|尚未|未予)(?:達成)?合意|婉拒|" +
   "未(?:予)?(?:採用|採納|援引|同意)|(?:早[於已]|業[已於]|已於)[^,]{0,10}清償|與(?:他人|第三人)[^,]{0,4}(?:簽訂|約定)|(?:全條|本條|該條|全文)[^,]{0,8}刪除");
-const LESSENED = /免|減|並非|不再|不予[計收]|不計|不課|概不|上限|為限|為準|一次|乙次|終結|其餘/;
+const LESSENED = /免|減|並非|不再|不予[計收]|不計|不課|概不|上限|最多|為限|為準|一次|乙次|終結|其餘/;
 const SUPPOSING = /日後|倘|若|如(?!期|下|數|實|上)|待|除外|除非|不在此限/;
 // Handling and service fees are left out on purpose: added to a loan they are a usual way to disguise interest (民法 §206).
 const OTHER_DEBT = /代墊|墊付|貨款|租金|租賃費|維修費|押金|保證金|報酬|價金|工資|醫療費|學費|積欠|尚欠|前欠|賠償|稅/;
@@ -313,15 +317,18 @@ export function findMoneyRates(text: string[], findNumbers: FindNumbers, oneTime
     const always = unconditional(clauses, clauses.findIndex((clause) => FINE_WORD.test(clause) || INTEREST_WORD.test(clause)) + 1);
     // A limit on one charge says nothing about the other. A clause that names neither belongs to the last one named.
     let named = "";
-    const limits = always.filter(aboutLateness).map((clause, i, own) => {
+    const dropped = new Set<string>();
+    const asked = new Set<string>();
+    always.filter(aboutLateness).forEach((clause, i, own) => {
       const [interest, fine] = [INTEREST_WORD.test(clause), FINE_WORD.test(clause)];
       if (interest || fine) named = interest && fine ? "" : interest ? "loan" : "fine";
-      return uncertain(clause) || forbidden(clause, i, own) ? named || "both" : "none";
+      const into = NOT_AGREED.test(clause) || forbidden(clause, i, own) ? dropped : restricted(clause) ? asked : null;
+      for (const on of named ? [named] : ["loan", "fine"]) into?.add(on);
     });
-    const principal = noInterest || limits.some((on) => on === "loan" || on === "both") ? null : principals[at].value;
-    const price = noFine || limits.some((on) => on === "fine" || on === "both") ? null : prices[at].value;
+    const principal = noInterest || dropped.has("loan") ? null : principals[at].value;
+    const price = noFine || dropped.has("fine") ? null : prices[at].value;
     const addLoan = (yuan: number, periods: number, clause: string, from = clause) => {
-      const kind = principals[at].doubted || loanDoubted(at, clause) ? "unclear" : "sure";
+      const kind = asked.has("loan") || principals[at].doubted || loanDoubted(at, clause) ? "unclear" : "sure";
       if (principal !== null) loan[kind] = higher(loan[kind], yuan, principal, periods, from, stated.loan);
     };
     const ownDays = daysIn([sentence]);
@@ -357,7 +364,7 @@ export function findMoneyRates(text: string[], findNumbers: FindNumbers, oneTime
         const match = clause.match(PENALTY);
         const value = match ? amount(match[1], findNumbers) : null;
         if (value !== null && !onceFrom[i]) {
-          const kind = prices[at].doubted || fineDoubted(at, clause) ? "unclear" : "sure";
+          const kind = asked.has("fine") || prices[at].doubted || fineDoubted(at, clause) ? "unclear" : "sure";
           penalty[kind] = higher(penalty[kind], value, price, 1, clause, stated.penalty);
         }
       }
