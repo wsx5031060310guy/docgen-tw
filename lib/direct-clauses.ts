@@ -12,6 +12,8 @@ export const LEADING_NUMBER = new RegExp(`^(?:${NUMBERING}){1,3}[:、]?`);
 const STARTS_NEW_ITEM = new RegExp(`^(?:$|${NUMBERING})`);
 // 整份在講哪些約定不算數、不能寫，或拿來舉例：列出來的條款不是雙方真的約定。
 const ABOUT_CLAUSES = /不得記載|不得約定|無效|效力|作廢|刪除|不生效|不適用|違法|範例|舉例|例如|錯誤|修正前|修訂前|舊約|原約|前約|前次|前租約|先前|草案|草稿/;
+// 明確指回前項或條號，且取消或限縮該約定；單純「依第六條約定辦理」不算。
+const CANCELLED_CLAUSE = /(?:前項|該項|前條|第[\d一二三四五六七八九十百]{1,4}條)[^,。;\n]{0,18}(?:限制|權利|賠償|約定)[^,。;\n]{0,18}(?:不予執行|停止執行|不須(?:賠償|遵守|履行)|僅(?:限)?(?:於|在)[^,。;\n]{1,12}[前後](?:適用|有效|行使))/;
 const TITLE = /^[^,]{0,20}(?:契約|合約|協議|約定|同意)書?$/;
 const POINTS_BACK = /^(?:但|惟|然|上述|前述|前項|前開|上開|前條|本條|本項|該|此|以上|除)/;
 // 在轉述或評論別人的寫法，不是雙方的約定
@@ -20,7 +22,7 @@ const QUOTED = /[「」『』"“”□☐☑■(){}\[\]]/;
 
 /** 每一句切成逗號分隔的片段；不能單獨看懂的句子整句略過。整份在談條款效力時，回傳空清單。 */
 export function directSentences(text: string): string[][] {
-  if (ABOUT_CLAUSES.test(text)) return [];
+  if (ABOUT_CLAUSES.test(text) || CANCELLED_CLAUSE.test(text)) return [];
   const lines = text.split(/\r?\n/);
   const found: string[][] = [];
   let underHeading = false; // 「下列行為禁止」底下的項目要連標題一起看，所以不看

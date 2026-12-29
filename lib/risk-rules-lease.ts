@@ -170,7 +170,7 @@ const ENTRY: RiskFinding = {
 const TENANT = "(?:乙方|承租人|承租方|房客|租客)";
 const LANDLORD = "(?:甲方|出租人|出租方|房東|屋主)";
 // 「承租人（以下簡稱甲方）」：甲乙和一般寫法相反，看不出誰是誰就不判斷。
-const SWAPPED = /(?:承租[人方]?|房客)[^。;\n出乙]{0,30}甲方|甲方[^。;\n出乙]{0,20}(?:承租|房客)/;
+const SWAPPED = /(?:承租[人方]?|房客)[^。;\n出乙]{0,30}甲方|甲方[^。;\n出乙]{0,20}(?:承租|房客)|甲方為(?:住戶|租客)|乙方為(?:屋主|房東|出租人)/;
 const RENT = "(?:租金|房租|租賃費用)";
 const HERE = "(?:本|該|此)?(?:租賃|承租|出租)?(?:屋|房屋|住宅|標的|房間|套房|雅房|址|地址|處所)(?:內|地址)?";
 const ACTS: [RiskFinding, string][] = [
@@ -180,6 +180,7 @@ const ACTS: [RiskFinding, string][] = [
 ];
 const BAN = "(?:均|皆|亦|也|並|且|絕對|一律)?(?:(?:同意|承諾|保證)(?:於(?:租賃|承租)期間)?不得?|不得|不可以?|不能|不准|不許|禁止|嚴禁)";
 const ANY_ACT = ACTS.map(([, act]) => act).join("|");
+const PERMISSIONS = ACTS.map(([finding, act]) => [finding, whole(`(?:雙方同意)?${TENANT}(?:得|可|可以)(?:${act})`)] as const);
 // 「不得」和被禁止的事中間只認得這些說法：「以本租約向政府」「將其」
 const USING = "(?:自行|擅自|逕行|再)?(?:(?:以|用|就|於|在|持|憑|利用|將)(?:本|此|該)?(?:租賃|承租|住宅|房屋|租)?(?:契約|合約|約|房屋|屋|標的|住宅|處所?|地址|址)(?:之|的)?(?:地址|住址|所在地)?)?(?:自行)?(?:向[^,]{0,4}(?:政府|機關|國稅局|內政部|事務所))?(?:將|把)?(?:其|本人|個人|家人|同住家屬)?(?:之|的)?(?:辦理|提出|作為)?";
 const BANNED = whole(`${TERM}?(?<who>${TENANT}(?:[及與]其?(?:同住)?家[屬人])?${TERM}?(?:連同家[屬人])?)?${BAN}(?<acts>${USING}(?:${ANY_ACT})(?:[、或及與和並](?:辦理|將)?(?:${ANY_ACT})){0,2})`);
@@ -234,6 +235,7 @@ export function checkLeaseText(text: string, find: FindNumbers): RiskFinding[] {
   if (!/租賃|租約|出租|承租|房東|房客/.test(text) || SWAPPED.test(text) || /買賣|勞動契約|聘僱|僱傭|僱用|受僱|員工|勞工/.test(text)) return [];
   const sentences = directSentences(text);
   const found = new Set<RiskFinding>();
+  const permissions = text.split(/[,。;!?\r\n]/).map((c) => c.replace(LEADING_NUMBER, ""));
   const over = deposit(text, sentences, find);
   if (over) found.add(over);
   if (subjectOf(text) === "other") return [...found];
@@ -253,6 +255,9 @@ export function checkLeaseText(text: string, find: FindNumbers): RiskFinding[] {
       if (!ban || new RegExp(LANDLORD).test(clauses[i]) || (!ban.who && (new RegExp(LANDLORD).test(before) || !new RegExp(TENANT).test(before)))) return;
       for (const [finding, act] of ACTS) if (new RegExp(act).test(ban.acts)) found.add(finding);
     });
+  }
+  for (const [finding, permission] of PERMISSIONS) {
+    if (permissions.some((c) => permission.test(c))) found.delete(finding);
   }
   return [...found];
 }
