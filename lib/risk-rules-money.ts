@@ -91,6 +91,15 @@ const NO_INTEREST = /(?:改採|改以|改為|採|以|為|屬|係|適用)[^,]{0,6
 const NOT_FULL = new RegExp(`前${COUNT}個?[月期週周]|第${COUNT}|首[月期週日]|部分|[\\d一二兩三四五六七八九]成|減半|折|如|若|倘|期[內間]|寬限|` +
   "僅於|始免|當日|不同意|未同意|不得|不適用|不再[適沿援]用|不予[減免]|並非|非屬|過往|常[有見採]|之例|慣例|無涉|另一|另案|他案|其他|員工|股東|是否|[遲逾][延期]利?息|不可抗力|歸責|天災");
 const CONDITION = /^(?:乙方|但|惟)?(?:如|若|倘|遇)|[者時]$|期[內間]$|不可抗力|歸責|天災/;
+// Being late is what the fine is for, so "乙方逾期者,罰款以 1,000 元為上限" is not a conditional cap.
+const LATE = /逾期|遲延|延遲|延誤|逾一日|違約/;
+const conditional = (clause: string) => CONDITION.test(clause) &&
+  (!LATE.test(clause) || /不可抗力|不可歸責|天災/.test(clause));
+// The clauses that hold in every case: those before a condition found at or after `from`.
+const unconditional = (clauses: string[], from = 0) => {
+  const at = clauses.findIndex((clause, i) => i >= from && conditional(clause));
+  return at < 0 ? clauses : clauses.slice(0, at);
+};
 const TAKEN_BACK = /^(?:但|惟)[^,]{0,20}(?:不在此限|恢復|仍應計|仍須計|仍按|照計)|為條件|為前提/;
 
 // A cap or one-time wording on another penalty (early termination, confidentiality…) says nothing about the late fine.
@@ -112,7 +121,7 @@ const uncertain = (clause: string) => NOT_AGREED.test(clause) || summed(clause) 
 // "違約金不設上限" is the opposite of a cap; "不設上限,但最高以總價 20% 為限" still has one.
 const capped = (sentence: string) => {
   const rest = sentence.replace(NO_LIMIT, "");
-  return rest.split(",").filter(aboutLateness).some((clause) =>
+  return unconditional(rest.split(",")).filter(aboutLateness).some((clause) =>
     PENALTY_CAPPED.test(clause) || chargedOnce(clause) || (rest !== sentence && limited(clause)));
 };
 const waivesInterest = (clause: string) => INTEREST_WAIVED.test(clause) || (!NOT_FULL.test(clause) &&
@@ -123,8 +132,7 @@ const waivesFine = (clause: string) => PENALTY_WAIVED.test(clause) || (!NOT_FULL
 const waived = (sentences: string[], waives: (clause: string) => boolean) => sentences.some((sentence) => {
   const clauses = sentence.split(",");
   if (clauses.some((clause) => TAKEN_BACK.test(clause))) return false;
-  const condition = clauses.findIndex((clause) => CONDITION.test(clause));
-  return (condition < 0 ? clauses : clauses.slice(0, condition)).some(waives);
+  return unconditional(clauses).some(waives);
 });
 const round = (value: number) => Number(value.toFixed(4));
 
@@ -173,12 +181,14 @@ export function findMoneyRates(all: string[], findNumbers: FindNumbers, oneTime:
 
   for (const sentence of sentences) {
     const clauses = sentence.split(",");
-    if (clauses.filter(aboutLateness).some(uncertain)) continue;
+    // A discount after "若…" does not change the rate stated before it.
+    const always = unconditional(clauses, clauses.findIndex((clause) => FINE_WORD.test(clause) || INTEREST_WORD.test(clause)) + 1);
+    if (always.filter(aboutLateness).some(uncertain)) continue;
     const daysRaw = clauses.map((clause) => clause.match(PERIOD_DAYS)?.[1]).filter((v): v is string => Boolean(v));
     const days = daysRaw.length === 1 ? amount(daysRaw[0], findNumbers) : null;
     // onceFrom[i]: some clause from i onwards calls the fine one-time. Built backwards to stay linear.
     const onceFrom: boolean[] = [];
-    for (let i = price === null ? -1 : clauses.length - 1; i >= 0; i--) {
+    for (let i = price === null ? -1 : always.length - 1; i >= 0; i--) {
       onceFrom[i] = Boolean(onceFrom[i + 1]) || (aboutLateness(clauses[i], i, clauses) &&
         oneTime.test(clauses[i]) && !NOT_ONCE.test(clauses[i]) && (FINE_WORD.test(clauses[i]) || BARE_ONCE.test(clauses[i])));
     }
