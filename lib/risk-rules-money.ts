@@ -259,7 +259,7 @@ function doubts(sentences: string[], terms: string[], originals: string[], charg
       aboutNear ||= about || back;
       const unreal = notReal(clause) || (SUPPOSING.test(clause) && !LATE.test(clause));
       if (unreal) firstDoubt = Math.min(firstDoubt, i);
-      const doubtful = unreal || LESSENED.test(clause) || (back && OTHER_DEBT.test(clause));
+      const doubtful = unreal || LESSENED.test(clause) || forbidden(clause, i, clauses) || (back && OTHER_DEBT.test(clause));
       hedge ||= about && doubtful;
       hedgeNear ||= aboutNear && doubtful;
     });
