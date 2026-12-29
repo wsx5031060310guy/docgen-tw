@@ -113,7 +113,10 @@ describe("English quick-check result", () => {
       expect(html).toContain(counts);
       expect(html).toContain("Red flag");
       expect(html).toContain("Unlimited liability");
+      expect(html).toContain("dg-referral-card");
     }
+    const quiet = renderResult(english);
+    expect(quiet).not.toContain("dg-referral-card");
   });
 
   it("shows an unknown AI finding with English labels and Chinese fallback text marked", () => {

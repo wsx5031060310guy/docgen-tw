@@ -89,6 +89,7 @@ function EnglishCheckResults({
   const yellows = limited ? counted.filter((finding) => finding.level === "yellow").length : result.summary.yellows;
   const level: RiskLevel = limited ? (reds ? "red" : yellows ? "yellow" : "green-info") : result.summary.level;
   const style = RISK_LEVEL_CLASS[level];
+  const needsLawyer = limited ? counted.some((finding) => finding.referLawyer) : result.summary.needsLawyer;
   const showSummary = !limited || counted.length > 0;
 
   return (
@@ -139,7 +140,7 @@ function EnglishCheckResults({
         </div>
       ) : null}
       <EnglishAiResults llm={result.llm} chars={result.chars} />
-      {result.summary.needsLawyer && !limited && (
+      {needsLawyer && (
         <LawyerReferralCTA
           variant="card"
           context="EN-pasted contract risk check (red findings)"
