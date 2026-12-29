@@ -9,7 +9,7 @@
 // - 民法 §423 https://law.moj.gov.tw/LawClass/LawSingle.aspx?pcode=B0000001&flno=423
 // - 住宅租賃定型化契約應記載及不得記載事項 https://www.ey.gov.tw/File/43BC094940995CFC
 
-import { directSentences, gap, harmless, whole } from "./direct-clauses";
+import { LEADING_NUMBER, directSentences, gap, harmless, whole } from "./direct-clauses";
 import type { RiskCheckInput, RiskFinding } from "./risk-rules";
 
 type FindNumbers = (s: string) => { value: number; start: number; end: number }[];
@@ -220,7 +220,8 @@ function deposit(text: string, sentences: string[][], find: FindNumbers): RiskFi
   // 租金只能寫一次，寫兩次就不知道以哪個為準
   const rents = sentences.flat().flatMap((c) => c.match(RENT_IS)?.groups?.amount ?? []);
   const rent = rents.length === 1 ? value(rents[0]) : null;
-  const mentions = sentences.flat().filter((c) => /租金|月租|房租/.test(c) && NUMBER.test(c)).length;
+  // 用原文數，被略過的句子也算：「月租金應為30000元（以本項為準）」
+  const mentions = text.split(/[,。;!?\r\n]/).filter((c) => /租金|月租|房租/.test(c) && NUMBER.test(c.replace(LEADING_NUMBER, ""))).length;
   return rent && amount && mentions === 1 ? depositFinding(subject, amount / rent, { deposit: amount, rent }) : null;
 }
 

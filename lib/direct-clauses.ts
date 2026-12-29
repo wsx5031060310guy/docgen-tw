@@ -8,7 +8,7 @@
 // 傳入的文字已由 risk-rules-text.ts 的 normalize() 轉成半形、去掉空白。
 
 const NUMBERING = "(?:第[\\d一二三四五六七八九十百]{1,4}[條項款點]|[(]?[\\d一二三四五六七八九十]{1,3}[)、.]|[-*•])";
-const LEADING_NUMBER = new RegExp(`^(?:${NUMBERING}){1,3}[:、]?`);
+export const LEADING_NUMBER = new RegExp(`^(?:${NUMBERING}){1,3}[:、]?`);
 const STARTS_NEW_ITEM = new RegExp(`^(?:$|${NUMBERING})`);
 // 整份在講哪些約定不算數、不能寫，或拿來舉例：列出來的條款不是雙方真的約定。
 const ABOUT_CLAUSES = /不得記載|不得約定|無效|效力|作廢|刪除|不生效|不適用|違法|範例|舉例|例如|錯誤|修正前|修訂前|舊約|原約|前約|前次|前租約|先前|草案|草稿/;
@@ -41,7 +41,7 @@ export function directSentences(text: string): string[][] {
   return found;
 }
 
-const RISKY = "不無毋未沒非裁免勿禁除但惟若如倘因拒刪效止否假偽冒虛詐幫別鄰隔他她其重複溢舊原曾已另代協轉變廢銷撤停限僅只洩漏妨阻害擾違得可應須需准許允意願";
+const RISKY = "不無毋未沒非裁免勿禁除但惟若如倘因拒刪效止否假偽冒虛詐幫別鄰隔他她其重複溢舊原曾已另代協轉變廢銷撤停限僅只洩漏妨阻害擾違得可應須需准許允意願欲擬想";
 
 /** 樣式中間可以夾的字，最多 n 個；more 是這個位置另外不能出現的字。 */
 export const gap = (n: number, more = "") => `(?:(?![${RISKY}${more}])[^,]){0,${n}}?`;
