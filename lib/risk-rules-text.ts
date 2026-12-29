@@ -659,12 +659,11 @@ function hasForeignCourt(fullText: string): boolean {
 
 // Feed numbers found in the text to the existing structured rules. fullText stays empty
 // so the keyword rules don't run again.
-// The amount converts to a high rate, but the text around it may waive, cap or withdraw it.
 function askToConfirm(finding: RiskFinding, copy: { id: string; what: string }): RiskFinding {
   return {
     ...finding, id: copy.id, level: "yellow", referLawyer: false,
-    title: `請確認：金額換算${copy.what}`,
-    detail: `契約裡有刪除、免收、上限、附條件或另行約定之類的文字，這筆金額不一定是現行約定。若確實適用：${finding.detail}`,
+    title: `請確認：照金額換算${copy.what}`,
+    detail: `這是照字面金額換算的，沒有判斷免收、上限、附條件、舊約或舉例等但書；如果合約另有這類約定，請以該約定為準。若這筆金額確實照收：${finding.detail}`,
   };
 }
 
@@ -675,23 +674,21 @@ function runExtractedRules(sentences: string[]): RiskFinding[] {
 
   const statedLoan = findLoanRate(sentences);
   const statedPenalty = findDailyPenalty(sentences);
-  const money = findMoneyRates(sentences, findNumbers, ONE_TIME, { loan: statedLoan?.rate ?? null, penalty: statedPenalty });
-  // An amount that may not be the current deal is added to a firm rate, never put in its place.
-  type Rate = { rate: number; from?: string };
-  const report = (firm: Rate | null, unclear: Rate | null, rule: (rate: string) => RiskFinding[], copy: { id: string; what: (rate: number) => string }) => {
-    for (const found of [firm, unclear]) {
-      if (!found) continue;
-      const note = found.from ? `（由${found.from} 換算）` : "";
-      findings.push(...rule(String(found.rate))
-        .map((f) => found === unclear ? askToConfirm(f, { id: copy.id, what: copy.what(found.rate) }) : f)
-        .map((f) => ({ ...f, detail: f.detail + note })));
-    }
+  const money = findMoneyRates(sentences, findNumbers, { loan: statedLoan?.rate ?? null, penalty: statedPenalty });
+  if (statedLoan) findings.push(...check("loan", { rate: String(statedLoan.rate) }).map((finding) => ({
+    ...finding, detail: finding.detail + (statedLoan.from ? `（由${statedLoan.from} 換算）` : ""),
+  })));
+  if (statedPenalty !== null) findings.push(...check("freelance", { penalty_rate: String(statedPenalty) }));
+  const reportMoney = (found: { rate: number; from: string } | null, template: string, field: string,
+    copy: { id: string; what: string }) => {
+    if (!found) return;
+    findings.push(...check(template, { [field]: String(found.rate) }).map((finding) => {
+      const flag = askToConfirm(finding, copy);
+      return { ...flag, detail: `${flag.detail}（由${found.from} 換算）` };
+    }));
   };
-  report(money.loan.sure ?? statedLoan, money.loan.unclear, (rate) => check("loan", { rate }),
-    { id: "loan-rate-unclear", what: (rate) => `年利率 ${rate}%` });
-  report(money.penalty.sure ?? (statedPenalty === null ? null : { rate: statedPenalty }), money.penalty.unclear,
-    (rate) => check("freelance", { penalty_rate: rate }),
-    { id: "penalty-rate-unclear", what: (rate) => `違約金 ${rate}%/日` });
+  reportMoney(money.loan, "loan", "rate", { id: "loan-rate-unclear", what: `年利率約 ${money.loan?.rate}%` });
+  reportMoney(money.penalty, "freelance", "penalty_rate", { id: "penalty-rate-unclear", what: `每日違約金約 ${money.penalty?.rate}%` });
   const hours = findDailyHours(sentences);
   if (hours !== null) findings.push(...check("employ", { work_hours: String(hours) }));
   return findings;
