@@ -14,6 +14,7 @@ export function diffValues(a: Record<string, string>, b: Record<string, string>)
   const keys = new Set([...Object.keys(a || {}), ...Object.keys(b || {})]);
   const out: FieldChange[] = [];
   for (const k of keys) {
+    if (k.startsWith("__")) continue; // 系統自己記的欄位（送出編號），不是合約內容，也不是文字
     const va = a?.[k] ?? "";
     const vb = b?.[k] ?? "";
     if (va !== vb) out.push({ key: k, before: va, after: vb });
