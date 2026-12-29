@@ -554,7 +554,7 @@ const CONTRACT = `(?:(?:本${JOB}?|${JOB}|(?<![\\u4e00-\\u9fff])|(?<=條))(?:契
 // Dates that say when the job starts: 「2027 年 1 月 4 日到職」「116/1/1 起僱用」「到職日：2027/1/4」「契約期間自 2027/1/1」.
 // Signing dates, pay days and any other date are ignored.
 const START_BEFORE = new RegExp(
-  `(?:(?:到職|起聘)日期?(?:\\([^()\\n]{0,10}\\))?[為是於:定訂暫預]{0,4}|(?:[僱雇]用|${CONTRACT})期間[為是:]?自)(?:(?:中華)?民國|西元)?$`,
+  `(?:(?:到職|起聘)日期?(?:\\([^()\\n]{0,10}\\))?[為是於:定訂暫預]{0,4}|(?:${JOB}|${CONTRACT})期間[為是:]?自)(?:(?:中華)?民國|西元)?$`,
 );
 const START_AFTER = /^(?:\([^()\n]{0,10}\))?(?:起?(?:正式)?(?:到職|報到)|起(?:正式)?(?:[僱雇]用|受[僱雇]|任職))/;
 // 「保密期間自 2027/1/1 起生效」 is not the start of the job, so 起生效 needs the employment contract as its subject:
